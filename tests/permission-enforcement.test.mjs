@@ -13,8 +13,8 @@ function load(file, dependencies={}, expose='') {
 }
 const catalog=load('app/permissions.ts');
 const shared=load('app/server-permissions.ts',{'./permissions':catalog,'next/headers':{headers:async()=>new Headers()},'./department-portal':{getPortalDepartment:async()=>({id:'fixture',isolated:false})}});
-function fixture({admin=0,overrides={},linked=true,duplicate=false}={}) {
-  const employee={id:'test-member',name:'Fictional Member',email:'member@example.invalid',rank:'Firefighter',isAdmin:admin,endDate:null};
+function fixture({admin=0,overrides={},linked=true,duplicate=false,email='member@example.invalid'}={}) {
+  const employee={id:'test-member',name:'Fictional Member',email,rank:'Firefighter',isAdmin:admin,endDate:null};
   let revision='original'; const persisted=new Map(Object.entries(overrides)); let batches=0;
   const query=(sql)=>{
     if(sql.includes("key='permissions-revision'"))return[{value:revision}];
@@ -43,12 +43,39 @@ function fixture({admin=0,overrides={},linked=true,duplicate=false}={}) {
   const deps={'../../fire-inspections/access-context':{requireNativeInspectionAccess:async()=>{throw Error('No native inspection grant in this permission fixture');}},'../../neris/access':load('app/neris/access.ts'),'../../../db/bootstrap':bootstrap,'../../permissions':catalog,'../../server-permissions':shared,'../../required-confirmation-policy':load('app/required-confirmation-policy.ts'),'../../lib/operational-signals':{readOperationalSignal:async()=>null},'../../fire-inspections/access':load('app/fire-inspections/access.ts'),'../../training/access':load('app/training/access.ts')};
   const api=load('app/api/permissions/route.ts',deps);
   const payroll=load('app/api/payroll/route.ts',{...deps,'../../employee-names':load('app/employee-names.ts'),'../../payroll-rounding':{},'../../phone-format':load('app/phone-format.ts'),'../../payroll-calculation':{}},'\nexport {getViewer as testViewer};');
-  const scheduler=load('app/api/station-scheduler/route.ts',{...deps,'../../staffing-eligibility':{staffingRoles:()=>[]},'../../schedule-time':{},'../../station-scheduler-logic':{},'../../station-distribution':{},'../../scheduler-reminders':{},'../../scheduler-push-worker':{},'../../cad-push':{},'../../scheduler-member-view':{},'../../schedule-safety-store':{},'../../schedule-safety':{}},'\nexport {viewer as testViewer};');
+  const scheduler=load('app/api/station-scheduler/route.ts',{...deps,'../../staffing-eligibility':{staffingRoles:()=>[]},'../../availability-snapshot':load('app/availability-snapshot.ts'),'../../request-security':load('app/request-security.ts'),'../../schedule-time':{},'../../station-scheduler-logic':{},'../../station-distribution':{},'../../scheduler-reminders':{},'../../scheduler-push-worker':{},'../../cad-push':{},'../../scheduler-member-view':{},'../../schedule-safety-store':{},'../../schedule-safety':{}},'\nexport {viewer as testViewer};');
   const hydrants=load('app/api/field-hydrants/route.ts',{...deps,'../../hydrant-flow':{},'../../hydrant-lifecycle':{}},'\nexport {access as testAccess};');
   const command=load('app/api/command-center/route.ts',{...deps,'../../command-center-analytics':{buildPayrollDetails:()=>[],buildStaffingDetails:()=>[]},'../../reporting-metrics':load('app/reporting-metrics.ts')});
+  const legacySchedule=load('app/api/scheduling/route.ts',{...deps,'../../holidays':{},'../../schedule-eligibility':{},'../../schedule-generator':{},'../../schedule-time':{}});
   const request=(method='GET',body)=>new Request('https://portal.test/api/permissions',{method,headers:{'oai-authenticated-user-email':employee.email,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
-  return{employee,db,api,payroll,scheduler,hydrants,command,request,persisted,get revision(){return revision;},get batches(){return batches;}};
+  return{employee,db,api,payroll,scheduler,hydrants,command,legacySchedule,request,persisted,get revision(){return revision;},get batches(){return batches;}};
 }
+
+test('portal tools require their matching grants and member preview requires the verified owner', async () => {
+  const nav = load('app/portal-menu-items.ts', {'./portal-navigation':load('app/portal-navigation.ts', {'./task-queue-model.ts':{}})});
+  const pages = grants => nav.portalNavigationForPermissions(grants);
+  const tools = [['System Health','system_health.view'], ['CAD Integration','cad_integration.manage'], ['Respond Device Modes','respond_devices.manage']];
+  for (const [page,grant] of tools) {
+    assert.ok(!pages(['settings.manage']).includes(page));
+    assert.ok(!pages([grant]).includes(page));
+    assert.ok(pages(['settings.manage',grant]).includes(page));
+  }
+  for (const [page,grant] of [['Permissions','permissions.manage'],['Disciplinary Reports','disciplinary.manage']]) {
+    assert.ok(!pages(['settings.manage']).includes(page));
+    assert.ok(pages([grant]).includes(page));
+  }
+  assert.ok(!pages(catalog.defaultPermissionsForRank('Chief',true)).includes('Departments'));
+  assert.ok(!pages(['permissions.manage']).includes('Test View'));
+  assert.ok(nav.portalNavigationForPermissions(['permissions.manage'],true).includes('Test View'));
+  for (const [email, expected] of [['member@example.invalid',false],['bobff353@gmail.com.invalid',false],['bobff353@gmail.com',true]]) {
+    const h = fixture({admin:1,email});
+    const response = await h.api.GET(new Request('https://portal.test/api/permissions?scope=viewer',{headers:{'oai-authenticated-user-email':email}}));
+    assert.equal((await response.json()).canTestMember,expected,email);
+    const headers = {'oai-authenticated-user-email':email,'Content-Type':'application/json'};
+    if (!expected) assert.equal((await h.legacySchedule.GET(new Request('https://portal.test/api/scheduling?testEmployeeId=other',{headers}))).status,403);
+    assert.equal((await h.legacySchedule.POST(new Request('https://portal.test/api/scheduling',{method:'POST',headers,body:JSON.stringify({action:'markRead',testEmployeeId:'other'})}))).status,403);
+  }
+});
 
 test('all rank/admin/exception combinations preserve explicit decisions and own-timesheet access',()=>{
   let count=0;

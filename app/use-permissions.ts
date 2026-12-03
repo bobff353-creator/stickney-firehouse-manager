@@ -4,8 +4,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { ConfirmationStatus } from './required-confirmation-policy';
 import { operationalQuery, publishOperationalSignal, type OperationalSignal } from './operational-signals';
 
-type Access = { verified: boolean; permissions: string[]; revision: string | null; error: string; identity: string; checking: boolean; confirmation?: ConfirmationStatus | null };
-const empty: Access = { verified: false, permissions: [], revision: null, error: "", identity: "", checking: false };
+type Access = { verified: boolean; canTestMember: boolean; permissions: string[]; revision: string | null; error: string; identity: string; checking: boolean; confirmation?: ConfirmationStatus | null };
+const empty: Access = { verified: false, canTestMember: false, permissions: [], revision: null, error: "", identity: "", checking: false };
 let state = empty;
 const listeners = new Set<() => void>();
 let pending: Promise<Access> | null = null;
@@ -30,9 +30,9 @@ export function refreshPermissions() {
         const live = operationalQuery();
         const response = await fetch(`/api/permissions?scope=viewer${live ? `&live=${encodeURIComponent(live)}` : ''}`, { cache: "no-store", signal: AbortSignal.any([requestController.signal, AbortSignal.timeout(10000)]) });
         retryable = response.status === 409 || response.status >= 500;
-        const payload = await response.json() as { viewerPermissions?: string[]; revision?: string; identity?: string; error?: string; confirmation?: ConfirmationStatus | null; operational?: OperationalSignal | null };
+        const payload = await response.json() as { canTestMember?: boolean; viewerPermissions?: string[]; revision?: string; identity?: string; error?: string; confirmation?: ConfirmationStatus | null; operational?: OperationalSignal | null };
         if (!response.ok || !Array.isArray(payload.viewerPermissions)) throw new Error(payload.error || "Your permissions could not be verified.");
-        const next = { verified: true, permissions: payload.viewerPermissions, revision: payload.revision ?? null, identity: payload.identity ?? "", error: "", checking: false, confirmation:payload.confirmation??null };
+        const next = { verified: true, canTestMember: payload.canTestMember === true, permissions: payload.viewerPermissions, revision: payload.revision ?? null, identity: payload.identity ?? "", error: "", checking: false, confirmation:payload.confirmation??null };
         if (requestGeneration === generation) { publish(next); publishOperationalSignal(payload.operational ?? null); }
         break;
       } catch (error) {

@@ -55,8 +55,10 @@ const adminTabs = [
 type Action = (body: Record<string, unknown>) => Promise<boolean>;
 export default function SchedulerWorkspace({
   testMember = null,
+  canViewSystemHealth = false,
 }: {
   testMember?: SchedulerPreviewMember | null;
+  canViewSystemHealth?: boolean;
 }) {
   const [data, setData] = useState<LiveSchedule | null>(null);
   const [mode, setMode] = useState<"member" | "admin">("member");
@@ -750,18 +752,17 @@ export default function SchedulerWorkspace({
                   Set when members hear about open positions and shift requests.
                 </p>
               </div>
-              <a
+              {canViewSystemHealth && <a
                 className="sf-secondary sf-button"
                 href="?display=portal&page=system-health"
               >
                 Delivery health →
-              </a>
+              </a>}
             </div>
             <p className="sf-message">
               Push service{" "}
               {data.pushConfigured ? "is configured" : "is not configured"}.
-              Each member must enable notifications on their device. Delivery
-              status is available in System Health.
+              Each member must enable notifications on their device.
             </p>
             <div className="sf-alerts">
               {data.reminderRules.map((rule) => (

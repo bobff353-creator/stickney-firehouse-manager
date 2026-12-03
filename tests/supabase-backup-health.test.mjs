@@ -94,14 +94,14 @@ test('summary includes unconfigured independent backups in readiness',()=>{
 
 const source=fs.readFileSync(new URL('../app/api/system-health/route.ts',import.meta.url),'utf8');
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-function routeHarness(allowed){
+function routeHarness(allowed, healthAllowed = allowed){
   let providerCalls=0;
   const modules={
     '../../../db/bootstrap':{ensureDatabase:async()=>({prepare:()=>({bind:()=>({first:async()=>({count:44})}),first:async()=>({online:1,count:50,databaseBytes:100,storageBytes:200,objectCount:24,bucketCount:2,authUserCount:2,monitoringSince:'2026-09-01T00:00:00Z',attemptCount24h:0,failedCount24h:0})})})},
     '../../background-database':{backgroundDatabase:()=>({prepare:()=>({first:async()=>null})})},
     '../../background-job-health':{preplanJobHealth:()=>({id:'preplan-job',state:'unavailable'})},
     '../../employment-status':{departmentToday:()=> '2026-09-29',currentEmploymentSql:'e.active=1'},
-    '../../server-permissions':{hasPermission:async(_r,_db,p)=>{assert.equal(p,'settings.manage');return allowed}},
+    '../../server-permissions':{hasPermission:async(_r,_db,p)=>{assert.ok(['settings.manage','system_health.view'].includes(p));return p==='settings.manage'?allowed:healthAllowed}},
     '../../supabase-config':{getPublicSupabaseConfig:()=>({url:options.supabaseUrl})},
     '../../lib/supabase-backup-health':{getSupabaseBackupHealth:async(o)=>{providerCalls++;assert.equal(o.projectRef,ref);return {id:'database-backup',state:'healthy',value:'fixture-only'}}},
     '../../system-health-model':{nonnegativeMeasurement,releaseIdentity,summarizeHealth},
@@ -110,7 +110,10 @@ function routeHarness(allowed){
   return {get:exports.GET,calls:()=>providerCalls};
 }
 test('API denies unauthorized users before requesting provider metadata',async()=>{
-  const h=routeHarness(false);assert.equal((await h.get(new Request('https://portal.test/api/system-health'))).status,403);assert.equal(h.calls(),0);
+  for(const h of [routeHarness(false),routeHarness(true,false),routeHarness(false,true)]){
+    assert.equal((await h.get(new Request('https://portal.test/api/system-health'))).status,403);
+    assert.equal(h.calls(),0);
+  }
 });
 test('authorized API integrates sanitized backup status and is never publicly cached',async()=>{
   const h=routeHarness(true);const res=await h.get(new Request('https://portal.test/api/system-health'));

@@ -30,7 +30,7 @@ export default function DepartmentHandoff({ payload, permissions }: { payload: H
       <p>Administrators invite members from Employees. Members open their verified email link and choose a private PIN. Use individual accounts and only the permissions each person needs.</p>
       <p>Verify a real email and a phone notification on the recipient’s device before operational acceptance. “Enabled” and “queued” are not proof of delivery or acknowledgment.</p>
       <p><strong>Next:</strong> Test a firefighter and an administrator account, confirm separation from payroll and management tools, and document the lost-device and departing-employee process.</p>
-      <p>{permissions.includes("employees.manage") ? <><a href="/?page=employees&display=portal">Open Employees</a> · </> : null}<a href="/?page=cad-integration&display=portal">Review CAD delivery evidence</a></p>
+      <p>{permissions.includes("employees.manage") ? <><a href="/?page=employees&display=portal">Open Employees</a> · </> : null}{permissions.includes("settings.manage") && permissions.includes("cad_integration.manage") && <a href="/?page=cad-integration&display=portal">Review CAD delivery evidence</a>}</p>
     </details>
     <details><summary>5. Who handles outages, maintenance, and updates?</summary>
       <p>Assign a primary maintainer and a backup contact. The hosting subscription does not include someone maintaining this custom app.</p>

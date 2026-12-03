@@ -19,7 +19,10 @@ export async function GET(request: Request) {
   try {
     const db = await ensureDatabase();
     if (!await hasPermission(request, db, 'command_center.view')) return json({ error: 'Command Center access is required.' }, 403);
-    const [canLog, canPayroll, canIntegrations] = await Promise.all(['daily_log.view', 'payroll.manage', 'settings.manage'].map(key => hasPermission(request, db, key as 'daily_log.view' | 'payroll.manage' | 'settings.manage')));
+    const [canLog, canPayroll, canSettings, canCad] = await Promise.all(
+      (['daily_log.view', 'payroll.manage', 'settings.manage', 'cad_integration.manage'] as const).map(key => hasPermission(request, db, key)),
+    );
+    const canIntegrations = canSettings && canCad;
     const range = dates(), params = new URL(request.url).searchParams;
     let selected;
     try { if (params.get('format') === 'csv') selected = reportRange(params.get('start') || '', params.get('end') || '', range.earliest, range.latest); }

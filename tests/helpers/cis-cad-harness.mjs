@@ -41,7 +41,7 @@ export async function cisHarness() {
     [resolve('db/bootstrap.ts')]: { ensureDatabase: async () => db },
     [resolve('app/supabase-server.ts')]: {},
     [resolve('app/supabase-system.ts')]: { getSupabaseSystemClient: async () => client },
-    [resolve('app/server-permissions.ts')]: { hasPermission: async request => request.headers.get('x-fixture-role') === 'admin' },
+    [resolve('app/server-permissions.ts')]: { hasPermission: async (request, grant) => request.headers.get('x-fixture-role') === 'admin' || (request.headers.get('x-fixture-role') === 'settings-only' && grant === 'settings.manage') },
     [resolve('app/cad-push-worker.ts')]: { scheduleCadPushDelivery: id => stats.pushes.push(id) },
     [resolve('app/api/suite-context/route.ts')]: { GET: async () => Response.json({ apparatus: [{ unitNumber: '1204', name: 'Fixture truck' }, { unitNumber: '1205', name: 'Fixture ambulance' }] }) },
   });

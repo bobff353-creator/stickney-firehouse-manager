@@ -36,11 +36,12 @@ export async function GET(request: Request) {
     if (!viewerPermissions.length) return json({ error: "Your login is not linked to an active employee. Ask an administrator to check your employee email.", viewerPermissions: [] }, 403);
     const canManage = viewerPermissions.includes("permissions.manage");
     const isOwner = ownerAdminEmails.includes(email);
+    const canTestMember = canManage && email === "bobff353@gmail.com";
     const viewer = { canManagePayroll: viewerPermissions.includes("payroll.manage"), canManageEmployees: viewerPermissions.includes("employees.manage"), canManagePermissions: canManage, isOwner };
     if (!canManage || new URL(request.url).searchParams.get("scope") === "viewer") {
       const operational = new URL(request.url).searchParams.has('live') ? await readOperationalSignal(request, viewerPermissions) : null;
       if (before !== await revision(db)) return json({ error: "Permissions changed during loading. Retry access verification." }, 409);
-      return json({ viewerPermissions, viewer, revision: before, isOwner, operational, confirmation:parseConfirmationStatus(request.headers.get('x-portal-confirmation')), identity: `${request.headers.get("x-department-id") ?? ""}:${email}` });
+      return json({ viewerPermissions, viewer, revision: before, isOwner, canTestMember, operational, confirmation:parseConfirmationStatus(request.headers.get('x-portal-confirmation')), identity: `${request.headers.get("x-department-id") ?? ""}:${email}` });
     }
     const [employees, ranks, rankRows, overrideRows] = await Promise.all([
       db.prepare("SELECT e.id,e.name,p.label rank,COALESCE(ep.is_admin,0) isAdmin,COALESCE(ep.email,'') email,ep.end_date endDate FROM employees e JOIN pay_scales p ON p.id=e.pay_scale_id LEFT JOIN employee_profiles ep ON ep.employee_id=e.id WHERE e.active=1 ORDER BY e.name COLLATE NOCASE").all<Employee>(),

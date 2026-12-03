@@ -23,7 +23,7 @@ function safeEqual(left: Uint8Array, right: Uint8Array) {
   return mismatch === 0;
 }
 async function isAdmin(request: Request, db: Awaited<ReturnType<typeof ensureDatabase>>) {
-  return hasPermission(request, db, "settings.manage");
+  return await hasPermission(request, db, "settings.manage") && await hasPermission(request, db, "cad_integration.manage");
 }
 
 async function runtime() {

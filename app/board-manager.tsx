@@ -10,7 +10,8 @@ function localInput(value: string) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 function isoInput(value: string) { return value ? new Date(value).toISOString() : ''; }
-export default function BoardManager({ onClose, onPreview, previewing, onPublished, onContent }: {
+export default function BoardManager({ onClose, onPreview, previewing, onPublished, onContent, canManageRespondDevices = false }: {
+  canManageRespondDevices?: boolean;
   onClose: () => void; onPreview: (config: BoardConfiguration | null) => void; previewing: boolean;
   onPublished: (saved: SavedBoardConfiguration) => void; onContent: (kind: 'links' | 'classes' | 'notes') => void;
 }) {
@@ -98,7 +99,7 @@ export default function BoardManager({ onClose, onPreview, previewing, onPublish
             <article className={styles.noticePreview}><small>MESSAGE PREVIEW · NOT PUBLISHED</small><h3>{draft.announcement.title || 'Your headline'}</h3><p>{draft.announcement.body || 'Keep the notice brief and readable from across the room.'}</p></article>
           </section>}
           {tab === 'content' && <section><h2>Edit the source, once</h2><p>These open the existing editors. Each has its own save action; they are separate from the layout draft.</p><div className={styles.tools}>{(['notes','classes','links'] as const).map(kind => <button key={kind} onClick={() => { if (!dirty || window.confirm('Leave setup and discard unpublished layout changes?')) { onPreview(null); onContent(kind); } }}>{kind === 'notes' ? 'Officer notes & events' : kind === 'classes' ? 'Manage training classes' : 'News & training links'}</button>)}</div>
-            <h2>Set up each TV or apparatus browser</h2><p>Open <strong>Respond Device Modes</strong> on that device. Choose its name and apparatus filter there. Then open Live Operations and select TV full screen. Call sound must be enabled on each TV.</p><Link href="/?page=respond-device-modes&display=portal" onClick={event => { if (dirty && !window.confirm('Leave setup and discard unpublished layout changes?')) event.preventDefault(); }}>Set up this browser →</Link><p>Remote device health and remote reload are not connected. This screen cannot confirm that a physical TV is powered on.</p>
+            <h2>Set up each TV or apparatus browser</h2>{canManageRespondDevices ? <><p>Open <strong>Respond Device Modes</strong> on that device. Choose its name and apparatus filter there. Then open Live Operations and select TV full screen. Call sound must be enabled on each TV.</p><Link href="/?page=respond-device-modes&display=portal" onClick={event => { if (dirty && !window.confirm('Leave setup and discard unpublished layout changes?')) event.preventDefault(); }}>Set up this browser →</Link></> : <p>Ask an administrator with device settings access to configure this browser.</p>}<p>Remote device health and remote reload are not connected. This screen cannot confirm that a physical TV is powered on.</p>
           </section>}
         </fieldset>}
       </div>

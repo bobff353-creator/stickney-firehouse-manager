@@ -663,7 +663,7 @@ export default function Inventory360({
   return (
     <WorkspaceViewMemory key={access.identity}><main className={`inventory-app-shell inventory-portal-refresh inventory-watchline${crewFlow ? " inventory-crew-flow" : ""}${adminFlow ? " inventory-admin-flow" : ""}${view === "check" ? " inventory-task-focused" : ""}${view === "due" ? " inventory-due-focused" : ""}`}><TaskQueueReturn/>
       <header className="topbar">
-        <PortalModuleMenu permissions={permissions} currentPage="Inventory" departmentName={activeDepartmentName}/>
+        <PortalModuleMenu permissions={permissions} currentPage="Inventory" departmentName={activeDepartmentName} canTestMember={access.verified && access.canTestMember}/>
         <button className="brand" onClick={() => setView("due")} aria-label="Apparatus and checks home">
           {crewFlow && departmentName === "Stickney Fire Department" && <Image className="crew-patch" unoptimized src="/stickney-fd-patch.png?v=3" width={42} height={42} alt="" />}
           <span>

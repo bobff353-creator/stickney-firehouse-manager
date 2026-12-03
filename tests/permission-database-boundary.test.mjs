@@ -129,7 +129,8 @@ test('database defaults stay in parity with all rank defaults',async()=>{
   for(const rank of ['Chief','Deputy Chief','Captain','Lieutenant','Firefighter','Temp Firefighter','Unknown']){
    await db.exec('RESET ROLE');await db.query('UPDATE firehouse.pay_scales SET label=$1',[rank]);await identity(db,true);
    const actual=await db.query('SELECT permission FROM unnest($1::text[]) permission WHERE private.portal_has_permission(permission)',[permissionCatalog.map(x=>x.key)]);
-   assert.deepEqual(actual.rows.map(x=>x.permission).sort(),defaultPermissionsForRank(rank).sort(),rank);
+   const appOnly = new Set(permissionCatalog.filter(item => 'appOnly' in item && item.appOnly).map(item => item.key));
+   assert.deepEqual(actual.rows.map(x=>x.permission).sort(),defaultPermissionsForRank(rank).filter(key => !appOnly.has(key)).sort(),rank);
   }
  }finally{await db.close();}
 });

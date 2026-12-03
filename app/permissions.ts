@@ -36,7 +36,11 @@ export const permissionCatalog = [
   { key: "inventory.repairs.manage", label: "Assign and update repair work", group: "Inventory & Apparatus Checks" },
   { key: "inventory.setup.manage", label: "Build inventory and apparatus check templates", group: "Inventory & Apparatus Checks" },
   { key: "settings.manage", label: "Manage department settings", group: "Settings" },
-  { key: "permissions.manage", label: "Manage permissions and test views", group: "Settings" },
+  // These grants gate portal tools and application handlers. They do not grant database or storage access.
+  { key: "system_health.view", label: "View System Health & Backups (requires department settings access)", group: "Settings", appOnly: true },
+  { key: "cad_integration.manage", label: "Manage CIS CAD Integration (requires department settings access)", group: "Settings", appOnly: true },
+  { key: "respond_devices.manage", label: "Manage Respond Device Modes (requires department settings access)", group: "Settings", appOnly: true },
+  { key: "permissions.manage", label: "Manage permissions", group: "Settings" },
 ] as const;
 
 export type PermissionKey = typeof permissionCatalog[number]["key"];

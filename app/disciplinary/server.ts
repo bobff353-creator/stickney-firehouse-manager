@@ -7,6 +7,7 @@ export const disciplinaryUuid=(value:unknown):value is string=>typeof value==='s
 export async function disciplinarySession(request:Request,write=false){
  const session=await verifyDisciplinaryRequest(request);
  if(!session.ok)return {ok:false as const,response:session.status===423?disciplinaryJson({error:'Unlock the department portal with your PIN before opening disciplinary reports.'},423):sessionFailureResponse(session)};
+ if(!session.context.grants.includes('disciplinary.manage'))return {ok:false as const,response:disciplinaryJson({error:'Disciplinary reports access is required.'},403)};
  if(write&&!sameOriginInventoryRequest(request))return {ok:false as const,response:disciplinaryJson({error:'Open this form from the department portal.'},403)};
  const db=await createInventorySupabaseClient();
  const access=await db.rpc('disciplinary_access',{p_department:session.context.department.id});

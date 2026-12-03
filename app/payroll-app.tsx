@@ -18,7 +18,7 @@ import { submittedPayrollReference, withApprovedAdjustments, submittedExportRows
 import TaskQueueReturn from './task-queue-return';
 import {validQueueDate} from './task-queue-model';
 import { portalPageFromSearch, portalPageLabel, portalPageUrl, type PortalPage, type PortalRecord } from "./portal-navigation";
-import { featuredNavItems, featuredNavPages, adminNavGroups, navPermission, portalNavigationForPermissions } from "./portal-menu-items";
+import { featuredNavItems, featuredNavPages, adminNavGroups, portalNavigationForPermissions } from "./portal-menu-items";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import { WorkspaceViewMemory, restoreWorkspaceScroll } from "./workspace-view-state";
 import { portalParentPage } from "./portal-navigation";
@@ -65,7 +65,6 @@ const CadIntegrationSettings = dynamic(() => import("./cad-integration-settings"
 import Respond from "./respond";
 const IncidentCommandBoard = dynamic(() => import("./incident-command-board"), { loading: () => <ModuleLoading /> });
 const RespondDeviceSettingsPage = dynamic(() => import("./respond-device-settings"), { loading: () => <ModuleLoading /> });
-const DepartmentSettings = dynamic(() => import("./department-settings"), { loading: () => <ModuleLoading /> });
 const SystemHealth = dynamic(() => import("./system-health"), { loading: () => <ModuleLoading /> });
 const RoadClosures = dynamic(() => import("./road-closures"), { loading: () => <ModuleLoading /> });
 const FireInspectionsWorkspace = dynamic(() => import("./fire-inspections/workspace"), { loading: () => <ModuleLoading /> });
@@ -110,10 +109,10 @@ function SearchResultButtons({ items, onNavigate, query = "" }: { items: GlobalS
 type IconName = "home" | "log" | "box" | "users" | "phone" | "payroll" | "clock" | "rates" | "document" | "holiday" | "settings" | "search" | "bell" | "menu" | "close" | "filter" | "export" | "back" | "next" | "save" | "warning" | "chevron";
 
 type NavItem = PortalPage;
-const adminNavItems: NavItem[] = ["Dashboard", "Command Center", "Operations Board", "Activity Timeline", "Task Queue", "Respond", "Command Board", "Field Preplans", "Road Closures", "Safety Inspections", "Scheduling", "Payroll", "Work Details", "Daily Log", "Timesheets", "Callback Reviews", "My Timesheet", "Employees", "Disciplinary Reports", "Employee Contacts", "Policies", "Box Cards", "Holiday Policy", "EMS", "Daily Duties", "Inventory", "Phone Numbers", "Rates & Rules", "Departments", "System Health", "Permissions", "CAD Integration", "Respond Device Modes", "Test View"];
-const navIcons: Record<NavItem, IconName> = { "NERIS Reporting": "document", "Fire Inspections": "document", Training: "document", Dashboard: "home", "Command Center": "rates", "Operations Board": "log", "Activity Timeline": "clock", "Task Queue": "document", Respond: "log", "Command Board": "warning", "Field Preplans": "search", "Road Closures": "warning", "Safety Inspections": "document", Scheduling: "clock", Payroll: "payroll", "Work Details": "document", "Daily Log": "log", Timesheets: "clock", "Callback Reviews": "log", "My Timesheet": "clock", Employees: "users", "Disciplinary Reports": "document", "Employee Contacts": "phone", Policies: "document", "Box Cards": "box", "Holiday Policy": "holiday", EMS: "document", "Daily Duties": "clock", Inventory: "box", "Phone Numbers": "phone", "Rates & Rules": "rates", Departments: "settings", "System Health": "warning", Permissions: "settings", "CAD Integration": "settings", "Respond Device Modes": "settings", "Test View": "users" };
-function navigationForViewer(_viewer: PayrollData["viewer"] | undefined, permissions: string[] | null) {
-  return portalNavigationForPermissions(permissions);
+const adminNavItems: NavItem[] = ["Dashboard", "Command Center", "Operations Board", "Activity Timeline", "Task Queue", "Respond", "Command Board", "Field Preplans", "Road Closures", "Safety Inspections", "Scheduling", "Payroll", "Work Details", "Daily Log", "Timesheets", "Callback Reviews", "My Timesheet", "Employees", "Disciplinary Reports", "Employee Contacts", "Policies", "Box Cards", "Holiday Policy", "EMS", "Daily Duties", "Inventory", "Phone Numbers", "Rates & Rules", "System Health", "Permissions", "CAD Integration", "Respond Device Modes", "Test View"];
+const navIcons: Record<NavItem, IconName> = { "NERIS Reporting": "document", "Fire Inspections": "document", Training: "document", Dashboard: "home", "Command Center": "rates", "Operations Board": "log", "Activity Timeline": "clock", "Task Queue": "document", Respond: "log", "Command Board": "warning", "Field Preplans": "search", "Road Closures": "warning", "Safety Inspections": "document", Scheduling: "clock", Payroll: "payroll", "Work Details": "document", "Daily Log": "log", Timesheets: "clock", "Callback Reviews": "log", "My Timesheet": "clock", Employees: "users", "Disciplinary Reports": "document", "Employee Contacts": "phone", Policies: "document", "Box Cards": "box", "Holiday Policy": "holiday", EMS: "document", "Daily Duties": "clock", Inventory: "box", "Phone Numbers": "phone", "Rates & Rules": "rates", "System Health": "warning", Permissions: "settings", "CAD Integration": "settings", "Respond Device Modes": "settings", "Test View": "users" };
+function navigationForViewer(_viewer: PayrollData["viewer"] | undefined, permissions: string[] | null, canTestMember = false) {
+  return portalNavigationForPermissions(permissions, canTestMember);
 }
 const emptyEmployee: EmployeeForm = {
   lastName: "", firstName: "", payScaleId: "firefighter", employeeNumber: "", startDate: "", endDate: "", dateOfBirth: "",
@@ -315,8 +314,9 @@ export default function PayrollApp({
   const [employeePhotoFile, setEmployeePhotoFile] = useState<File | null>(null);
   const [employeePhotoPreview, setEmployeePhotoPreview] = useState("");
   const [removeEmployeePhoto, setRemoveEmployeePhoto] = useState(false);
-  const [testMember, setTestMember] = useState<{ id: string; name: string; rank: string; effectivePermissions: string[] } | null>(null);
+  const [previewMember, setTestMember] = useState<{ id: string; name: string; rank: string; effectivePermissions: string[] } | null>(null);
   const access = usePermissions();
+  const testMember = access.verified && access.canTestMember ? previewMember : null;
   const viewerPermissions = useMemo(() => access.verified ? access.permissions : [], [access.verified,access.permissions]);
   const confirmationCleared = access.confirmation?.required === false;
   const [respondDeviceSettings, setRespondDeviceSettings] = useState<RespondDeviceSettings>(defaultRespondDeviceSettings);
@@ -422,8 +422,8 @@ export default function PayrollApp({
     setGlobalSearchError("");
     try {
       const searchableScreens = testMember
-        ? adminNavItems.filter((item) => item !== "Training" && (!navPermission[item] || testMember.effectivePermissions.includes(navPermission[item]!)))
-        : navigationForViewer(data?.viewer, viewerPermissions);
+        ? adminNavItems.filter((item) => item !== "Training" && (portalNavigationForPermissions(testMember.effectivePermissions).includes(item)))
+        : navigationForViewer(data?.viewer, viewerPermissions, access.canTestMember);
       const sources = [
         { url: "/api/employee-directory?contacts=1", page: "Employee Contacts" }, { url: "/api/resources?type=policy", page: "Policies" }, { url: "/api/resources?type=boxCard", page: "Box Cards" },
         { url: "/api/phone-numbers", page: "Phone Numbers" }, { url: "/api/field-preplans", page: "Field Preplans" },
@@ -442,7 +442,7 @@ export default function PayrollApp({
       ]);
     } catch { setGlobalSearchError("Record search is unavailable. You can still open a screen below."); }
     finally { setGlobalSearchLoading(false); }
-  }, [data, globalSearchLoading, testMember, viewerPermissions]);
+  }, [access.canTestMember, data, globalSearchLoading, testMember, viewerPermissions]);
 
   useEffect(() => {
     if (!globalSearchOpen) return;
@@ -526,7 +526,7 @@ export default function PayrollApp({
   },[globalSearch,globalSearchOpen,testMember,viewerPermissions,operationalSearchRetry]);
 
   const globalSearchResults = useMemo(() => {
-    const permittedPages = testMember ? adminNavItems.filter(page => page !== "Training" && (!navPermission[page] || testMember.effectivePermissions.includes(navPermission[page]!))) : portalNavigationForPermissions(viewerPermissions);
+    const permittedPages = testMember ? adminNavItems.filter(page => page !== "Training" && (portalNavigationForPermissions(testMember.effectivePermissions).includes(page))) : portalNavigationForPermissions(viewerPermissions, access.canTestMember);
     const screens: GlobalSearchItem[] = [
       ...crewCommands(permittedPages, testMember?.effectivePermissions ?? viewerPermissions).map(command => ({ id: `action-${command.id}`, type: "Action" as const, title: command.title, detail: command.detail, page: command.page, record: command.record })),
       ...permittedPages.map(page => ({ id: `screen-${page}`, type: "Screen" as const, title: portalPageLabel(page), detail: portalWorkflows[page].purpose, page })),
@@ -540,7 +540,7 @@ export default function PayrollApp({
     const ranked = [...operationalSearchItems, ...screens, ...employeeItems, ...sharedSearchItems].filter(item => permittedPages.includes(item.page)).map(item => ({item, score: searchScore(item.title,item.detail,term,item.type) || (operationalSearchItems.includes(item) ? 20 : item.type==='Screen' && matchesWorkspace(item.page,term) ? 30 : 0)})).filter(result => result.score>0).sort((a,b)=>b.score-a.score || a.item.title.localeCompare(b.item.title) || a.item.id.localeCompare(b.item.id));
     const unique = [...new Map(ranked.map(result=>[result.item.id,result.item])).values()];
     return unique.filter(item => searchCategory==='All' || (searchCategory==='People' ? ['Employee','Contact'].includes(item.type) : searchCategory==='Tools' ? ['Screen','Action'].includes(item.type) : searchCategory==='Reports' ? ['Inspection','Training','Incident'].includes(item.type) : searchCategory==='Properties' ? ['Preplan','Hydrant','Box Card'].includes(item.type) : searchCategory==='Equipment' ? item.type==='Equipment' : ['Policy','Important Number'].includes(item.type))).slice(0,30);
-  }, [data?.employees, data?.viewer, globalSearch, sharedSearchItems, operationalSearchItems, searchCategory, testMember, viewerPermissions]);
+  }, [access.canTestMember, data?.employees, data?.viewer, globalSearch, sharedSearchItems, operationalSearchItems, searchCategory, testMember, viewerPermissions]);
 
   async function post(payload: Record<string, unknown>) {
     const response = await fetch("/api/payroll", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
@@ -839,7 +839,7 @@ export default function PayrollApp({
   const connection = portalConnectionState(isOnline, portalNeedsPayroll(activeNav) && loading, portalNeedsPayroll(activeNav) ? error : "", portalNeedsPayroll(activeNav) ? Boolean(lastSynced) : access.verified, savingCells.size > 0);
   const isPayrollManagerView = Boolean(data?.viewer.canManagePayroll && !testMember);
   const canEditTimesheet = activeNav === "Timesheets" && isPayrollManagerView && data?.period.status !== "finalized";
-  const visibleNav = useMemo(() => testMember ? adminNavItems.filter((item) => !navPermission[item] || testMember.effectivePermissions.includes(navPermission[item]!)) : navigationForViewer(data?.viewer, viewerPermissions), [data?.viewer, testMember, viewerPermissions]);
+  const visibleNav = useMemo(() => testMember ? adminNavItems.filter((item) => portalNavigationForPermissions(testMember.effectivePermissions).includes(item)) : navigationForViewer(data?.viewer, viewerPermissions, access.canTestMember), [access.canTestMember, data?.viewer, testMember, viewerPermissions]);
   const visibleFeaturedNav = useMemo(() => featuredNavItems.filter((item) => visibleNav.includes(item.page)), [visibleNav]);
   const visibleMoreNavGroups = useMemo(() => {
     const groupedPages = new Set<NavItem>();
@@ -994,10 +994,11 @@ export default function PayrollApp({
     navigate(page, page === "Command Board" ? record : page === "Field Preplans" ? { preplan: params.get("preplan") || undefined, hydrant: params.get("hydrant") || undefined } : undefined);
   }
   function changeTestMember(member: { id: string; name: string; rank: string; effectivePermissions: string[] } | null) {
+    if (member && !access.canTestMember) return;
     setTestMember(member);
     if (member) {
       setSelectedEmployeeId(member.id);
-      const firstPermitted = adminNavItems.find((item) => !navPermission[item] || member.effectivePermissions.includes(navPermission[item]!));
+      const firstPermitted = adminNavItems.find((item) => portalNavigationForPermissions(member.effectivePermissions).includes(item));
       setActiveNav(firstPermitted ?? "My Timesheet");
     } else setActiveNav("Test View");
   }
@@ -1094,7 +1095,7 @@ export default function PayrollApp({
         {!isOnline && <div className="portal-offline-notice" role="alert"><strong>Connection lost</strong><span>Displayed information may be out of date. Keep unfinished work open; a save is not confirmed until that screen reports success.</span></div>}
         {inventoryError && <div className="error-banner inventory-access-error" role="alert" data-test-safe><span>{inventoryError}</span>{testMember ? <button onClick={() => { setInventoryError(""); changeTestMember(null); }}>Exit test view</button> : <button disabled={openingInventory} onClick={() => void openInventory()}>{openingInventory ? "Checking…" : "Retry Apparatus Checks"}</button>}<button onClick={() => setInventoryError("")}>Dismiss</button></div>}
         {toast && <div className="toast" role="status"><Icon name="save" /> {toast}</div>}
-        {activeNav === "Operations Board" && visibleNav.includes("Operations Board") && <OperationsBoard tvMode={tvMode} onTvModeChange={(enabled) => {
+        {activeNav === "Operations Board" && visibleNav.includes("Operations Board") && <OperationsBoard canManageRespondDevices={!testMember && visibleNav.includes("Respond Device Modes")} tvMode={tvMode} onTvModeChange={(enabled) => {
           setTvMode(enabled);
           const url = new URL(window.location.href);
           if (enabled) { url.searchParams.set("display", "tv"); window.localStorage.setItem("stickney-operations-tv-mode", "true"); }
@@ -1113,7 +1114,7 @@ export default function PayrollApp({
           {activeNav === "Inventory" && <section className="content-card action-empty-state"><div><h1>Apparatus &amp; checks</h1><p>Open the dedicated workspace to choose an apparatus, complete checks, and find equipment.</p></div><button type="button" className="primary-action" disabled={openingInventory} onClick={() => void openInventory()}>{openingInventory ? "Checking access…" : "Open Apparatus & checks"}</button></section>}
           {activeNav === "Command Center" && <CommandCenter onNavigate={navigate} preview={Boolean(testMember)} />}
           {activeNav === "Work Details" && <WorkDetails onPayrollChanged={(approvedPeriodStart) => { setPeriodStart(approvedPeriodStart); }} />}
-          {activeNav === "Scheduling" && <StationScheduler key={`StationScheduler:${navigationVersion}`} testMember={testMember} />}
+          {activeNav === "Scheduling" && <StationScheduler key={`StationScheduler:${navigationVersion}`} canViewSystemHealth={!testMember && visibleNav.includes("System Health")} testMember={testMember} />}
 
           {activeNav !== "Task Queue" && <TaskQueueReturn key={`TaskQueueReturn:${navigationVersion}`}/>}
           {activeNav === "Activity Timeline" && <ActivityTimeline />}
@@ -1124,9 +1125,9 @@ export default function PayrollApp({
           {activeNav === "NERIS Reporting" && !testMember && <NerisWorkspace />}
           {activeNav === "Training" && !testMember && <TrainingWorkspace />}
           {activeNav === "Fire Inspections" && !testMember && <FireInspectionsWorkspace />}
-          {activeNav === "Disciplinary Reports" && !testMember && <DisciplinaryWorkspace onManageAccess={()=>navigate("Permissions",{adminTask:"rank-access"})}/>}
+          {activeNav === "Disciplinary Reports" && !testMember && <DisciplinaryWorkspace onManageAccess={visibleNav.includes("Permissions") ? ()=>navigate("Permissions",{adminTask:"rank-access"}) : undefined}/>}
           {activeNav === "Safety Inspections" && <SafetyInspections readOnly={Boolean(testMember)} />}
-          {activeNav === "Respond Device Modes" && viewerPermissions.includes("settings.manage") && <RespondDeviceSettingsPage onSaved={(settings) => {
+          {activeNav === "Respond Device Modes" && !testMember && <RespondDeviceSettingsPage onSaved={(settings) => {
             setRespondDeviceSettings(settings);
             if (settings.mode === "apparatus") navigate("Respond");
           }} />}
@@ -1137,9 +1138,8 @@ export default function PayrollApp({
           {activeNav === "EMS" && <EmsDocuments readOnly={Boolean(testMember)} />}
           {activeNav === "Daily Duties" && <DailyDuties />}
           {activeNav === "Phone Numbers" && <PhoneNumbers key={`PhoneNumbers:${navigationVersion}`} />}
-          {activeNav === "CAD Integration" && viewerPermissions.includes("settings.manage") && <CadIntegrationSettings />}
-          {activeNav === "Departments" && viewerPermissions.includes("settings.manage") && <DepartmentSettings />}
-          {activeNav === "System Health" && viewerPermissions.includes("settings.manage") && <SystemHealth permissions={viewerPermissions} />}
+          {activeNav === "CAD Integration" && !testMember && <CadIntegrationSettings canManageRespondDevices={visibleNav.includes("Respond Device Modes")} />}
+          {activeNav === "System Health" && !testMember && <SystemHealth permissions={viewerPermissions} />}
 
           {activeNav === "Employee Contacts" && <EmployeeDirectory key={`EmployeeDirectory:${navigationVersion}`} contacts initialSearch={employeeSearch} />}
 
@@ -1147,7 +1147,7 @@ export default function PayrollApp({
 
           {activeNav === "Box Cards" && <BoxCardsPage key={`BoxCardsPage:${navigationVersion}`} />}
 
-          {(activeNav === "Permissions" || activeNav === "Test View") && viewerPermissions.includes("permissions.manage") && <PermissionSettings key={`PermissionSettings:${navigationVersion}`} initialSelection={permissionSelection} onSelectionChange={setPermissionSelection} initialTab={activeNav === "Test View" ? "test" : "permissions"} testEmployeeId={testMember?.id ?? ""} onTestEmployee={changeTestMember} onPermissionsSaved={permissionsSaved} />}
+          {(activeNav === "Permissions" || activeNav === "Test View") && !testMember && viewerPermissions.includes("permissions.manage") && <PermissionSettings canTestMember={access.canTestMember} key={`PermissionSettings:${navigationVersion}`} initialSelection={permissionSelection} onSelectionChange={setPermissionSelection} initialTab={activeNav === "Test View" ? "test" : "permissions"} onTestEmployee={changeTestMember} onPermissionsSaved={permissionsSaved} />}
 
         </>}
         {portalNeedsPayroll(activeNav) && visibleNav.includes(activeNav) && (loading && !data ? <PortalSkeleton page={activeNav} /> : data && <>

@@ -47,7 +47,7 @@ function dateTime(value: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "short", timeStyle: "short" });
 }
 
-export default function CadIntegrationSettings() {
+export default function CadIntegrationSettings({ canManageRespondDevices = false }: { canManageRespondDevices?: boolean }) {
   const [data, setData] = useState<Status | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -146,7 +146,7 @@ export default function CadIntegrationSettings() {
       </section>
 
       {routingSaved && <p role="status">✓ Routing settings saved. Existing CAD email remains available.</p>}
-      {data && <CisRoutingSettings key={data.settings.revision} saved={data.settings} fleet={data.fleet} secretConfigured={data.secretConfigured} onSaved={() => { setRoutingSaved(true); void load(); }} />}
+      {data && <CisRoutingSettings canManageRespondDevices={canManageRespondDevices} key={data.settings.revision} saved={data.settings} fleet={data.fleet} secretConfigured={data.secretConfigured} onSaved={() => { setRoutingSaved(true); void load(); }} />}
 
       <section className="content-card cad-sample-card">
         <div className="section-header"><div><h2>Validate a sanitized CIS sample</h2><p>This checks field mapping only. It does not create an active call or contact the dispatch network.</p></div><button className="primary-action compact" onClick={() => void validateSample()} disabled={validating}>{validating ? "Checking…" : "Validate sample"}</button></div>

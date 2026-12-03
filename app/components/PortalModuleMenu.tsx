@@ -11,16 +11,17 @@ import "./portal-module-menu.css";
 const marks: Partial<Record<PortalPage, string>> = { Dashboard: "⌂", Respond: "!", "Operations Board": "▤", "Field Preplans": "⌖", "Daily Log": "▤", Scheduling: "◷", Inventory: "□" };
 
 /** Navigation only: reuse verified grants; never mount or poll another portal screen. */
-export default function PortalModuleMenu({ permissions, currentPage, departmentName }: {
+export default function PortalModuleMenu({ permissions, currentPage, departmentName, canTestMember = false }: {
   permissions: readonly string[];
   currentPage: PortalPage;
   departmentName: string;
+  canTestMember?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
-  const pages = portalNavigationForPermissions(permissions);
+  const pages = portalNavigationForPermissions(permissions, canTestMember);
   const featured = featuredNavItems.filter(item => pages.includes(item.page));
   const groups = adminNavGroups.map(group => ({ ...group, items: group.items.filter(item => pages.includes(item.page) && !featuredNavPages.has(item.page)) })).filter(group => group.items.length);
   const grouped = new Set(groups.flatMap(group => group.items.map(item => item.page)));

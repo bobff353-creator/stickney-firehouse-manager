@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { CisSettings } from './cis-cad-routing';
 import styles from './cis-routing.module.css';
 
-export default function CisRoutingSettings({ saved, fleet, secretConfigured, onSaved }: { saved: CisSettings; fleet: Array<{ unitNumber: string; name: string }>; secretConfigured: boolean; onSaved: () => void }) {
+export default function CisRoutingSettings({ saved, fleet, secretConfigured, onSaved, canManageRespondDevices = false }: { canManageRespondDevices?: boolean; saved: CisSettings; fleet: Array<{ unitNumber: string; name: string }>; secretConfigured: boolean; onSaved: () => void }) {
   const [draft, setDraft] = useState(saved);
   const [agencies, setAgencies] = useState(saved.agencies.join(', '));
   const [confirmed, setConfirmed] = useState(false);
@@ -42,7 +42,7 @@ export default function CisRoutingSettings({ saved, fleet, secretConfigured, onS
     {draft.mode === 'shadow' && <p>Signed deliveries exercise the same parser, routing, duplicate and event-order checks in a separate test state. They do not touch dispatch records, Daily Log, board call alerts or the push outbox.</p>}
     {draft.mode === 'live' && <label className={styles.confirm}><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />I have confirmed the vendor contract, approved the agency/unit mappings, and tested new, partial update, unit clear, duplicate and incident close deliveries. Enable live operational writes.</label>}
     {!secretConfigured && <p>The hosted webhook secret is not configured. Live delivery cannot be enabled.</p>}
-    <div><button className="primary-action" onClick={() => void save()} disabled={busy || (draft.mode === 'live' && !confirmed)}>{busy ? 'Saving…' : 'Save routing settings'}</button> <Link href="/?page=respond-device-modes&display=portal">Then assign this device to its apparatus →</Link></div>
+    <div><button className="primary-action" onClick={() => void save()} disabled={busy || (draft.mode === 'live' && !confirmed)}>{busy ? 'Saving…' : 'Save routing settings'}</button> {canManageRespondDevices && <Link href="/?page=respond-device-modes&display=portal">Then assign this device to its apparatus →</Link>}</div>
     <p role="status">{message}</p>
     <p>Saving settings does not certify a live CIS connection. Vendor delivery and end-to-end verification must still be completed.</p>
   </section>;

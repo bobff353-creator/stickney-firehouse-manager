@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "The system health check could not reach the portal database." }, { status: 503 });
   }
 
-  if (!(await hasPermission(request, db, "settings.manage"))) {
+  if (!(await hasPermission(request, db, "settings.manage")) || !(await hasPermission(request, db, "system_health.view"))) {
     return Response.json({ error: "Administrator access is required." }, { status: 403 });
   }
 

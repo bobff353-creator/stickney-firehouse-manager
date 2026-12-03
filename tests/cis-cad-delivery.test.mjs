@@ -17,6 +17,7 @@ test('CIS authenticated API and atomic PostgreSQL lifecycle (fictional local rec
       assert.equal((await post(base, false)).status, 401);
       assert.equal((await post(base)).status, 503);
       for (const method of ['GET', 'PUT', 'PATCH']) assert.equal((await h.api[method](new Request('https://fixture.invalid/api/cad/cis', { method }))).status, 403);
+      for (const method of ['GET', 'PUT', 'PATCH']) assert.equal((await h.api[method](new Request('https://fixture.invalid/api/cad/cis', { method, headers:{'x-fixture-role':'settings-only'} }))).status, 403);
       assert.equal(await count('cad_inbound_receipts'), 0);
     });
     await t.test('shadow exercises real ingestion without any dispatch, log or push', async () => {

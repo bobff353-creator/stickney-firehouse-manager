@@ -85,7 +85,7 @@ function TrainingCourses({ provider, today }: { provider: TrainingProvider; toda
   </div>;
 }
 
-export default function OperationsBoard({ tvMode: stationTvMode = false, onTvModeChange, onNewActiveCall }: { tvMode?: boolean; onTvModeChange?: (enabled: boolean) => void; onNewActiveCall?: (call: BoardData["activeCalls"][number]) => void }) {
+export default function OperationsBoard({ canManageRespondDevices = false, tvMode: stationTvMode = false, onTvModeChange, onNewActiveCall }: { canManageRespondDevices?: boolean; tvMode?: boolean; onTvModeChange?: (enabled: boolean) => void; onNewActiveCall?: (call: BoardData["activeCalls"][number]) => void }) {
   const [managerOpen, setManagerOpen] = useState(false);
   const [configuration, setConfiguration] = useState(defaultBoardConfiguration);
   const [configurationConfirmed, setConfigurationConfirmed] = useState(false);
@@ -409,7 +409,7 @@ export default function OperationsBoard({ tvMode: stationTvMode = false, onTvMod
     {linkEditor && <BoardLinksEditor initialSection={linkEditor} canEdit={boardLinks.canEdit} onClose={() => setLinkEditor(null)} onSaved={(signal, section) => { receiveBoardLinks(signal); setRotation(section); setRotationPaused(true); setLinkMessage('Links saved. This board shows the saved section; other boards receive it on their next board refresh. Select Resume rotation when ready.'); }}/>}
     {trainingEditor && <TrainingSourceEditor initial={trainingEditor} canEdit={boardLinks.canEdit} onClose={() => setTrainingEditor(null)} onEditLinks={id => { setTrainingEditor(null); setLinkEditor(id); }} onSaved={(signal, id) => { receiveBoardLinks(signal); setRotation(id); setRotationPaused(true); setLinkMessage('Classes saved. Other boards receive the update on their existing refresh. Select Resume rotation when ready.'); }}/>}
     {announcementIsActive(activeConfiguration, clock.getTime()) && <aside className="board-announcement" aria-label="Department announcement"><strong>{activeConfiguration.announcement.title}</strong><p>{activeConfiguration.announcement.body}</p>{!configurationConfirmed && !previewConfiguration && <small>Last saved announcement · settings update unconfirmed</small>}</aside>}
-    {managerOpen && <BoardManager
+    {managerOpen && <BoardManager canManageRespondDevices={canManageRespondDevices}
       previewing={Boolean(previewConfiguration)}
       onPreview={draft => { setPreviewConfiguration(draft); setRotationPaused(false); }}
       onClose={() => setManagerOpen(false)}

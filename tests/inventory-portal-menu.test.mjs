@@ -16,7 +16,8 @@ test('shared portal navigation fails closed and honors individual grants/removal
   assert.ok(menu.portalNavigationForPermissions(['employees.view']).includes('Employees'));
   assert.ok(menu.portalNavigationForPermissions(['employees.manage']).includes('Employees'));
   const all=[...new Set(Object.values(menu.navPermission))];
-  assert.equal(menu.portalNavigationForPermissions(all).length,navigation.portalPages.length);
+  assert.equal(menu.portalNavigationForPermissions(all,true).length,navigation.portalPages.length);
+  assert.ok(!menu.portalNavigationForPermissions(all).includes('Test View'));
   for(const grant of all){const allowed=menu.portalNavigationForPermissions(all.filter(value=>value!==grant));for(const page of navigation.portalPages.filter(page=>menu.navPermission[page]===grant))assert.ok(!allowed.includes(page),`${page} must hide when ${grant} is removed`);}
   assert.ok(!menu.portalNavigationForPermissions(['inventory.view','field_preplans.view']).includes('Operations Board'));
   assert.ok(menu.portalNavigationForPermissions(['operations_board.view']).includes('Operations Board'));
@@ -31,12 +32,12 @@ test('inventory shares portal labels and routes without carrying apparatus/check
 test('menu does not fetch, poll, prefetch or remount the inventory workspace',()=>{
   const source=read('app/components/PortalModuleMenu.tsx'),inventory=read('app/inventory-live.tsx');
   assert.doesNotMatch(source,/fetch\(|setInterval|usePermissions|payroll-app|SmartAlerts|from ["']next\/link/);
-  assert.match(source,/portalNavigationForPermissions\(permissions\)/);
+  assert.match(source,/portalNavigationForPermissions\(permissions, canTestMember\)/);
   assert.match(inventory,/permissions = access\.verified \? access\.permissions : \[\]/);
   assert.match(inventory,/<PortalModuleMenu permissions=\{permissions\} currentPage="Inventory"/);
   assert.match(source,/page === currentPage[\s\S]*event\.preventDefault\(\); setOpen\(false\); return/);
   assert.match(source,/confirmLeavingWork\(\)/);
-  assert.match(read('app/payroll-app.tsx'),/portalNavigationForPermissions\(permissions\)/);
+  assert.match(read('app/payroll-app.tsx'),/portalNavigationForPermissions\(permissions, canTestMember\)/);
 });
 
 test('navigation is a focus-managed modal with explicit trigger, close and print hiding',()=>{

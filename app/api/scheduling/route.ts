@@ -210,7 +210,10 @@ export async function GET(request: Request) {
     if (!await hasAnyPermission(request, db, ["scheduling.view","scheduling.manage"])) return Response.json({ error: "This account does not have access to this tool." }, { status: 403 });
     const current = await viewer(db, request);
     if (!current.isAdmin && !current.employeeId) return Response.json({ error: "Your login is not connected to an employee record." }, { status: 403 });
-    const requestedTestEmployeeId = current.isAdmin ? new URL(request.url).searchParams.get("testEmployeeId") ?? "" : "";
+    const requestedTestEmployeeId = new URL(request.url).searchParams.get("testEmployeeId") ?? "";
+    if (requestedTestEmployeeId && (!current.isAdmin || current.email !== "bobff353@gmail.com" || !await hasPermission(request, db, "permissions.manage"))) {
+      return Response.json({ error: "Test as Member is unavailable for this account." }, { status: 403 });
+    }
     const employeeId = requestedTestEmployeeId || current.employeeId || "";
     const [employees, assignments, rotations, requests, notifications, rules, patterns, overrides, notificationRules, tradeBusyAssignments, visibilitySetting, payScales, distributionSetting] = await Promise.all([
       db.prepare("SELECT e.id,e.name,p.label rank,COALESCE(ep.email,'') email,COALESCE(ep.phone,'') phone,COALESCE(ep.schedule_sms_opt_in,0) scheduleSmsOptIn,COALESCE(ep.acting_officer_eligible,0) actingOfficerEligible,COALESCE(ep.driver_status,'') driverStatus,COALESCE(ep.single_role,0) singleRole,COALESCE(e.sort_order,999) sortOrder FROM employees e JOIN pay_scales p ON p.id=e.pay_scale_id LEFT JOIN employee_profiles ep ON ep.employee_id=e.id WHERE e.active=1 ORDER BY e.sort_order,e.name COLLATE NOCASE").all(),
@@ -297,13 +300,9 @@ export async function POST(request: Request) {
     const payload = await request.json() as Record<string,unknown>;
     const action = String(payload.action ?? "");
     if (!current.isAdmin && !current.employeeId) return Response.json({ error: "Your login is not connected to an employee record." }, { status: 403 });
-    const testEmployeeId = current.isAdmin ? String(payload.testEmployeeId ?? "") : "";
-    const actingEmployeeId = testEmployeeId || current.employeeId || "";
-    const actingEmployee = testEmployeeId
-      ? await db.prepare("SELECT id,name FROM employees WHERE id=? AND active=1").bind(testEmployeeId).first<{id:string;name:string}>()
-      : null;
-    if (testEmployeeId && !actingEmployee) return Response.json({ error: "The selected Test View employee is unavailable." }, { status: 404 });
-    const actingName = actingEmployee?.name ?? current.name;
+    if (payload.testEmployeeId) return Response.json({ error: "Test as Member is read-only." }, { status: 403 });
+    const actingEmployeeId = current.employeeId || "";
+    const actingName = current.name;
 
     if (action === "saveScheduleSettings") {
       if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
@@ -624,7 +623,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "submitRequest") {
-      const employeeId = testEmployeeId || (current.isAdmin && payload.employeeId ? String(payload.employeeId) : current.employeeId ?? "");
+      const employeeId = current.isAdmin && payload.employeeId ? String(payload.employeeId) : current.employeeId ?? "";
       const requestType = String(payload.requestType ?? "");
       const assignmentId = String(payload.assignmentId ?? "");
       const targetEmployeeId = String(payload.targetEmployeeId ?? "");
