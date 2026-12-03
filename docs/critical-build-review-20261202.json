@@ -119,9 +119,31 @@
     "fullTests": "1808 passed; 0 failed, skipped, canceled or todo; stripped credentials and denied network",
     "eslint": "Changed files: no errors or warnings. Repository app/db/scripts/tests: 0 errors, 52 warnings.",
     "gitDiffCheck": "Passed",
-    "pushedCommit": null,
-    "productionDeployment": null,
-    "liveReleaseVerification": "Pending"
+    "pushedCommit": "63fe5bbcbfb540bcb01e5d8d3374bc6b424a492d",
+    "productionDeployment": {
+      "id": "dpl_DnZn6FuQRm8XCD2FBfsu4zLMViLx",
+      "state": "READY",
+      "project": "stickney-firehouse-manager",
+      "canonicalAlias": "https://stickney-firehouse-manager.vercel.app",
+      "method": "Existing authenticated Vercel connector; local CLI had no credentials",
+      "migrations": 0
+    },
+    "liveReleaseVerification": {
+      "healthCommit": "63fe5bbcbfb5",
+      "department": "Stickney Fire Department",
+      "projectRef": "datqzdndkrfyovhwppuq",
+      "checks": [
+        "Canonical health revision and deployment aliases verified",
+        "Signed-in portal loaded",
+        "Command Board relative layout, global tools and return action verified",
+        "Existing contact editor recovery control and safe cancel verified",
+        "Existing zero-item air-pack check explicitly blocks submission"
+      ],
+      "preservation": "All seven before/after fingerprints matched: phone directory, box cards, recurring crews, dated schedule, availability, check results and storage objects",
+      "enabledReminderRules": 0,
+      "enabledScheduleNotificationRules": 0,
+      "limits": "No production save, upload, deletion or notification delivery was performed. Other failure/retry paths were tested in isolated fixtures, not live mutations."
+    }
   },
   "evidenceLocation": "Ignored outputs/critical-review-20261202 plus critical-review-*.log",
   "references": [
