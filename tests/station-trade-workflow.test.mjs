@@ -49,7 +49,7 @@ async function fixture() {
   };
   const members=['a','b','c'].map(id=>({id,roles:'["FF/Attendant"]',rank:'Firefighter',actingOfficerEligible:0}));
   const sandbox={exports:{},crypto:webcrypto,ok:(body={})=>({status:200,...body}),bad:(error,status=400)=>({status,error}),
-    chicagoToday:()=> '2099-01-01',parseRoles:JSON.parse,eligibleForRole:(role,e)=>e.roles.includes(role),isGeneralOneDayPosition:role=>['Firefighter','Training/Orientation'].includes(role),
+    shiftHasNotStarted:()=>true,parseRoles:JSON.parse,eligibleForRole:(role,e)=>e.roles.includes(role),isGeneralOneDayPosition:role=>['Firefighter','Training/Orientation'].includes(role),
     isSchedulableEmployee:async(_,id)=>members.some(e=>e.id===id),loadEmployees:async()=>members,isExplicitlyUnavailable:async()=>false};
   vm.runInNewContext(ts.transpileModule(selected+'\nexports.handlers={submitTrade,respondTrade,reviewTrade};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,sandbox);
   const h=sandbox.exports.handlers;

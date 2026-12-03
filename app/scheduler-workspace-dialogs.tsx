@@ -1,10 +1,12 @@
 "use client";
+import { availabilitySnapshot } from "./availability-snapshot";
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { availabilityRequestDates, type AvailabilityPattern } from "./availability-request";
 import { useUnsavedWork } from "./use-unsaved-work";
 import { shiftHasNotStarted } from "./scheduler-member-view";
+import { normalizeScheduleTime } from "./schedule-time";
 import {
   reminderAudience,
   reminderExplanation,
@@ -137,7 +139,7 @@ export function ScheduleDialog(props: Props) {
             trade={state.trade}
           />
         ) : state.kind === "request" ? (
-          <RequestForm {...formProps} close={close} initial={state.availability} />
+          <RequestForm {...formProps} close={close} onVerified={finish} initial={state.availability} />
         ) : state.kind === "review" ? (
           <ReviewForm {...formProps} close={close} request={state.request} />
         ) : state.kind === "staff" ? (
@@ -446,7 +448,7 @@ function AcceptForm({
     </form>
   );
 }
-function RequestForm({ data, disabled, act, close, initial }: FormProps & { initial?: ScheduleAvailability }) {
+function RequestForm({ data, employeeId, disabled, act, close, onVerified, initial }: FormProps & { initial?: ScheduleAvailability; onVerified: () => void }) {
   const [from, setFrom] = useState(initial?.availabilityDate || data.today),
     [through, setThrough] = useState(initial?.availabilityDate || data.today),
     [allDay, setAllDay] = useState(initial ? Boolean(initial.allDay) : false),
@@ -456,16 +458,27 @@ function RequestForm({ data, disabled, act, close, initial }: FormProps & { init
     [pattern, setPattern] = useState<AvailabilityPattern>('range'),
     [interval, setInterval] = useState(3),
     [weekdays, setWeekdays] = useState<number[]>([]);
+  const savedEntries = new Map(data.availability.filter(row => row.employeeId === employeeId).map(row => [row.availabilityDate, row]));
+  const snapshot = () => new Map([...savedEntries].map(([date, row]) => [date, availabilitySnapshot(row)]));
+  const [originalEntries, setOriginalEntries] = useState(snapshot);
   let dates: string[] = [], patternError = '';
   try { dates = availabilityRequestDates(from, through, pattern, interval, weekdays); }
   catch(error) { patternError = error instanceof Error ? error.message : 'Check your dates.'; }
+  const changedDates = dates.filter(date => JSON.stringify(originalEntries.get(date) ?? null) !== JSON.stringify(availabilitySnapshot(savedEntries.get(date))));
+  const matchesDraft = changedDates.length > 0 && dates.every(date => {
+    const row = savedEntries.get(date);
+    return row?.status === "available" && Boolean(row.allDay) === allDay && row.note === note.trim()
+      && (allDay || (row.startTime === normalizeScheduleTime(start) && row.endTime === normalizeScheduleTime(end)));
+  });
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (patternError || !dates.length) return;
-    if (await act({ action: "saveAvailability", dates, status: 'available', allDay, startTime: start, endTime: end, note })) close();
+    if (disabled || patternError || !dates.length || changedDates.length) return;
+    const expected = Object.fromEntries(dates.map(date => [date, originalEntries.get(date) ?? null]));
+    if (await act({ action: "saveAvailability", dates, expected, status: 'available', allDay, startTime: start, endTime: end, note })) close();
   }
   return <form onSubmit={submit}>
     <p>Enter only the days and hours you want to work. Blank time is not available for automatic scheduling. Saving does not assign a shift.</p>
+    {initial ? <p>Editing availability for {scheduleDayLabel(initial.availabilityDate, true)}. To enter other dates, start a new availability request.</p> : <>
     <label>Repeat<select value={pattern} onChange={e => setPattern(e.target.value as AvailabilityPattern)}>
       <option value="range">Every day in the date range</option><option value="interval">Every X days</option><option value="weekdays">Selected weekdays</option>
     </select></label>
@@ -475,14 +488,29 @@ function RequestForm({ data, disabled, act, close, initial }: FormProps & { init
     </div>
     {pattern==='interval' && <label>Repeat every (days)<input type="number" min={1} max={365} required value={interval} onChange={e=>setInterval(Number(e.target.value))} /></label>}
     {pattern==='weekdays' && <fieldset><legend>Days you want to work</legend><div className="sf-weekday-options">{['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map((day,index)=><label className="sf-check" key={day}><input type="checkbox" checked={weekdays.includes(index)} onChange={e=>setWeekdays(current=>e.target.checked?[...current,index]:current.filter(d=>d!==index))} />{day}</label>)}</div></fieldset>}
+    </>}
     <label className="sf-check"><input type="checkbox" checked={allDay} onChange={e => setAllDay(e.target.checked)} /> All day</label>
     {!allDay && <TimeFields start={start} end={end} setStart={setStart} setEnd={setEnd} />}
+    {!allDay && start === end && <p className="sf-help">Matching times mean a 24-hour window ending the next day.</p>}
     <p className="sf-help">The same hours apply to every date shown below. Repeats stop on Through date. Save another pattern if different days need different hours.</p>
     {patternError ? <p role="alert" className="sf-message sf-error">{patternError}</p> : <section className="sf-message" aria-label="Availability date preview"><strong>{dates.length} available day{dates.length===1?'':'s'} · {allDay?'All day':scheduleClock(start)+'–'+scheduleClock(end)}</strong><details><summary>Review all dates before saving</summary><ul>{dates.map(date=><li key={date}>{scheduleDayLabel(date,true)} · {date}</li>)}</ul></details></section>}
+    {dates.some(date => originalEntries.has(date)) && <p role="status">{dates.filter(date => originalEntries.has(date)).length} selected dates already have saved availability. Saving replaces those entries.</p>}
+    {matchesDraft ? <section className="sf-message" role="status">
+      <strong>The saved entries match your draft.</strong>
+      <p>You can close this form. These dates and hours are already in Saved availability.</p>
+      <button type="button" disabled={disabled} onClick={onVerified}>Done</button>
+    </section> : changedDates.length > 0 && <section className="sf-message" role="status">
+      <strong>Saved availability changed while this form was open.</strong>
+      <details open><summary>Review current saved entries</summary><ul>{changedDates.map(date => {
+        const row = savedEntries.get(date);
+        return <li key={date}>{scheduleDayLabel(date, true)} · {row ? `${row.status} · ${row.allDay ? "All day" : scheduleClock(row.startTime) + "–" + scheduleClock(row.endTime)}${row.note ? " · " + row.note : ""}` : "No entry saved"}</li>;
+      })}</ul></details>
+      <button type="button" disabled={disabled} onClick={() => setOriginalEntries(snapshot())}>Keep my draft after reviewing these changes</button>
+    </section>}
     <p className="sf-help">This replaces availability only on the previewed dates, up to 93 dates within one year. Existing assignments stay unchanged. To leave an assigned shift, offer a trade.</p>
     <Note value={note} set={setNote} max={240} />
     <p className="sf-help">Next: save, then check Your saved availability under Requests.</p>
-    <Footer close={close} disabled={disabled || !!patternError || !dates.length} label={'Save '+dates.length+' available day'+(dates.length===1?'':'s')} />
+    <Footer close={close} disabled={disabled || !!patternError || !dates.length || changedDates.length > 0} label={'Save '+dates.length+' available day'+(dates.length===1?'':'s')} />
   </form>;
 }
 function ReviewForm({
@@ -649,6 +677,7 @@ function StaffForm({
   close,
 }: FormProps & { slot: ScheduleSlot }) {
   const [employee, setEmployee] = useState(slot.employeeId || "");
+  const expected = [slot.employeeId || "", slot.role, slot.entryDate, slot.startTime, slot.endTime];
   const candidates = data.employees.filter((e) =>
     clearedForPosition(e, slot.role),
   );
@@ -671,8 +700,9 @@ function StaffForm({
                     action: "assignSlot",
                     slotId: slot.id,
                     employeeId: employee,
+                    expected,
                   }
-                : { action: "clearSlot", slotId: slot.id },
+                : { action: "clearSlot", slotId: slot.id, expected },
             )
           )
             close();

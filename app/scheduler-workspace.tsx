@@ -1,4 +1,5 @@
 "use client";
+import { availabilitySnapshot } from "./availability-snapshot";
 /* eslint-disable @next/next/no-img-element -- Fixed-size local department patch. */
 
 import dynamic from "next/dynamic";
@@ -77,17 +78,21 @@ export default function SchedulerWorkspace({
   const [loadedAt, setLoadedAt] = useState("");
   const [now, setNow] = useState(() => new Date());
   const writing = useRef(false);
+  const readGeneration = useRef(0);
   const initial = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
   const load = useCallback(async () => {
+    const generation = ++readGeneration.current;
     setLoading(true);
     try {
       const response = await fetch("/api/station-scheduler", {
         cache: "no-store",
+        signal: AbortSignal.timeout(15000),
       });
       const result = await response.json();
       if (!response.ok)
         throw new Error(result.error || "Unable to load the schedule.");
+      if (generation !== readGeneration.current) return false;
       setData(result);
       setStale(false);
       setError("");
@@ -124,11 +129,12 @@ export default function SchedulerWorkspace({
       }
       return true;
     } catch (e) {
+      if (generation !== readGeneration.current) return false;
       setStale(true);
       setError(e instanceof Error ? e.message : "Unable to load the schedule.");
       return false;
     } finally {
-      setLoading(false);
+      if (generation === readGeneration.current) setLoading(false);
     }
   }, [testMember]);
   useEffect(() => {
@@ -142,7 +148,7 @@ export default function SchedulerWorkspace({
     };
   }, [load]);
   const act: Action = async (body) => {
-    if (writing.current) return false;
+    if (writing.current || loading) return false;
     if (testMember || stale) {
       setError(
         testMember
@@ -155,17 +161,20 @@ export default function SchedulerWorkspace({
     setBusy(true);
     setError("");
     setNotice("");
+    let authoritativeResponse = false;
     try {
       const response = await fetch("/api/station-scheduler", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(20000),
       });
       const result = await response.json();
-      if (!response.ok)
-        throw new Error(
-          result.error || "Unable to save. Your selections have been kept.",
-        );
+      authoritativeResponse = response.status >= 400 && response.status < 500;
+      if (!response.ok) {
+        if (response.status === 409) setStale(true);
+        throw new Error(result.error || "Unable to save. Your selections have been kept.");
+      }
       if (result.ok !== true) { setStale(true); throw new Error("The server did not confirm the save. Refresh the saved schedule before trying again."); }
       const feedback = scheduleSaveFeedback(body);
       setNotice(feedback.message + (result.note ? " " + result.note : ""));
@@ -183,6 +192,11 @@ export default function SchedulerWorkspace({
         );
       return true;
     } catch (e) {
+      if (!authoritativeResponse) {
+        setStale(true);
+        setError("Save confirmation was not received. Refresh and check the saved schedule before retrying. Your selections are still here.");
+        return false;
+      }
       setError(
         e instanceof Error
           ? e.message
@@ -1359,7 +1373,7 @@ function AvailabilityList({
     <div className="sf-panel sf-tools">
       <SavedAvailabilityList key={`${employeeId}:${review?.version || 0}`} entries={rows} memberName="Your saved availability" month={review?.month || data.today.slice(0, 7)} initialQuery={review?.query || ''} today={data.today} busy={disabled}
         onEdit={availability => open({ kind: 'request', availability })}
-        onRemove={availability => { void act({ action: "deleteAvailability", date: availability.availabilityDate }); }} />
+        onRemove={availability => { void act({ action: "deleteAvailability", date: availability.availabilityDate, expected: availabilitySnapshot(availability) }); }} />
     </div>
   );
 }

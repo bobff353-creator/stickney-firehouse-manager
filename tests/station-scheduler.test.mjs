@@ -290,9 +290,10 @@ test("employees can submit, revise, and remove day-by-day availability", async (
   assert.equal(component.includes('action: "deleteAvailability"'), true);
   assert.equal(component.includes("calendar-availability-summary"), true);
   assert.equal(styles.includes(".availability-workspace"), true);
-  assert.equal(route.includes("ON CONFLICT(employee_id,availability_date) DO UPDATE"), true, "saving the same day edits the existing entry");
+  assert.equal(route.includes("ON CONFLICT(employee_id,availability_date) DO NOTHING"), true, "new availability cannot replace an existing entry");
+  assert.match(route,/UPDATE station_availability SET status='available'.*availabilityRevisionSql/);
   assert.equal(route.includes("const requested = current.isAdmin ? String(payload.memberId"), true, "employees cannot write another member's availability");
-  assert.equal(route.includes("That employee marked themselves unavailable for this time."), true, "manual assignments respect unavailable windows");
+  assert.equal(route.includes("That member marked themselves unavailable for this time."), true, "manual assignments respect unavailable windows");
   assert.equal(route.includes("availabilityBlocksShift"), true, "partial-day conflicts are checked against shift times");
   assert.equal(route.includes("status='unavailable'"), true, "auto-distribution and OT respect explicit unavailability");
 });

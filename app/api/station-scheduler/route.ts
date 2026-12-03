@@ -1,3 +1,5 @@
+import { isAvailabilitySnapshot } from "../../availability-snapshot";
+import { sameOriginAuthRequest } from "../../request-security";
 import { hasAnyPermission } from "../../server-permissions";
 import { hasPermission } from "../../server-permissions";
 import { staffingRoles } from "../../staffing-eligibility";
@@ -289,6 +291,7 @@ export async function GET(request: Request) {
 // --- POST: actions ----------------------------------------------------------
 
 export async function POST(request: Request) {
+  if (!sameOriginAuthRequest(request)) return bad("Open scheduling from the department portal and try again.", 403);
   try {
     const db = await ensureDatabase();
     if (!await hasAnyPermission(request, db, ["scheduling.view","scheduling.manage"])) return Response.json({ error: "This account does not have access to this tool." }, { status: 403 });
@@ -318,8 +321,8 @@ export async function POST(request: Request) {
       case "deactivateShiftType": return await deactivateShiftType(db, payload, requireAdmin);
       case "createEntry": return await createEntry(db, current, payload, requireAdmin);
       case "deleteEntry": return await deleteEntry(db, payload, requireAdmin);
-      case "assignSlot": return await assignSlot(db, payload, requireAdmin);
-      case "clearSlot": return await clearSlot(db, payload, requireAdmin);
+      case "assignSlot": return await saveSlotAssignment(db, current, payload, requireAdmin, false);
+      case "clearSlot": return await saveSlotAssignment(db, current, payload, requireAdmin, true);
       case "addDaySlot": return await addDaySlot(db, current, payload, requireAdmin);
       case "updateDaySlot": return await updateDaySlot(db, payload, requireAdmin);
       case "deleteDaySlot": return await deleteDaySlot(db, payload, requireAdmin);
@@ -353,7 +356,9 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof AdminError) return Response.json({ error: "Administrator access is required." }, { status: 403 });
     if (error instanceof Error && /SHIFT_REQUEST_(CLOSED|DUPLICATE)/.test(error.message)) return bad('This request is closed, changed, or already submitted. Refresh the schedule.',409);
-    return Response.json({ error: error instanceof Error ? error.message : "Unable to save." }, { status: 500 });
+    if (error instanceof Error && /SAVE_CONFLICT/.test(error.message)) return bad("A saved record changed. Refresh the schedule and review it before trying again.", 409);
+    if (error instanceof Error && /already has an open trade/i.test(error.message)) return bad("This shift already has an open trade. Check Requests for its status.", 409);
+    return Response.json({ error: "The scheduler could not confirm this change. Refresh before trying again." }, { status: 500 });
   }
 }
 
@@ -555,28 +560,40 @@ async function deleteEntry(db: Db, payload: Record<string, unknown>, requireAdmi
   return ok();
 }
 
-async function assignSlot(db: Db, payload: Record<string, unknown>, requireAdmin: () => void) {
+async function saveSlotAssignment(db: Db, current: Viewer, payload: Record<string, unknown>, requireAdmin: () => void, clear: boolean) {
   requireAdmin();
   const slotId = String(payload.slotId ?? "");
-  const employeeId = String(payload.employeeId ?? "");
-  if (!slotId || !employeeId) return bad("Choose a slot and an employee.");
-  const slot = await db.prepare("SELECT s.role,en.entry_date entryDate,COALESCE(NULLIF(s.start_time,''),t.start_time) startTime,COALESCE(NULLIF(s.end_time,''),t.end_time) endTime FROM station_shift_slots s JOIN station_schedule_entries en ON en.id=s.entry_id JOIN station_shift_types t ON t.id=en.shift_type_id WHERE s.id=?").bind(slotId).first<{ role: string; entryDate: string; startTime: string; endTime: string }>();
-  if (!slot) return bad("That position is no longer available.", 409);
-  if (!await isEligibleEmployeeForRole(db, employeeId, slot.role)) return bad("That employee is not active and qualified for this position.", 409);
-  const conflict = await assignmentConflict(db, employeeId, slotId);
-  if (conflict) return bad(conflict, 409);
-  if (await isExplicitlyUnavailable(db, employeeId, slot.entryDate, slot.startTime, slot.endTime)) return bad("That employee marked themselves unavailable for this time.", 409);
-  await clearSlotWorkflows(db, slotId);
-  const result = await db.prepare("UPDATE station_shift_slots SET employee_id=?,status='filled' WHERE id=?").bind(employeeId, slotId).run();
-  if (!result.meta.changes) return bad("That slot is unavailable.", 409);
-  return ok();
-}
+  const employeeId = clear ? null : String(payload.employeeId ?? "");
+  const expected = payload.expected;
+  if (!slotId || (!clear && !employeeId)) return bad("Choose a position and an employee.");
+  if (!Array.isArray(expected) || expected.length !== 5 || expected.some(value => typeof value !== "string")) {
+    return bad("Refresh the saved position before editing.", 409);
+  }
+  const slot = await db.prepare(`SELECT s.role,s.employee_id employeeId,s.status,en.entry_date entryDate,
+    COALESCE(NULLIF(s.start_time,''),t.start_time) startTime,COALESCE(NULLIF(s.end_time,''),t.end_time) endTime
+    FROM station_shift_slots s JOIN station_schedule_entries en ON en.id=s.entry_id
+    JOIN station_shift_types t ON t.id=en.shift_type_id WHERE s.id=?`).bind(slotId)
+    .first<{ role: string; employeeId: string | null; status: string; entryDate: string; startTime: string; endTime: string }>();
+  if (!slot || JSON.stringify([slot.employeeId || "", slot.role, slot.entryDate, slot.startTime, slot.endTime]) !== JSON.stringify(expected)) {
+    return bad("This position changed. Close the editor and open the refreshed position before editing.", 409);
+  }
+  if (slot.employeeId === employeeId) return ok();
+  if (employeeId) {
+    if (!await isEligibleEmployeeForRole(db, employeeId, slot.role)) return bad("That employee is not active and qualified for this position.", 409);
+    const conflict = await staffingConflict(db, employeeId, slot.entryDate, slot.startTime, slot.endTime, slotId);
+    if (conflict) return bad(conflict, 409);
+  }
 
-async function clearSlot(db: Db, payload: Record<string, unknown>, requireAdmin: () => void) {
-  requireAdmin();
-  const slotId = String(payload.slotId ?? "");
-  await clearSlotWorkflows(db, slotId);
-  await db.prepare("UPDATE station_shift_slots SET employee_id=NULL,status='open' WHERE id=?").bind(slotId).run();
+  await db.batch([
+    db.prepare(`UPDATE station_shift_slots AS s SET employee_id=?,status=? WHERE s.id=? AND COALESCE(s.employee_id,'')=? AND s.status=? AND s.role=?
+      AND EXISTS (SELECT 1 FROM station_schedule_entries en JOIN station_shift_types t ON t.id=en.shift_type_id
+        WHERE en.id=s.entry_id AND en.entry_date=? AND COALESCE(NULLIF(s.start_time,''),t.start_time)=?
+        AND COALESCE(NULLIF(s.end_time,''),t.end_time)=?)`)
+      .bind(employeeId, employeeId ? "filled" : "open", slotId, slot.employeeId || "", slot.status, slot.role, slot.entryDate, slot.startTime, slot.endTime).expectChanges(1),
+    db.prepare("UPDATE station_shift_claims SET status='cancelled',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE slot_id=? AND status='pending'").bind(current.name, slotId),
+    db.prepare("UPDATE station_trade_requests SET status='cancelled',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE (slot_id=? OR return_slot_id=?) AND status IN ('pending','awaiting_acceptance')").bind(current.name, slotId, slotId),
+    db.prepare("UPDATE station_ot_offers SET status='cancelled',responded_at=CURRENT_TIMESTAMP WHERE slot_id=? AND status='offered'").bind(slotId),
+  ]);
   return ok();
 }
 
@@ -755,7 +772,7 @@ async function reviewClaim(db: Db, current: Viewer, payload: Record<string, unkn
     ]);
     return ok();
   }
-  await db.prepare("UPDATE station_shift_claims SET status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").bind(decision, current.name, id).run();
+  await db.batch([db.prepare("UPDATE station_shift_claims SET status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(decision, current.name, id).expectChanges(1)]);
   return ok();
 }
 
@@ -1013,38 +1030,45 @@ function actingId(current: Viewer, payload: Record<string, unknown>): string {
   return requested || current.employeeId || "";
 }
 
+const availabilityRevisionSql = "jsonb_build_array(id,status,all_day,start_time,end_time,note,updated_at) = ?::jsonb";
+const validAvailabilityDate = (date: string) => iso.test(date) && Number.isFinite(Date.parse(date))
+  && new Date(date).toISOString().slice(0, 10) === date;
+
 async function saveAvailability(db: Db, current: Viewer, payload: Record<string, unknown>) {
   const employeeId = actingId(current, payload);
   if (!employeeId || !await isSchedulableEmployee(db, employeeId)) return bad("Choose an active employee.");
-  const dates = [...new Set(Array.isArray(payload.dates) ? payload.dates.map(String).filter((date) => iso.test(date)) : [])].sort();
-  if (!dates.length) return bad("Choose at least one date.");
-  if (dates.length > 93) return bad("Save no more than 93 dates at one time.");
-  const status = String(payload.status ?? "available");
-  if (!['available', 'unavailable'].includes(status)) return bad("Choose available or unavailable.");
-  const allDay = payload.allDay ? 1 : 0;
-  const startTime = normalizeScheduleTime(String(payload.startTime ?? "06:00"));
-  const endTime = normalizeScheduleTime(String(payload.endTime ?? "18:00"));
+  if (!Array.isArray(payload.dates) || !payload.dates.length || payload.dates.length > 93 ||
+      payload.dates.some(date => typeof date !== "string" || !validAvailabilityDate(date))) {
+    return bad("Choose 1 to 93 valid availability dates.");
+  }
+  const dates = [...new Set<string>(payload.dates)].sort();
+  if (Date.parse(dates.at(-1)!) - Date.parse(dates[0]) > 366 * 86400000) return bad("Keep the selected dates within one year.");
+  if (payload.status !== undefined && payload.status !== "available") return bad("Enter the days and hours you want to work.");
+  const allDay = payload.allDay === true ? 1 : 0;
+  const startTime = allDay ? "00:00" : normalizeScheduleTime(String(payload.startTime ?? ""));
+  const endTime = allDay ? "00:00" : normalizeScheduleTime(String(payload.endTime ?? ""));
   if (!startTime || !endTime) return bad("Enter valid start and end times.");
   const note = String(payload.note ?? "").trim().slice(0, 240);
-  await runWritesChunked(db, dates.map((date) => db.prepare("INSERT INTO station_availability(id,employee_id,availability_date,status,all_day,start_time,end_time,note) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(employee_id,availability_date) DO UPDATE SET status=excluded.status,all_day=excluded.all_day,start_time=excluded.start_time,end_time=excluded.end_time,note=excluded.note,updated_at=CURRENT_TIMESTAMP")
-    .bind(crypto.randomUUID(), employeeId, date, status, allDay, startTime, endTime, note)));
+  const expected = payload.expected as Record<string, unknown> | undefined;
+  if (!expected || typeof expected !== "object" || dates.some(date => !isAvailabilitySnapshot(expected[date]))) {
+    return bad("Refresh scheduling before saving these dates.", 409);
+  }
 
-  const placeholders = dates.map(() => "?").join(",");
-  const conflicts = await db.prepare(`SELECT DISTINCT en.entry_date entryDate FROM station_shift_slots s JOIN station_schedule_entries en ON en.id=s.entry_id WHERE s.employee_id=? AND en.entry_date IN (${placeholders}) ORDER BY en.entry_date`)
-    .bind(employeeId, ...dates).all<{ entryDate: string }>();
-  const conflictCount = status === "unavailable" ? conflicts.results.length : 0;
-  return ok({
-    note: conflictCount
-      ? `Availability saved. ${conflictCount} selected day${conflictCount === 1 ? " has" : "s have"} an existing assignment; the assignment was not changed.`
-      : `Availability saved for ${dates.length} day${dates.length === 1 ? "" : "s"}.`,
-  });
+  await db.batch(dates.map(date => expected[date] === null
+    ? db.prepare("INSERT INTO station_availability(id,employee_id,availability_date,status,all_day,start_time,end_time,note) VALUES(?,?,?,'available',?,?,?,?) ON CONFLICT(employee_id,availability_date) DO NOTHING")
+      .bind(crypto.randomUUID(), employeeId, date, allDay, startTime, endTime, note).expectChanges(1)
+    : db.prepare(`UPDATE station_availability SET status='available',all_day=?,start_time=?,end_time=?,note=?,updated_at=CURRENT_TIMESTAMP WHERE employee_id=? AND availability_date=? AND ${availabilityRevisionSql}`)
+      .bind(allDay, startTime, endTime, note, employeeId, date, JSON.stringify(expected[date])).expectChanges(1)));
+  return ok({ note: `Availability saved for ${dates.length} day${dates.length === 1 ? "" : "s"}.` });
 }
 
 async function deleteAvailability(db: Db, current: Viewer, payload: Record<string, unknown>) {
   const employeeId = actingId(current, payload);
   const date = String(payload.date ?? "");
-  if (!employeeId || !iso.test(date)) return bad("Choose an availability date.");
-  await db.prepare("DELETE FROM station_availability WHERE employee_id=? AND availability_date=?").bind(employeeId, date).run();
+  if (!employeeId || !validAvailabilityDate(date)) return bad("Choose an availability date.");
+  if (!payload.expected || !isAvailabilitySnapshot(payload.expected)) return bad("Refresh the saved entry before removing it.", 409);
+  await db.batch([db.prepare(`DELETE FROM station_availability WHERE employee_id=? AND availability_date=? AND ${availabilityRevisionSql}`)
+    .bind(employeeId, date, JSON.stringify(payload.expected)).expectChanges(1)]);
   return ok({ note: "Availability entry removed." });
 }
 
@@ -1072,10 +1096,11 @@ async function tradeSlot(db: Db, id: string) {
   return db.prepare("SELECT s.id,s.role,s.employee_id employeeId,en.entry_date entryDate,COALESCE(NULLIF(s.start_time,''),st.start_time) startTime,COALESCE(NULLIF(s.end_time,''),st.end_time) endTime FROM station_shift_slots s JOIN station_schedule_entries en ON en.id=s.entry_id JOIN station_shift_types st ON st.id=en.shift_type_id WHERE s.id=? AND s.status='filled'").bind(id).first<TradeSlot>();
 }
 async function validateTradePair(db: Db, slotId: string, from: string, to: string, returnSlotId: string | null) {
+  const now = new Date();
   const slot = await tradeSlot(db, slotId);
-  if (!slot || slot.employeeId !== from || slot.entryDate < chicagoToday()) return "The offered shift changed or is in the past. Refresh and choose a current shift.";
+  if (!slot || slot.employeeId !== from || !shiftHasNotStarted(slot.entryDate, slot.startTime, now)) return "The offered shift changed or has already started. Refresh and choose an upcoming shift.";
   const back = returnSlotId ? await tradeSlot(db, returnSlotId) : null;
-  if (returnSlotId && (!back || back.employeeId !== to || back.id === slot.id || back.entryDate < chicagoToday())) return "The return shift changed. Choose a current shift belonging to the receiving member.";
+  if (returnSlotId && (!back || back.employeeId !== to || back.id === slot.id || !shiftHasNotStarted(back.entryDate, back.startTime, now))) return "The return shift changed or has already started. Choose an upcoming shift belonging to the receiving member.";
   const employees = await loadEmployees(db);
   for (const [shift, receiver] of [[slot, to], ...(back ? [[back, from] as const] : [])] as const) {
     const employee = employees.find((e) => e.id === receiver);
@@ -1104,7 +1129,7 @@ async function submitTrade(db: Db, current: Viewer, payload: Record<string, unkn
     if (!target || (!isGeneralOneDayPosition(slot.role) && !eligibleForRole(slot.role, target))) return bad("That member is not eligible for this role.", 403);
   }
   const datedSlot = await tradeSlot(db, slotId);
-  if (!datedSlot || datedSlot.entryDate < chicagoToday()) return bad("Choose an upcoming shift.");
+  if (!datedSlot || !shiftHasNotStarted(datedSlot.entryDate, datedSlot.startTime, new Date())) return bad("Choose a shift that has not started.", 409);
   if (targetEmployeeId) {
     const problem = await validateTradePair(db, slotId, employeeId, targetEmployeeId, returnSlotId);
     if (problem) return bad(problem, 409);
@@ -1126,7 +1151,8 @@ async function respondTrade(db: Db, current: Viewer, payload: Record<string, unk
   if (trade.fromEmployeeId === employeeId) return bad("You cannot accept your own trade.");
   if (trade.acceptedByEmployeeId) return bad("This trade already has an acceptance and is awaiting administrator review.", 409);
   if (decision === "decline") {
-    if (trade.targetEmployeeId === employeeId) await db.batch([db.prepare("UPDATE station_trade_requests SET status='denied' WHERE id=? AND accepted_by_employee_id IS NULL AND status IN ('pending','awaiting_acceptance')").bind(id).expectChanges(1)]);
+    if (trade.targetEmployeeId !== employeeId) return bad("Only the intended recipient can decline a directed trade.", 409);
+    await db.batch([db.prepare("UPDATE station_trade_requests SET status='denied' WHERE id=? AND accepted_by_employee_id IS NULL AND status IN ('pending','awaiting_acceptance')").bind(id).expectChanges(1)]);
     return ok();
   }
   const emp = await db.prepare("SELECT p.label rank,COALESCE(ep.station_roles,'[]') roles,COALESCE(ep.driver_status,'') driverStatus,COALESCE(ep.single_role,0) singleRole,COALESCE(ep.acting_officer_eligible,0) actingOfficerEligible FROM employees e JOIN pay_scales p ON p.id=e.pay_scale_id LEFT JOIN employee_profiles ep ON ep.employee_id=e.id WHERE e.id=? AND e.active=1 AND COALESCE(TRIM(ep.end_date),'')=''").bind(employeeId).first<{ rank: string; roles: string; driverStatus: string; singleRole: number; actingOfficerEligible: number }>();

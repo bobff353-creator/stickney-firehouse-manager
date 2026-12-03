@@ -1,4 +1,5 @@
 "use client";
+import { availabilitySnapshot } from "./availability-snapshot";
 import { SaveStatus } from "./save-status";
 import { ScheduleSetup } from './schedule-setup';
 import { scheduleMonthRange } from './schedule-setup-model';
@@ -183,22 +184,26 @@ export default function StationScheduler({ testMember = null, initialTask = "", 
   const [refreshing, setRefreshing] = useState(false);
   const [stale, setStale] = useState(false);
   const writing = useRef(false);
+  const readGeneration = useRef(0);
 
   const load = useCallback(async () => {
+    const generation = ++readGeneration.current;
     setRefreshing(true);
     setError("");
     try {
-      const response = await fetch("/api/station-scheduler", { cache: "no-store" });
+      const response = await fetch("/api/station-scheduler", { cache: "no-store", signal: AbortSignal.timeout(15000) });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error ?? "Unable to load the scheduler.");
+      if (generation !== readGeneration.current) return;
       setData(payload);
       setStale(false);
       setLoadedAt(new Date().toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit" }));
     } catch (loadError) {
+      if (generation !== readGeneration.current) return;
       setStale(true);
       setError(loadError instanceof Error ? loadError.message : "Unable to load the scheduler.");
     } finally {
-      setRefreshing(false);
+      if (generation === readGeneration.current) setRefreshing(false);
     }
   }, []);
 
@@ -206,14 +211,19 @@ export default function StationScheduler({ testMember = null, initialTask = "", 
 
   const act = useCallback(async (body: Record<string, unknown>) => {
     if (previewMember || testMember) { setError("Read-only preview. Return to editing before making changes."); return null; }
-    if (writing.current) return null;
+    if (writing.current || refreshing) return null;
     if (stale) { setError("Refresh the saved schedule before making another change."); return null; }
     writing.current = true;
     setBusy(true); setError(""); setNotice("");
+    let authoritativeResponse = false;
     try {
-      const response = await fetch("/api/station-scheduler", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const response = await fetch("/api/station-scheduler", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error ?? "Unable to save.");
+      authoritativeResponse = response.status >= 400 && response.status < 500;
+      if (!response.ok) {
+        if (response.status === 409) setStale(true);
+        throw new Error(payload.error ?? "Unable to save.");
+      }
       if (payload.ok !== true) { setStale(true); throw new Error("The server did not confirm the save. Refresh the saved schedule before trying again."); }
       const action = String(body.action);
       const message = action === 'saveAvailability' ? 'Available days and hours saved. Next: review Saved entries below. Existing assignments are unchanged.' : action === 'saveStandingAssignment' || action === 'removeStandingAssignment' ? 'Recurring crew change saved. Review the saved Standing assignments list.' : ['updateDaySlot','updateDaySlotTime','createEntry','deleteEntry','deleteDaySlot'].includes(action) ? 'Day staffing change saved. Review the saved positions and times below.' : scheduleSaveFeedback(body).message;
@@ -222,13 +232,16 @@ export default function StationScheduler({ testMember = null, initialTask = "", 
       onSaved?.();
       return payload;
     } catch (actError) {
-      setError(actError instanceof Error ? actError.message : "Unable to save.");
+      if (!authoritativeResponse) {
+        setStale(true);
+        setError("Save confirmation was not received. Refresh and check the saved schedule before retrying. Your selections are still here.");
+      } else setError(actError instanceof Error ? actError.message : "Unable to save.");
       return null;
     } finally {
       writing.current = false;
       setBusy(false);
     }
-  }, [load, previewMember, testMember, onSaved, stale]);
+  }, [load, previewMember, testMember, onSaved, stale, refreshing]);
 
   const employeeName = useCallback((id: string | null | undefined) => data?.employees.find((e) => e.id === id)?.name ?? "", [data]);
   const shiftTypeName = useCallback((id: string) => data?.shiftTypes.find((s) => s.id === id)?.name ?? "", [data]);
@@ -725,6 +738,7 @@ function AssignmentEditor({ slot, employees, unavailableIds, act, busy }: {
 }) {
   const saved = slot.employeeId ?? "";
   const [selected, setSelected] = useState(saved);
+  const expected = [saved, slot.role, slot.entryDate, slot.startTime, slot.endTime];
   const [saveFailed, setSaveFailed] = useState(false);
   const changed = selected !== saved;
   useUnsavedWork(changed, changed && busy);
@@ -736,7 +750,7 @@ function AssignmentEditor({ slot, employees, unavailableIds, act, busy }: {
       </select>
     </label>
     <SaveStatus state={changed ? (busy ? "saving" : saveFailed ? "failed" : "unsaved") : "saved"} detail={!changed ? "Assignment matches the loaded schedule." : undefined} />
-    {changed && <div className="scheduler-assignment-actions"><button type="button" className="link" disabled={busy} onClick={() => { setSelected(saved); setSaveFailed(false); }}>Cancel</button><button type="button" disabled={busy} onClick={async () => { setSaveFailed(false); const result = await act(selected ? { action: "assignSlot", slotId: slot.id, employeeId: selected } : { action: "clearSlot", slotId: slot.id }); if (!result) setSaveFailed(true); }}>{saveFailed ? "Retry save" : "Save assignment"}</button></div>}
+    {changed && <div className="scheduler-assignment-actions"><button type="button" className="link" disabled={busy} onClick={() => { setSelected(saved); setSaveFailed(false); }}>Cancel</button><button type="button" disabled={busy} onClick={async () => { setSaveFailed(false); const result = await act(selected ? { action: "assignSlot", slotId: slot.id, employeeId: selected, expected } : { action: "clearSlot", slotId: slot.id, expected }); if (!result) setSaveFailed(true); }}>{saveFailed ? "Retry save" : "Save assignment"}</button></div>}
   </div>;
 }
 
@@ -1103,7 +1117,8 @@ function AvailabilityScreen({ data, isAdmin, act, busy, initialMonth }: { data: 
         {!!expandedDates.length && <details><summary>{expandedDates.length} dates will be saved — preview</summary><p className="muted">{expandedDates.map(friendlyDate).join(" · ")}</p></details>}
         <label><span>Note (optional)</span><textarea rows={3} maxLength={240} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Example: Available after training" /></label>
         <button disabled={busy || !memberId || !expandedDates.length || !!repeatError} onClick={async () => {
-          const result = await act({ action: "saveAvailability", memberId, dates: expandedDates, status, allDay, startTime, endTime, note });
+          const expected = Object.fromEntries(expandedDates.map(date => [date, availabilitySnapshot(entryByDate.get(date))]));
+          const result = await act({ action: "saveAvailability", memberId, dates: expandedDates, expected, status, allDay, startTime, endTime, note });
           if (result) { setPicked([]); setRepeatDays(0); setCustomRepeat(false); setRepeatThrough(""); setNote(""); }
         }}>{busy ? "Saving…" : `Save ${expandedDates.length} day${expandedDates.length === 1 ? "" : "s"}`}</button>
         {(picked.length > 0 || note) && <button type="button" className="link" disabled={busy} onClick={() => { setPicked([]); setNote(''); setAllDay(true); setStartTime('06:00'); setEndTime('18:00'); setRepeatDays(0); setCustomRepeat(false); setRepeatThrough(''); }}>Cancel edits</button>}
@@ -1111,7 +1126,7 @@ function AvailabilityScreen({ data, isAdmin, act, busy, initialMonth }: { data: 
       </section>
     </div>
 
-    <SavedAvailabilityList key={`${memberId}:${monthKey}`} entries={memberEntries} memberName={data.employees.find(employee => employee.id === memberId)?.name || 'Employee'} month={monthKey} today={data.today} busy={busy} onEdit={editEntry} onRemove={entry => { void act({ action: "deleteAvailability", memberId, date: entry.availabilityDate }); }} />
+    <SavedAvailabilityList key={`${memberId}:${monthKey}`} entries={memberEntries} memberName={data.employees.find(employee => employee.id === memberId)?.name || 'Employee'} month={monthKey} today={data.today} busy={busy} onEdit={editEntry} onRemove={entry => { void act({ action: "deleteAvailability", memberId, date: entry.availabilityDate, expected: availabilitySnapshot(entry) }); }} />
   </div>;
 }
 

@@ -40,12 +40,14 @@ async function fixture() {
   }}));
   const permissions={hasAnyPermission:async()=>true,hasPermission:async request=>request.headers.get('x-role')==='admin'};
   const api = compile('app/api/station-scheduler/route.ts', {
+    '../../availability-snapshot': compile('app/availability-snapshot.ts', {}),
+    '../../request-security': compile('app/request-security.ts', {}),
     '../../server-permissions': permissions, '../../staffing-eligibility': compile('app/staffing-eligibility.ts',{}),
     '../../scheduler-reminders':{}, '../../scheduler-push-worker':{scheduleSchedulerPushDelivery:()=>{}}, '../../cad-push':{}, '../../scheduler-member-view':{},
     '../../../db/bootstrap':{ensureDatabase:async()=>db}, '../../schedule-time':{}, '../../station-distribution':{}, '../../station-scheduler-logic':{},
     '../../schedule-safety':model, '../../schedule-safety-store':store,
   });
-  return {pg,db,store,state,setDepartment:value=>{department=value;},request:async(body,role='admin')=>api.POST(new Request('http://localhost/api/station-scheduler',{method:'POST',headers:{'content-type':'application/json','x-role':role,'oai-authenticated-user-email':'fixture@example.invalid'},body:JSON.stringify(body)}))};
+  return {pg,db,store,state,setDepartment:value=>{department=value;},request:async(body,role='admin')=>api.POST(new Request('http://localhost/api/station-scheduler',{method:'POST',headers:{origin:'http://localhost','content-type':'application/json','x-role':role,'oai-authenticated-user-email':'fixture@example.invalid'},body:JSON.stringify(body)}))};
 }
 const draft={minimumRestHours:8,maximumContinuousHours:24};
 test('real settings and audit save together, repeat no-op is stable, and keys stay department scoped',async()=>{
