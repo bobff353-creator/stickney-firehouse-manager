@@ -8,7 +8,7 @@ import styles from "./incident-command-board.module.css";
 import { canDraftCommand, commandDraftKey, commandDraftReview, commandSaveConfirmed, parseCommandDraft, type CommandDraft } from "./incident-command-recovery";
 import { savedTimeLabel } from "./workflow-status";
 import { changeCommandEditor, commandEditorDirty, reconcileCommandEditors, reviewCommandEditor, type CommandEditors } from "./incident-command-editors";
-import { useUnsavedWork } from "./use-unsaved-work";
+import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import {
   commandPositions,
   emptyIncidentCommandState,
@@ -87,7 +87,8 @@ const hazardOptions = ["Collapse", "Electrical", "Hazardous material", "Hole / o
 const sentence = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const formatTime = (value?: string | null) => savedTimeLabel(value, "—");
 
-export default function IncidentCommandBoard() {
+export default function IncidentCommandBoard({ embedded = false, onExit }: { embedded?: boolean; onExit?: () => void } = {}) {
+  const returnToPortal = () => { if (onExit) onExit(); else if (confirmLeavingWork()) window.location.href = window.location.pathname; };
   const boardRef = useRef<HTMLElement>(null);
   const initialLoadStartedRef = useRef(false);
   const alertAudioRef = useRef<AudioContext | null>(null);
@@ -126,7 +127,7 @@ export default function IncidentCommandBoard() {
   const editorConflict = editors.radio.conflict || editors.rit.conflict || editors.rehab.conflict;
   const radioDirty = commandEditorDirty(editors.radio);
   const ritDirty = commandEditorDirty(editors.rit), rehabDirty = commandEditorDirty(editors.rehab);
-  useUnsavedWork(Boolean(data?.state && (radioDirty || ritDirty || rehabDirty)), saving);
+  useUnsavedWork(Boolean(data?.state && (radioDirty || ritDirty || rehabDirty || assignmentDraft || hazardStatusDraft || hazardEditorOpen && hazardDraft.label.trim() || showManualUnitEntry && manualUnitDraft.trim())), saving);
   const setRadioDraft = (value: string) => setEditorState((current) => {
     const latest = reconcileCommandEditors(current, editorScope, data?.state ?? emptyIncidentCommandState());
     return { ...latest, radio: changeCommandEditor(latest.radio, value) };
@@ -448,9 +449,9 @@ export default function IncidentCommandBoard() {
   };
 
   if (loading && !data) return <section ref={boardRef} className="icb-page"><div className="icb-empty"><strong>Loading Command Board…</strong><span>Checking the active incident and command record.</span></div></section>;
-  if (!data?.incident || !state) return <section ref={boardRef} className={`icb-page icb-reference icb-idle${draft ? ` ${styles.recoveryBoard}` : ""}`}>
+  if (!data?.incident || !state) return <section ref={boardRef} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} icb-idle${draft ? ` ${styles.recoveryBoard}` : ""}`}>
     <header className="icb-reference-header">
-      <button className="icb-brand" onClick={() => { window.location.href = window.location.pathname; }} aria-label="Return to operations portal"><b>SFD</b><span><small>STICKNEY FIRE DEPARTMENT</small><strong>COMMAND BOARD</strong></span></button>
+      <button className="icb-brand" onClick={returnToPortal} aria-label="Return to operations portal"><b>SFD</b><span><small>STICKNEY FIRE DEPARTMENT</small><strong>COMMAND BOARD</strong></span></button>
       <div className="icb-no-call">{readHealthy ? "NO ACTIVE INCIDENT" : "STATUS UNAVAILABLE"}</div>
       <button className="icb-fullscreen" onClick={() => void toggleFullscreen()}>{isFullscreen ? "EXIT FULL SCREEN" : "FULL SCREEN"}</button>
     </header>
@@ -515,7 +516,7 @@ export default function IncidentCommandBoard() {
   ];
   const emailReportHref = `mailto:?subject=${encodeURIComponent(`Command Board report ${data.incident.reportNumber || data.incident.address}`)}&body=${encodeURIComponent(reportLines.join("\n"))}`;
 
-  return <section ref={boardRef} className={`icb-page icb-reference ${styles.activeBoard}${state.mayday.active ? " mayday-active" : ""}${draft || !online || !readHealthy || editorConflict || radioDirty ? ` ${styles.recoveryBoard}` : ""}`}>
+  return <section ref={boardRef} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} ${styles.activeBoard}${state.mayday.active ? " mayday-active" : ""}${draft || !online || !readHealthy || editorConflict || radioDirty ? ` ${styles.recoveryBoard}` : ""}`}>
     <ConfirmDialog open={Boolean(confirm)} title={confirmCopy.title} description={confirmCopy.description} confirmLabel={confirmCopy.label} tone={confirmCopy.tone} busy={saving} onCancel={() => setConfirm(null)} onConfirm={() => void confirmAction()} />
 
     {assignmentDraft && <div className="icb-editor-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAssignmentDraft(null); }}>
@@ -560,7 +561,7 @@ export default function IncidentCommandBoard() {
       <h2 id="icb-closeout-title">Command report is ready</h2>
       <p>Ended {new Date(state.closeout.endedAt).toLocaleString()} by {state.closeout.endedBy}. All {data.events.length} recorded changes remain timestamped.</p>
       <SavedCommandEvidence incidentId={data.incident.incidentId} revision={state.revision} closed/>
-      <div><button type="button" onClick={() => window.print()}>Print Report</button><a href={emailReportHref}>Email Report</a><button type="button" onClick={() => setHistoryOpen(true)}>View Activity</button><button type="button" className="secondary" onClick={() => { window.location.href = window.location.pathname; }}>Return to Portal</button></div>
+      <div><button type="button" onClick={() => window.print()}>Print Report</button><a href={emailReportHref}>Email Report</a><button type="button" onClick={() => setHistoryOpen(true)}>View Activity</button><button type="button" className="secondary" onClick={returnToPortal}>Return to Portal</button></div>
     </section>}
     <section className="icb-print-report" aria-hidden="true">
       <h1>Stickney Fire Department — Command Board Report</h1>
@@ -571,7 +572,7 @@ export default function IncidentCommandBoard() {
     </section>
 
     <header className="icb-reference-header">
-      <button className="icb-brand" onClick={() => { window.location.href = window.location.pathname; }} aria-label="Return to operations portal">
+      <button className="icb-brand" onClick={returnToPortal} aria-label="Return to operations portal">
         <b>SFD</b>
         <span><small>STICKNEY FIRE DEPARTMENT</small><strong>COMMAND BOARD</strong></span>
       </button>

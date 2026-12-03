@@ -36,7 +36,8 @@ export async function documentHarness() {
   const store=compile('app/document-workflow-store.ts',{'./department-portal':context,'./document-workflow':model});
   const permissions={hasPermission:async(request,_db,key)=>request.headers.get('x-role')==='admin'||key==='documents.view'&&request.headers.get('x-role')==='member'};
   const api=compile('app/api/document-workflow/route.ts',{'../../../db/bootstrap':{ensureDatabase:async()=>db},'../../server-permissions':permissions,'../../document-workflow-store':store});
-  const resources=compile('app/api/resources/route.ts',{'../../../db/bootstrap':{ensureDatabase:async()=>db},'../../server-permissions':permissions,'../../document-workflow-store':store,'../../document-workflow':model});
+  const boxCards=compile('app/box-card-save.ts',{'./document-workflow-store':store});
+  const resources=compile('app/api/resources/route.ts',{'../../../db/bootstrap':{ensureDatabase:async()=>db},'../../server-permissions':permissions,'../../document-workflow-store':store,'../../document-workflow':model,'../../box-card-save':boxCards});
   const request=(body,role='admin',email='a@example.invalid',origin='http://localhost')=>new Request('http://localhost/api/document-workflow?id=legacy-policy',{method:body?'POST':'GET',headers:{'Content-Type':'application/json','x-role':role,'oai-authenticated-user-email':email,'x-department-id':department,origin},...(body?{body:JSON.stringify(body)}:{})});
   return {pg,db,model,store,api,resources,state,request,context,setDepartment:value=>{department=value;},close:()=>pg.close()};
 }

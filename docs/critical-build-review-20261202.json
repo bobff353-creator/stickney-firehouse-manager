@@ -1,0 +1,131 @@
+{
+  "date": "2026-12-02",
+  "scope": "Stickney Firehouse Manager critical build audit",
+  "verdict": "Six reproducible failure classes corrected in source. Recovery readiness remains unverified; this is not certification that every control or physical workflow is fault-free.",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "area": "Phone directory",
+      "failure": "Competing edits could overwrite newer contacts; retried creation could duplicate contacts; removal had no retained before-image.",
+      "fix": "Content revision checks, stable client IDs, atomic change plus private before-image plus audit, identical retry recognition, explicit reload of saved contact.",
+      "status": "source fixed; isolated database and browser checks passed"
+    },
+    {
+      "id": "F2",
+      "severity": "high",
+      "area": "Box Cards",
+      "failure": "A stale editor could replace newer response instructions; content and audit were separate writes.",
+      "fix": "Content revision checks, stable client IDs, atomic content plus original snapshot plus readable audit, matching retry recognition.",
+      "status": "source fixed; isolated PostgreSQL checks passed"
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "area": "EMS documents",
+      "failure": "A lost upload response could produce duplicate PDFs on retry; unsaved upload drafts could be left without warning.",
+      "fix": "Department/title/original-byte-derived immutable file paths, existing-file recognition, no resurrection from trash on retry, deduplicated UI, unsaved-work protection.",
+      "status": "source fixed; actual API mock-storage and isolated browser checks passed"
+    },
+    {
+      "id": "F4",
+      "severity": "medium",
+      "area": "Command Board",
+      "failure": "A fixed board intercepted clicks intended for portal navigation; exit reloaded the app.",
+      "fix": "Embedded relative layout with explicit full-screen support; permission-preserving portal callback; additional editor navigation guards.",
+      "status": "source fixed; six layout combinations and exit verified with isolated incident"
+    },
+    {
+      "id": "F5",
+      "severity": "medium",
+      "area": "Apparatus checks",
+      "failure": "An empty saved check showed Ready for administrator review even though submission was disabled; dirty/stale states also shared that readiness label.",
+      "fix": "Review message follows the actual submission gate; empty checks explain why they cannot submit and how to return for administrator review.",
+      "status": "source fixed; submission-gate scenarios verified; existing live empty check reproduced read-only"
+    },
+    {
+      "id": "F6",
+      "severity": "medium",
+      "area": "CIS settings",
+      "failure": "Missing status data appeared as zero deliveries and disabled settings; failed clipboard copying had no recovery.",
+      "fix": "Explicit unknown/loading/unavailable and stale-snapshot labels; zero only after a response; clipboard failure guidance.",
+      "status": "source fixed; actual initial component rendering and isolated unavailable-source browser check"
+    }
+  ],
+  "openRisks": [
+    {
+      "priority": "high",
+      "area": "Recovery",
+      "evidence": "Live System Health reports backup monitoring denied, no independent file/off-site backup, and no recurring restore test.",
+      "required": "Verify a current recoverable database backup, configure a department-owned file backup destination, and perform an isolated restore. No destination or new service permissions were invented."
+    },
+    {
+      "priority": "medium",
+      "area": "Dispatch",
+      "evidence": "Current CAD-email records and Street View are displayed; direct CIS integration is disabled and independent upstream delivery freshness is not established.",
+      "required": "Vendor-approved mapping and end-to-end new/update/clear delivery verification."
+    },
+    {
+      "priority": "medium",
+      "area": "Physical devices",
+      "evidence": "This review did not establish physical camera/barcode use, airplane-mode close/reopen, or live notification delivery.",
+      "required": "Device acceptance checks with operational owners; notifications remain off."
+    }
+  ],
+  "coverage": {
+    "registeredScreens": 37,
+    "registeredScreensVisitedLiveReadOnly": 37,
+    "sourceInventory": {
+      "files": 870,
+      "lines": 93803,
+      "distinctControlDefinitions": 3648,
+      "uiControlOwnerFiles": 161,
+      "apiRoutes": 155
+    },
+    "method": "Current entry-screen and distinct-control catalog, source trace of changed UI/API/store paths and shared boundaries, full isolated regression suite, targeted live read-only journeys, isolated save/conflict/retry/rollback tests.",
+    "limits": "The catalog is not a manual click or proof of every repeated control. Entry visits do not establish every mutation path. Dangerous and operational mutations were exercised only in isolated fixtures; fixture delivery is not live delivery.",
+    "deepLiveJourneys": [
+      "Schedule employee/admin entry, day navigation and role/time display",
+      "Preplan list/no-match/clear and preserved existing device draft",
+      "Command Board blocked portal navigation and exit",
+      "Inventory vehicle selection, existing saved check, empty submission review, setup filters, nested EMS-bag content editor and safe cancel",
+      "System Health and direct CIS configuration/readiness"
+    ],
+    "isolatedBrowser": [
+      "Competing contact edit retained local draft",
+      "Cancel navigation retained contact draft",
+      "Explicit saved-contact reload canceled without losing edits; browser missed a native prompt, resolved using native Cancel",
+      "Lost EMS upload response followed by retry left one saved PDF",
+      "EMS unsaved navigation prompt retained form",
+      "Command Board global tools worked at 390/820/1388 requested widths in both themes; no root overflow",
+      "EMS and phone layouts checked at 390/820/1388 requested widths in both themes; no root overflow",
+      "CIS unavailable state showed unverified counts and unavailable settings"
+    ]
+  },
+  "constraints": {
+    "productionOperationalWrites": 0,
+    "productionSchemaMigrations": 0,
+    "newProductionDependencies": 0,
+    "purchases": 0,
+    "automaticTextsEmailsPush": "Verified off in live scheduler rules; no configuration changes",
+    "recurringCrews": "No schedule or recurring definition mutations",
+    "privateRecordsAndOriginalFiles": "Preserved; raw captures remain ignored locally"
+  },
+  "outcomes": {
+    "source": "Reviewed; six failure classes fixed",
+    "typescript": "Passed",
+    "build": "Passed",
+    "focusedTests": "36 targeted tests passed; repaired harness subset 24 passed; CAD initial-render test passed",
+    "fullTests": "1808 passed; 0 failed, skipped, canceled or todo; stripped credentials and denied network",
+    "eslint": "Changed files: no errors or warnings. Repository app/db/scripts/tests: 0 errors, 52 warnings.",
+    "gitDiffCheck": "Passed",
+    "pushedCommit": null,
+    "productionDeployment": null,
+    "liveReleaseVerification": "Pending"
+  },
+  "evidenceLocation": "Ignored outputs/critical-review-20261202 plus critical-review-*.log",
+  "references": [
+    "https://supabase.com/changelog.md",
+    "https://vercel.com/docs/rest-api/deployments/create-a-new-deployment"
+  ]
+}

@@ -34,7 +34,7 @@ import { createConditionalJsonReader } from './conditional-json-reader';
 import { indexFirstBy, groupByKey, sortCheckItems, equipmentNameOrder } from './inventory-index';
 import InventoryReports from './inventory-reports';
 import InventoryCheckJourney from "./inventory-check-journey";
-import { canSubmitInspection, initialCheckSection, stockExpiryDays } from "./inventory-check-flow";
+import { canSubmitInspection, initialCheckSection, inspectionReviewStatus, stockExpiryDays } from "./inventory-check-flow";
 import { assetAttention } from "./inventory-asset-attention";
 import { createInventorySaveReferences } from "./inventory-save-reference";
 import { OperationsOverview } from "./operations-overview";
@@ -1064,6 +1064,7 @@ export default function InventoryOperations({
   const unsavedCheck = unsavedReadings || unsavedScba || unsavedMeters;
   useUnsavedWork(unsavedCheck || workOrderDirty || noticeSaveState === "unsaved" || noticeSaveState === "failed" || (equipmentDraft.dirty && equipmentDraft.id === value(editingEquipment || {},'id')), Boolean(busy) || noticeSaveState === "saving");
   const pendingItems = activeChecklistRows.filter((item) => value(item, "result") === "pending").length;
+  const submissionReview = inspectionReviewStatus(activeChecklistRows.length, pendingItems, unsavedCheck, Boolean(refreshError), Boolean(busy), canCheck);
   const completedItems = activeChecklistRows.length - pendingItems;
   const checkProgress = activeChecklistRows.length ? Math.round((completedItems / activeChecklistRows.length) * 100) : 0;
   const checkCompartments = [...new Set(activeItems.map((item) => value(item, "compartment_label") || "Location not assigned"))];
@@ -1684,7 +1685,7 @@ export default function InventoryOperations({
                 })}</div>
               <div className="check-completion-bar" id="check-completion">
                 <div className="check-review-summary" aria-label="Submission review"><span>{value(selectedApparatus || {}, "name")} · {formatStatus(activeCheck.check_type)}</span><span>{completedItems} of {activeChecklistRows.length} saved</span><span>{activeChecklistRows.filter(item => ["failed", "missing", "damaged"].includes(value(item, "result"))).length} results with issues</span></div>
-                <div><strong>{pendingItems ? `${pendingItems} items still need a result` : "Ready for administrator review"}</strong><small>{pendingItems ? "Finish the remaining locations before completing this inspection." : "Submitting creates a printable report and sends this check to the approval queue."}</small></div>
+                <div role={activeChecklistRows.length === 0 ? "alert" : "status"}><strong>{submissionReview.heading}</strong><small>{submissionReview.detail}</small></div>
                 <p>Next: administrators review the saved report in Reports &amp; approvals. Submission does not change Fleet status or prove a repair is complete. Contact the officer separately about urgent problems.</p>
                 {pendingItems > 0 && <button type="button" onClick={() => changeCheckSection(initialCheckSection(checkSections))}>Show remaining items ↑</button>}
                 {!canCheck && <span role="status">Check permission is required to record or submit results.</span>}

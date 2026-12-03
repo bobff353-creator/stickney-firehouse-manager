@@ -1118,7 +1118,7 @@ export default function PayrollApp({
           {activeNav !== "Task Queue" && <TaskQueueReturn key={`TaskQueueReturn:${navigationVersion}`}/>}
           {activeNav === "Activity Timeline" && <ActivityTimeline />}
           {activeNav === "Task Queue" && !testMember && <TaskQueue />}
-          {activeNav === "Command Board" && <IncidentCommandBoard />}
+          {activeNav === "Command Board" && <IncidentCommandBoard embedded onExit={() => navigate(parentPage)} />}
           {activeNav === "Field Preplans" && <FieldPreplans department={department} inspectionPilot={viewerPermissions.includes("inspections.pilot")} />}
           {activeNav === "Road Closures" && <RoadClosures />}
           {activeNav === "NERIS Reporting" && !testMember && <NerisWorkspace />}

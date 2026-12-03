@@ -16,6 +16,7 @@ type AuditFields = {
   updatedAt?: string;
   updatedBy?: string;
   revisions?: Revision[];
+  revision?: string;
 };
 
 type Policy = AuditFields & { id: string; title: string; policyNumber: string; category: string; effectiveDate: string; body: string;documentType?:string;sourceUrl?:string;workflow?:DocumentState };
@@ -101,6 +102,7 @@ function SharedPage({ type }: { type: "policy" | "boxCard" }) {
   const [selectedBoxCardId, setSelectedBoxCardId] = useState("");
   const [draft, setDraft] = useState<Policy | BoxCard | null>(null);
   const [draftBaseline, setDraftBaseline] = useState("");
+  const [creatingRecord, setCreatingRecord] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -176,7 +178,8 @@ function SharedPage({ type }: { type: "policy" | "boxCard" }) {
 
   function editRecord(record: Policy | BoxCard) {
     if (!confirmLeavingWork()) return;
-    const nextRecord=isPolicy?{...record,id:record.id||crypto.randomUUID(),documentType:(record as Policy).workflow?.publishedType??'Policy',sourceUrl:(record as Policy).workflow?.publishedReference??'',...(record as Policy).workflow?.draft,workflow:(record as Policy).workflow??emptyDocumentState()}:{...record};
+    setCreatingRecord(!record.id);
+    const nextRecord=isPolicy?{...record,id:record.id||crypto.randomUUID(),documentType:(record as Policy).workflow?.publishedType??'Policy',sourceUrl:(record as Policy).workflow?.publishedReference??'',...(record as Policy).workflow?.draft,workflow:(record as Policy).workflow??emptyDocumentState()}:{...record,id:record.id||crypto.randomUUID()};
     setDraft(nextRecord);
     setDraftBaseline(JSON.stringify(nextRecord));
     window.setTimeout(() => document.querySelector<HTMLElement>(".resource-form")?.scrollIntoView({ block: "start", behavior: "instant" }), 0);
@@ -209,7 +212,7 @@ function SharedPage({ type }: { type: "policy" | "boxCard" }) {
 
     {draft && <form className="content-card resource-form" onSubmit={(event) => void save(event)}>
       <fieldset className="portal-save-fields" disabled={saving}>
-      <div className="section-header"><div><h2>{draft.id ? "Edit" : "Add"} {isPolicy ? "document draft" : "Box Card"}</h2><p>{isPolicy?'Save a draft, review it, then publish a new version. Historical versions and receipts remain.':'Changes become available to everyone immediately after saving.'}</p></div><button type="button" className="quiet-button" disabled={saving} onClick={() => { if (confirmLeavingWork()) setDraft(null); }}>Cancel</button></div>
+      <div className="section-header"><div><h2>{creatingRecord ? "Add" : "Edit"} {isPolicy ? "document draft" : "Box Card"}</h2><p>{isPolicy?'Save a draft, review it, then publish a new version. Historical versions and receipts remain.':'Changes become available to everyone immediately after saving.'}</p></div><button type="button" className="quiet-button" disabled={saving} onClick={() => { if (confirmLeavingWork()) setDraft(null); }}>Cancel</button></div>
       {isPolicy ? (() => { const value = draft as Policy; return <div className="resource-form-grid">
         <label className="resource-title"><span>Policy title *</span><input required value={value.title} onChange={(event) => setDraft({ ...value, title: event.target.value })} /></label>
         <label><span>Policy number</span><input value={value.policyNumber} onChange={(event) => setDraft({ ...value, policyNumber: event.target.value })} /></label>

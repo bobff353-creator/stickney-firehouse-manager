@@ -4,6 +4,7 @@ import {getPortalDepartment} from '../../department-portal';
 import {getPortalStorage} from '../../portal-storage';
 import {getSupabaseServerClient} from '../../supabase-server';
 import {emsDocument,emsFileName,validEmsFileName,validEmsPdf} from '../../ems-document-model';
+import {createHash} from 'node:crypto';
 
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Cookie'}});
 async function listNames(prefix:string){
@@ -63,8 +64,14 @@ export async function POST(request:Request){
     const length=Number(request.headers.get('content-length')||0);if(length>4.4*1024*1024)return json({error:'Choose a PDF up to 4 MB.'},413);
     const form=await request.formData(),file=form.get('file'),title=String(form.get('title')||'');
     if(!(file instanceof File)||!await validEmsPdf(file))return json({error:'Choose a valid PDF up to 4 MB.'},400);
-    let name:string;try{name=emsFileName(title,crypto.randomUUID());}catch{return json({error:'Enter a document title using letters or numbers.'},400);}
-    await getPortalStorage().put(`ems-documents/${name}`,file.stream(),{httpMetadata:{contentType:'application/pdf'}});
+    let cleanTitle:string;try{cleanTitle=emsDocument(emsFileName(title,'00000000-0000-0000-0000-000000000000')).title;}catch{return json({error:'Enter a document title using letters or numbers.'},400);}
+    // Identical title + original bytes in this department have one stable path.
+    // A lost response can be retried without replacing a different original.
+    const digest=createHash('sha256').update(access.department.id).update('\0').update(cleanTitle).update('\0').update(new Uint8Array(await file.arrayBuffer())).digest('hex');
+    const id=`${digest.slice(0,8)}-${digest.slice(8,12)}-${digest.slice(12,16)}-${digest.slice(16,20)}-${digest.slice(20,32)}`,name=emsFileName(cleanTitle,id),storage=getPortalStorage();
+    if(await storage.get(`ems-documents/${name}`))return json({item:emsDocument(name)},200);
+    if(await storage.get(`ems-document-trash/${name}`))return json({error:'This exact document is in Deleted documents. Restore it there instead of uploading another copy.'},409);
+    await storage.put(`ems-documents/${name}`,file.stream(),{httpMetadata:{contentType:'application/pdf'}});
     return json({item:emsDocument(name)},201);
   }catch{return json({error:'The upload could not be confirmed. Refresh the list before retrying; your selected file is kept.'},503);}
 }

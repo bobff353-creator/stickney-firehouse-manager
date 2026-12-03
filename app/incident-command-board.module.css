@@ -2,6 +2,18 @@
   grid-template-columns: 252px minmax(470px, 1fr) 292px !important;
 }
 
+/* The portal keeps its own navigation. Only an explicit Full Screen action
+   gives the tactical board the entire display. Standalone board stays intact. */
+.portalBoard:global(.icb-page.icb-reference):not(:fullscreen) {
+  position:relative;
+  inset:auto;
+  z-index:auto;
+  width:100%;
+  height:auto;
+  min-height:640px;
+  overflow:visible;
+}
+
 .searchToggle {
   width: 100%;
   height: 100%;

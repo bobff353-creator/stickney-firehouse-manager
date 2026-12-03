@@ -5,7 +5,7 @@ import ConfirmDialog from "./confirm-dialog";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import { readPortalJson } from "./portal-status";
 
-type PhoneEntry = { id: string; category: "fire" | "hospital" | "misc"; name: string; emergencyNumber: string; nonEmergencyNumber: string; notes: string; sortOrder: number };
+type PhoneEntry = { id: string; category: "fire" | "hospital" | "misc"; name: string; emergencyNumber: string; nonEmergencyNumber: string; notes: string; sortOrder: number; revision?: string };
 const sectionNames = { fire: "Surrounding Area Fire Departments", hospital: "Area Hospitals", misc: "Miscellaneous & Department Numbers" };
 const empty: PhoneEntry = { id: "", category: "misc", name: "", emergencyNumber: "", nonEmergencyNumber: "", notes: "", sortOrder: 99 };
 const callHref = (number: string) => `tel:${number.replace(/[^\d+]/g, "")}`;
@@ -16,6 +16,7 @@ export default function PhoneNumbers() {
   const [editing, setEditing] = useState(true);
   const [draft, setDraft] = useState<PhoneEntry | null>(null);
   const [draftBaseline, setDraftBaseline] = useState("");
+  const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState("");
   const [canEdit, setCanEdit] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<PhoneEntry | null>(null);
@@ -27,7 +28,8 @@ export default function PhoneNumbers() {
 
   function editContact(entry: PhoneEntry) {
     if (!confirmLeavingWork()) return;
-    setDraft({ ...entry }); setDraftBaseline(JSON.stringify(entry));
+    const prepared = { ...entry, id: entry.id || crypto.randomUUID() };
+    setCreating(!entry.id); setDraft(prepared); setDraftBaseline(JSON.stringify(prepared));
     window.setTimeout(() => { const form = document.querySelector<HTMLElement>(".phone-form"); form?.scrollIntoView({ block: "start", behavior: "instant" }); form?.querySelector<HTMLInputElement>("input[required]")?.focus({ preventScroll: true }); }, 0);
   }
 
@@ -37,6 +39,7 @@ export default function PhoneNumbers() {
     const data = await readPortalJson<{ numbers?: PhoneEntry[]; canEdit?: boolean }>("/api/phone-numbers", "Unable to load phone numbers");
     setNumbers(data.numbers ?? []); setCanEdit(Boolean(data.canEdit));
     setError("");
+    return data.numbers ?? [];
     } catch (caught) { setError(`${caught instanceof Error ? caught.message : "Directory unavailable"}. Retry to confirm the latest directory.`); }
     finally { setLoading(false); }
   }
@@ -52,19 +55,28 @@ export default function PhoneNumbers() {
     setSaving(true); setError(""); setMessage("");
     try {
     const response = await fetch("/api/phone-numbers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(draft) });
-    const result = await response.json() as { error?: string };
+    const result = await response.json() as { error?: string; ok?: boolean };
     if (!response.ok) throw new Error(result.error || "Unable to save contact");
+    if (result.ok !== true) throw new Error("The server did not confirm this save. Keep your edits and refresh the directory before retrying.");
     setDraft(null); setMessage("Phone number saved."); await load();
-    } catch (caught) { setError(`${caught instanceof Error ? caught.message : "Contact was not saved"}. Your edits are still here. Retry Save Contact.`); }
+    } catch (caught) { setError(`${caught instanceof Error ? caught.message : "Contact was not saved"}. Your edits are still here.`); }
     finally { setSaving(false); }
+  }
+  async function reviewSavedContact() {
+    if (!draft || creating || saving || removing) return;
+    const rows=await load();
+    const latest=rows?.find(row=>row.id===draft.id);
+    if (latest) editContact(latest);
+    else if (rows) setError("This contact is no longer in the saved directory. Your draft is still here; cancel editing when you are ready.");
   }
   async function remove(entry: PhoneEntry) {
     if (removing) return;
     setRemoving(true); setError(""); setMessage("");
     try {
-      const response = await fetch("/api/phone-numbers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "delete", id: entry.id }) });
-      const result = await response.json() as { error?: string };
+      const response = await fetch("/api/phone-numbers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "delete", id: entry.id, revision: entry.revision }) });
+      const result = await response.json() as { error?: string; ok?: boolean };
       if (!response.ok) throw new Error(result.error || "Contact was not removed");
+      if (result.ok !== true) throw new Error("The server did not confirm the removal. Refresh the directory to check it.");
       setMessage("Contact removed."); setPendingRemove(null); await load();
     } catch (caught) { setError(`${caught instanceof Error ? caught.message : "Contact was not removed"}. No removal has been confirmed. Retry when ready.`); setPendingRemove(null); }
     finally { setRemoving(false); }
@@ -84,7 +96,8 @@ export default function PhoneNumbers() {
     {canEdit && editing && <div className="admin-edit-banner"><div><strong>Edit the shared directory</strong><span>Choose Edit beside a contact, or add a new one. Changes apply only after Save Contact.</span></div><button className="primary-action compact" disabled={saving} onClick={() => editContact(empty)}>+ Add Contact</button></div>}
     {draft && <form className="content-card phone-form" onSubmit={(event) => void save(event)}>
       <fieldset className="portal-save-fields" disabled={saving}>
-      <div className="section-header"><div><h2>{draft.id ? "Edit contact" : "Add contact"}</h2><p>Use the notes field for extensions, hours, or special instructions.</p></div><button type="button" className="quiet-button" disabled={saving} onClick={() => { if (confirmLeavingWork()) setDraft(null); }}>Cancel</button></div>
+      <div className="section-header"><div><h2>{creating ? "Add contact" : "Edit contact"}</h2><p>Use the notes field for extensions, hours, or special instructions.</p></div><button type="button" className="quiet-button" disabled={saving} onClick={() => { if (confirmLeavingWork()) setDraft(null); }}>Cancel</button></div>
+      {!creating && <p><button type="button" className="quiet-button" disabled={loading || saving || removing} onClick={() => void reviewSavedContact()}>Reload saved contact</button> Review the latest saved details. You will be asked before replacing unsaved edits.</p>}
       <div className="phone-form-grid">
         <label><span>Section</span><select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value as PhoneEntry["category"] })}><option value="fire">Fire Departments</option><option value="hospital">Hospitals</option><option value="misc">Miscellaneous</option></select></label>
         <label className="phone-name"><span>Name *</span><input required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
