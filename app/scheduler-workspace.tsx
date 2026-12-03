@@ -703,8 +703,9 @@ export default function SchedulerWorkspace({
                   onClick={() => setDialog({ kind: "pattern", shift })}
                 >
                   <span className="sf-eyebrow">
-                    EVERY {shift.repeatEveryDays}{" "}
-                    {shift.repeatEveryDays === 1 ? "DAY" : "DAYS"}
+                    {shift.repeatEveryDays > 0
+                      ? `Every ${shift.repeatEveryDays} ${shift.repeatEveryDays === 1 ? "day" : "days"}`
+                      : "No repeat interval"}
                   </span>
                   <strong>{shift.name}</strong>
                   <span className="sf-badge">{shift.active ? 'Active pattern' : 'Retired · saved history'}</span>
@@ -719,7 +720,7 @@ export default function SchedulerWorkspace({
                       .reduce((sum, r) => sum + r.count, 0)}{" "}
                     positions
                   </span>
-                  <span className="sf-edit-label">View or edit →</span>
+                  <span className="sf-edit-label">{shift.active ? "View or edit →" : "View saved pattern →"}</span>
                 </button>
               ))}
             </div>

@@ -946,7 +946,7 @@ function PatternForm({
   const positions = Object.entries(counts).filter(([, count]) => count > 0);
   if (shift && !shift.active) return <>
     <p className="sf-message">Retired pattern · saved history. To build future staffing, add a new active pattern. Existing records stay intact.</p>
-    <h3>{shift.name}</h3><p>{scheduleClock(shift.startTime)}–{scheduleClock(shift.endTime)} · starts {shift.anchorDate} · repeats every {shift.repeatEveryDays} days · {shift.color}</p>
+    <h3>{shift.name}</h3><p>{scheduleClock(shift.startTime)}–{scheduleClock(shift.endTime)} · original start {shift.anchorDate} · {shift.repeatEveryDays > 0 ? `original interval ${shift.repeatEveryDays} ${shift.repeatEveryDays === 1 ? "day" : "days"}` : "no saved repeat interval"} · {shift.color}</p>
     <ul>{positions.map(([role,count])=><li key={role}>{count} × {role}</li>)}</ul>
     <Footer close={close} />
   </>;

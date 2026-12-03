@@ -10,6 +10,7 @@ The review followed the member schedule, saved availability, shift requests and 
 | Direct assignment changes deleted request history before confirming the assignment and accepted out-of-date position selections. | Compare the saved member, role, date, and hours. Save the assignment and cancellation of affected pending requests together. Keep historical claims and trades. |
 | A trade for a shift that started earlier that day could proceed, and some closed or duplicate requests produced confusing results. | Check the actual start time through offer, acceptance, and approval. Prevent stale claim denials and return clear responses for duplicate trades and out-of-date saves. |
 | The scheduler mutation endpoint did not explicitly verify the request origin. | Reuse the portal's same-origin check before any scheduler write. |
+| Retired patterns from the December import displayed “Every 0 days” and offered an edit link. | Show the saved interval only when present, and label the retired action “View saved pattern.” |
 
 Auto-Distribution still checks saved availability for the full shift, including overnight coverage. A blank calendar, recurring crew membership, or a shift request alone does not grant availability for Auto-Distribution. The existing qualification, time-off, overlap and priority checks remain in place. No live distribution run or scheduling mutation was used for testing.
 
