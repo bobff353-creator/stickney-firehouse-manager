@@ -921,6 +921,10 @@ function RosterScreen({ data, act, busy, shiftTypeName }: { data: Data; act: (b:
     }
   }
   const selectedCrew = crews.has(crewFilter) ? crewFilter : "";
+  const crewName = crews.get(selectedCrew);
+  const eligibleShiftTypes = data.shiftTypes.filter(shift => shift.active && (!selectedCrew || crewKey(shift.name) === selectedCrew));
+  const fixedShift = selectedCrew && eligibleShiftTypes.length === 1 ? eligibleShiftTypes[0] : null;
+  const assignmentShiftId = fixedShift?.id ?? (eligibleShiftTypes.some(shift => shift.id === standType) ? standType : "");
   const filteredAssignments = selectedCrew
     ? data.standingAssignments.filter(assignment => crewKey(shiftTypeName(assignment.shiftTypeId)) === selectedCrew)
     : data.standingAssignments;
@@ -931,7 +935,11 @@ function RosterScreen({ data, act, busy, shiftTypeName }: { data: Data; act: (b:
         <h3 id="scheduler-standing" tabIndex={-1}>Standing assignments</h3>
         <p>These are your recurring crews. Reviewing this list does not change them. You do not need to add them again each month.</p>
         <p className="muted">Auto-fills the minimum seats and adds a staffed extra seat when more members are assigned than the minimum.</p>
-        <label><span>Filter by crew</span><select value={selectedCrew} onChange={event => setCrewFilter(event.target.value)}>
+        <label><span>Filter by crew</span><select value={selectedCrew} disabled={busy} onChange={event => {
+          setCrewFilter(event.target.value);
+          setStandType("");
+          setStandRole("");
+        }}>
           <option value="">All crews</option>
           {[...crews].sort(([, left], [, right]) => left.localeCompare(right, undefined, { numeric: true, sensitivity: "base" }))
             .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -943,12 +951,14 @@ function RosterScreen({ data, act, busy, shiftTypeName }: { data: Data; act: (b:
             <li key={s.id}>{s.employeeName} → {shiftTypeName(s.shiftTypeId)} · {s.role} <button className="link danger" disabled={busy} onClick={() => act({ action: "removeStandingAssignment", id: s.id })}>Remove</button></li>
           ))}
         </ul>
-        <details><summary>Add another recurring assignment</summary>
+        <details><summary>{crewName ? `Add to ${crewName}` : "Add another recurring assignment"}</summary>
+        {fixedShift && <p><strong>Crew:</strong> {fixedShift.name} · {shiftTimeLabel(fixedShift.startTime, fixedShift.endTime)}</p>}
+        {crewName && !eligibleShiftTypes.length && <p role="status">{crewName} has no active shift pattern to add to.</p>}
         <label className="wide"><span>Member</span><select value={standEmp} onChange={(e) => { setStandEmp(e.target.value); setStandRole(""); }}><option value="">Select…</option>{data.employees.filter((e) => parseRoles(e.roles).length).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
-        <label className="wide"><span>Shift type</span><select value={standType} onChange={(e) => setStandType(e.target.value)}><option value="">Select…</option>{data.shiftTypes.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        {!fixedShift && eligibleShiftTypes.length > 0 && <label className="wide"><span>{crewName ? `Shift pattern for ${crewName}` : "Shift type"}</span><select value={assignmentShiftId} onChange={(e) => setStandType(e.target.value)}><option value="">Choose shift hours…</option>{eligibleShiftTypes.map((s) => <option key={s.id} value={s.id}>{s.name} · {shiftTimeLabel(s.startTime, s.endTime)}{crewName ? ` · starts ${friendlyDate(s.anchorDate)}` : ""}</option>)}</select></label>}
         <label className="wide"><span>Eligible position</span><select disabled={!standEmp} value={standRole} onChange={(e) => setStandRole(e.target.value)}><option value="">{standEmp ? "Select position…" : "Choose a member first"}</option>{data.roles.filter((r) => data.employees.some((e) => e.id === standEmp && employeeEligibleForRole(e,r))).map((r) => <option key={r} value={r}>{r}</option>)}</select></label>
-        <p className="muted">For storms, holidays, events, or extra-only members, open Calendar and add a one-day position.</p><p role="status">{!standEmp ? "Next: choose a member." : !standType ? "Next: choose a repeating shift type." : !standRole ? "Next: choose an eligible position." : "Ready to save this standing assignment."}</p>
-        <button disabled={busy || !standEmp || !standType || !standRole} onClick={async () => { const r = await act({ action: "saveStandingAssignment", employeeId: standEmp, shiftTypeId: standType, role: standRole }); if (r) { setStandEmp(""); setStandType(""); setStandRole(""); } }}>Add standing assignment</button>
+        <p className="muted">For storms, holidays, events, or extra-only members, open Calendar and add a one-day position.</p><p role="status">{!eligibleShiftTypes.length ? "An active shift pattern is required." : !standEmp ? "Next: choose a member." : !assignmentShiftId ? "Next: choose a shift pattern." : !standRole ? "Next: choose an eligible position." : "Ready to save this standing assignment."}</p>
+        <button disabled={busy || !standEmp || !assignmentShiftId || !standRole} onClick={async () => { const r = await act({ action: "saveStandingAssignment", employeeId: standEmp, shiftTypeId: assignmentShiftId, role: standRole }); if (r) { setStandEmp(""); setStandType(""); setStandRole(""); } }}>{crewName ? `Save assignment to ${crewName}` : "Add standing assignment"}</button>
         </details>
         <p><a href="#scheduler-members">Member qualifications and preferences ↓</a></p>
 
