@@ -906,10 +906,24 @@ function ShiftBuilder({ data, act, busy }: { data: Data; act: (b: Record<string,
 
 function RosterScreen({ data, act, busy, shiftTypeName }: { data: Data; act: (b: Record<string, unknown>) => Promise<unknown>; busy: boolean; shiftTypeName: (id: string) => string }) {
   const [search, setSearch] = useState("");
+  const [crewFilter, setCrewFilter] = useState("");
   const [standEmp, setStandEmp] = useState("");
   const [standType, setStandType] = useState("");
   const [standRole, setStandRole] = useState("");
   useUnsavedWork(Boolean(standEmp || standType || standRole), busy);
+  const crewKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+  const assignedTypes = new Set(data.standingAssignments.map(assignment => assignment.shiftTypeId));
+  const crews = new Map<string, string>();
+  for (const shift of data.shiftTypes) {
+    const key = crewKey(shift.name);
+    if (key && (assignedTypes.has(shift.id) || (shift.active && shift.repeatEveryDays > 0))) {
+      crews.set(key, crews.get(key) ?? shift.name.trim());
+    }
+  }
+  const selectedCrew = crews.has(crewFilter) ? crewFilter : "";
+  const filteredAssignments = selectedCrew
+    ? data.standingAssignments.filter(assignment => crewKey(shiftTypeName(assignment.shiftTypeId)) === selectedCrew)
+    : data.standingAssignments;
 
   return (
     <div className="scheduler-grid scheduler-roster">
@@ -917,8 +931,15 @@ function RosterScreen({ data, act, busy, shiftTypeName }: { data: Data; act: (b:
         <h3 id="scheduler-standing" tabIndex={-1}>Standing assignments</h3>
         <p>These are your recurring crews. Reviewing this list does not change them. You do not need to add them again each month.</p>
         <p className="muted">Auto-fills the minimum seats and adds a staffed extra seat when more members are assigned than the minimum.</p>
-        <ul className="plain-list">
-          {data.standingAssignments.map((s) => (
+        <label><span>Filter by crew</span><select value={selectedCrew} onChange={event => setCrewFilter(event.target.value)}>
+          <option value="">All crews</option>
+          {[...crews].sort(([, left], [, right]) => left.localeCompare(right, undefined, { numeric: true, sensitivity: "base" }))
+            .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <p role="status">{filteredAssignments.length} standing {filteredAssignments.length === 1 ? "assignment" : "assignments"}{selectedCrew ? ` for ${crews.get(selectedCrew)}` : " across all crews"}</p>
+        {filteredAssignments.length === 0 && <p>No saved assignments for this selection.</p>}
+        <ul className="plain-list" aria-label="Saved standing assignments">
+          {filteredAssignments.map((s) => (
             <li key={s.id}>{s.employeeName} → {shiftTypeName(s.shiftTypeId)} · {s.role} <button className="link danger" disabled={busy} onClick={() => act({ action: "removeStandingAssignment", id: s.id })}>Remove</button></li>
           ))}
         </ul>
