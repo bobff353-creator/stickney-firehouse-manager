@@ -916,7 +916,7 @@ function RosterScreen({ data, act, busy, shiftTypeName }: { data: Data; act: (b:
   const crews = new Map<string, string>();
   for (const shift of data.shiftTypes) {
     const key = crewKey(shift.name);
-    if (key && (assignedTypes.has(shift.id) || (shift.active && shift.repeatEveryDays > 0))) {
+    if (key && assignedTypes.has(shift.id)) {
       crews.set(key, crews.get(key) ?? shift.name.trim());
     }
   }
