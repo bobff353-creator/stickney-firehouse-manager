@@ -352,7 +352,7 @@ function ScbaEntryEditor({
   const savedResult = value(entry, "result") || "pending";
   const isPack = value(entry, "section") === "pack";
   const revision = JSON.stringify([entry.checked_at, entry.result, entry.harness_number, entry.cylinder_number, entry.psi, entry.notes]);
-  const readDraft = () => ({ revision, dirty: false, harnessNumber: value(entry, "asset_number") || value(entry, "harness_number"), cylinderNumber: (!isPack && value(entry, "asset_number")) || value(entry, "cylinder_number"), psi: value(entry, "psi"), result: savedResult === "pending" ? "pass" : savedResult, notes: value(entry, "notes") });
+  const readDraft = () => ({ revision, dirty: false, harnessNumber: (isPack && value(entry, "asset_number")) || value(entry, "harness_number"), cylinderNumber: (!isPack && value(entry, "asset_number")) || value(entry, "cylinder_number"), psi: value(entry, "psi"), result: savedResult === "pending" ? "" : savedResult, notes: value(entry, "notes") });
   const [draft, setDraft] = useState(readDraft);
   // Refresh untouched fields only. A crew refresh must never discard a local edit.
   if (!draft.dirty && draft.revision !== revision) setDraft(readDraft());
@@ -369,6 +369,7 @@ function ScbaEntryEditor({
     const saved = await onSave({
       action: "record_scba_entry",
       entryId: value(entry, "id"),
+      expectedCheckedAt: entry.checked_at || null,
       harnessNumber: draft.harnessNumber,
       cylinderNumber: draft.cylinderNumber,
       psi: draft.psi,
@@ -383,11 +384,11 @@ function ScbaEntryEditor({
       {isPack ? <label><span>Harness number</span><input name="harnessNumber" value={draft.harnessNumber} onChange={event => edit("harnessNumber", event.target.value)} readOnly={Boolean(entry.asset_number)} required={!isNotApplicable} /></label> : null}
       <label><span>Cylinder number</span><input name="cylinderNumber" value={draft.cylinderNumber} onChange={event => edit("cylinderNumber", event.target.value)} readOnly={Boolean(entry.asset_number) && !isPack} required={!isNotApplicable} /></label>
       <label><span>PSI (fill to 4500)</span><input name="psi" type="number" inputMode="numeric" min="0" max="6000" value={draft.psi} onChange={event => edit("psi", event.target.value)} required={!isNotApplicable} placeholder="4500" /></label>
-      <label><span>{isPack ? "Electronics operational" : "Condition"}</span><select value={result} onChange={(event) => edit("result", event.target.value)}><option value="pass">Pass</option><option value="failed">Issue</option><option value="not_applicable">N/A</option></select></label>
+      <label><span>{isPack ? "Electronics operational" : "Condition"}</span><select required value={result} onChange={(event) => edit("result", event.target.value)}><option value="">Choose result</option><option value="pass">Pass</option><option value="failed">Issue</option><option value="not_applicable">N/A</option></select></label>
     </fieldset>
     <label className="scba-entry-notes"><span>Deficiency / note</span><textarea name="notes" rows={2} value={draft.notes} disabled={busy || !canCheck} onChange={event => edit("notes", event.target.value)} required={result === "failed"} placeholder={result === "failed" ? "Describe the issue" : "Optional note"} /></label>
     {draft.dirty && <small className="check-draft-warning">Unsaved changes — select Save entry before submitting.</small>}
-    <footer>{value(entry, "checked_at") ? <small>Saved {formatDate(entry.checked_at)} by {value(entry, "checked_by") || "department crew"}</small> : <small>Not checked yet</small>}<button className="ops-primary" disabled={busy || conflict || !canCheck}>{savedResult === "pending" ? "Save entry" : "Update entry"}</button></footer>
+    <footer>{value(entry, "checked_at") ? <small>Saved {formatDate(entry.checked_at)} by {value(entry, "checked_by") || "department crew"}</small> : <small>Not checked yet</small>}<button className="ops-primary" disabled={busy || conflict || !canCheck || !result}>{savedResult === "pending" ? "Save entry" : "Update entry"}</button></footer>
   </form>;
 }
 
@@ -406,6 +407,7 @@ export default function InventoryOperations({
   onMaintenance,
   onRigSelected,
   onCheckSubmitted,
+  onCheckOpened,
   onOpenUnit,
   scanRequest = 0,
   canCheck = false,
@@ -433,6 +435,7 @@ export default function InventoryOperations({
   onMaintenance?: () => void;
   onRigSelected?: (apparatusId: string) => void;
   onCheckSubmitted?: (apparatusId: string) => void;
+  onCheckOpened?: (apparatusId: string, type: CheckType, id: string) => void;
   onOpenUnit?: (apparatusId: string, checkType: CheckCard["checkType"], resumeId?: string) => void;
   scanRequest?: number;
   canCheck?: boolean;
@@ -750,6 +753,7 @@ export default function InventoryOperations({
       ));
       if (existing) {
         setSelectedCheckId(value(existing, "id"));
+        onCheckOpened?.(selectedApparatusId, initialCheckType, value(existing, "id"));
         setInspectionMenuOpen(false);
         setMessage(`Resumed the shared ${value(data.apparatus.find((item) => value(item, "id") === selectedApparatusId) || {}, "name")} ${initialCheckType.replace("_", " ")} inspection.`);
         return;
@@ -779,11 +783,12 @@ export default function InventoryOperations({
         });
         const result = await response.json().catch(() => ({})) as { checkId?: string; error?: string };
         if (!response.ok || !result.checkId) throw new Error(result.error || "The apparatus inspection could not be opened.");
-        await load();
+        onCheckOpened?.(selectedApparatusId, initialCheckType, result.checkId);
+        const refreshed = await load({ background: true, fresh: true });
         setSelectedCheckId(result.checkId);
         setSubmittedCheck(false);
         setInspectionMenuOpen(false);
-        setMessage("Apparatus duty opened. Progress is shared with the crew and saves item by item.");
+        setMessage(refreshed ? "Apparatus check opened. Progress saves item by item." : "Check opened on the server. Use Retry refresh to load its items.");
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : "The apparatus inspection could not be opened.");
       } finally {
@@ -791,7 +796,7 @@ export default function InventoryOperations({
       }
     })(), 0);
     return () => window.clearTimeout(timer);
-  }, [canCheck, data, initialCheckType, initialResumeId, load, loading, selectedApparatusId]);
+  }, [canCheck, data, initialCheckType, initialResumeId, load, loading, onCheckOpened, selectedApparatusId]);
 
   async function action(name: string, payload: Record<string, unknown>) {
     if (mutationPending.current || itemSavePending.current) return false;
@@ -810,11 +815,13 @@ export default function InventoryOperations({
         body: JSON.stringify(reference ? { ...payload, operationId: reference.id } : payload),
         signal: AbortSignal.timeout(20000),
       });
-      const result = await response.json() as { error?: string; checkId?: string; requestId?: string };
+      const result = await response.json() as { error?: string; checkId?: string; requestId?: string; completed?: boolean };
       if (!response.ok) {
         if (response.status < 500 && reference) saveReferences.confirm(reference.key);
         throw new Error(result.error || "The change could not be saved.");
       }
+      if (payload.action === "start_check" && !result.checkId) throw new Error("Check opening was not confirmed. Refresh before retrying.");
+      if (payload.action === "complete_check" && result.completed !== true) throw new Error("Submission was not confirmed. Refresh the check and look for the saved report.");
       if (reference) saveReferences.confirm(reference.key);
       setSaveReceipt({ at: Date.now(), reference: String(result.requestId || result.checkId || payload.checkId || payload.entryId || payload.lotId || "") });
       // Keep every form mounted while reconciling a successful mutation.
@@ -823,7 +830,11 @@ export default function InventoryOperations({
         setSubmittedCheck(true);
         onCheckSubmitted?.(selectedApparatusId);
       }
-      if (payload.action === "start_check") setSubmittedCheck(false);
+      if (payload.action === "start_check") {
+        setSelectedCheckId(result.checkId!);
+        setSubmittedCheck(false);
+        onCheckOpened?.(selectedApparatusId, payload.checkType as CheckType, result.checkId!);
+      }
       const confirmations: Record<string, string> = {
         start_check: "Inspection opened. Progress saves item by item.",
         record_scba_entry: "Air-pack entry saved. Progress has been refreshed.",
@@ -1042,8 +1053,10 @@ export default function InventoryOperations({
     value(check, "status") === "in_progress"
     && (!selectedApparatusId || value(check, "apparatus_id") === selectedApparatusId)
   )), [data.checks, selectedApparatusId]);
-  const activeCheck = apparatusActiveChecks.find((check) => value(check, "id") === selectedCheckId)
-    || apparatusActiveChecks[0];
+  const targetCheckId = selectedCheckId || initialResumeId;
+  const activeCheck = targetCheckId
+    ? apparatusActiveChecks.find((check) => value(check, "id") === targetCheckId)
+    : apparatusActiveChecks[0];
   const activeCheckId = activeCheck ? value(activeCheck, 'id') : '';
   const activeItems = useMemo(() => activeCheckId ? sortCheckItems(checkItemsByCheck.get(activeCheckId) || [], equipmentById, compartmentById) : [], [activeCheckId, checkItemsByCheck, equipmentById, compartmentById]);
   const activeScbaEntries = useMemo(() => activeCheck && value(activeCheck, 'check_type') === 'air_pack' ? scbaEntriesByCheck.get(activeCheckId) || [] : [], [activeCheck, activeCheckId, scbaEntriesByCheck]);
@@ -1074,13 +1087,14 @@ export default function InventoryOperations({
     return { id, label: activeCheckType === "air_pack" ? ({ pack: "SCBA packs", rit: "R.I.T. bag", spare: "Spare bottles" }[id] || id) : id, total: rows.length, pending: rows.filter(item => value(item, "result") === "pending").length };
   }).filter(section => section.total > 0);
   const checkId = value(activeCheck || {}, "id");
-  const currentSection = journey?.checkId === checkId ? journey.section : initialCheckSection(checkSections);
+  const currentSection = journey?.checkId === checkId && (["all", "review"].includes(journey.section) || checkSections.some(section => section.id === journey.section))
+    ? journey.section : initialCheckSection(checkSections);
   // Pin the initial section once; incoming crew results never navigate for the user.
   if (activeCheck && journey?.checkId !== checkId) setJourney({ checkId, section: currentSection });
   const changeCheckSection = (section: string) => {
     // Mount a section on first use, then retain it so unsaved meter/drug drafts survive Back/Next.
     setMountedSections(previous => ({checkId, sections:[...new Set([...(previous.checkId === checkId ? previous.sections : []),currentSection,section])]}));
-    setJourney({ checkId, section }); setCheckSearch(""); setCheckResultFilter(checkSections.find(item => item.id === section)?.pending === 0 ? "all" : "pending"); setCheckCompartmentFilter("all");
+    setJourney({ checkId, section }); setCheckSearch(""); setCheckResultFilter(currentSection === "review" || checkSections.find(item => item.id === section)?.pending === 0 ? "all" : "pending"); setCheckCompartmentFilter("all");
     window.requestAnimationFrame(() => { const heading = document.getElementById("check-step-heading"); heading?.focus({ preventScroll: true }); heading?.scrollIntoView({ block: "start" }); });
   };
   const filteredActiveItems = activeItems.filter((item) => {
@@ -1097,7 +1111,8 @@ export default function InventoryOperations({
       .some((field) => field.toLowerCase().includes(query));
     return matchesResult && matchesCompartment && matchesSearch;
   });
-  const groupedActiveItems = [...filteredActiveItems.reduce((groups, item) => {
+  const visibleCheckItemIds = new Set(filteredActiveItems.map(item => value(item, "id")));
+  const groupedActiveItems = [...activeItems.reduce((groups, item) => {
     const label = value(item, "compartment_label") || "Location not assigned";
     const group = groups.get(label) || [];
     group.push(item);
@@ -1187,8 +1202,13 @@ export default function InventoryOperations({
   const selectedEquipment = data.equipment.filter((item) => value(item, "apparatus_id") === selectedApparatusId);
   const setupLocationFilter = inventoryLocationFilter(data.equipment,data.compartments,selectedApparatusId,setupLocation);
   const setupQuery = setupSearch.trim().toLowerCase();
+  const checklistParentIds = new Set(
+    (view === "builder" && builderTask === "items" ? selectedEquipment : [])
+      .filter(item => Array.isArray(item.check_types) && item.check_types.includes(templateType))
+      .map(item => value(item, "parent_equipment_id")).filter(Boolean),
+  );
   const setupItems = view === "builder" && builderTask === "items" ? setupLocationFilter.items.filter(item => {
-    if (!showAllTemplateItems && !(Array.isArray(item.check_types) && item.check_types.includes(templateType))) return false;
+    if (!showAllTemplateItems && !checklistParentIds.has(value(item, "id")) && !(Array.isArray(item.check_types) && item.check_types.includes(templateType))) return false;
     if (setupQuery && ![item.name, item.barcode, item.compartment_label].some(field => String(field || "").toLowerCase().includes(setupQuery))) return false;
     return !duplicatesOnly || selectedEquipment.some(other => other.id !== item.id && other.compartment_id === item.compartment_id && value(other, "name").trim().toLowerCase() === value(item, "name").trim().toLowerCase());
   }) : [];
@@ -1553,7 +1573,14 @@ export default function InventoryOperations({
               </select>
             </label>
           ))}
-          {selectedApparatus && (inspectionMenuOpen || !activeCheck) ? (
+          {!inspectionMenuOpen && targetCheckId && !activeCheck && !submittedCheck && !refreshError && (
+            <div className="ops-empty" role="status">
+              <strong>This check is no longer open.</strong>
+              <p>It may have been submitted by the crew or archived by an administrator. Check Saved reports before starting another inspection.</p>
+              {onReports && <button type="button" onClick={onReports}>Open saved reports</button>}
+            </div>
+          )}
+          {selectedApparatus && inspectionMenuOpen ? (
             <div className="inspection-menu">
               <div className="inspection-menu-note" role="status">
                 <strong>Choose a checklist</strong>
@@ -1577,7 +1604,6 @@ export default function InventoryOperations({
                       }
                       void action(`start-${id}`, { action: "start_check", apparatusId: selectedApparatusId, checkType: id }).then((saved) => {
                         if (saved) {
-                          setSelectedCheckId("");
                           setInspectionMenuOpen(false);
                         }
                       });
@@ -1608,11 +1634,11 @@ export default function InventoryOperations({
                 <span className="rig-check-symbol"><InventoryWorkIcon name="check" /></span>
                 <div className="crew-progress-count">
                   <strong>{completedItems} of {activeChecklistRows.length} saved</strong>
-                  <span>{pendingItems ? `${pendingItems} remaining` : "Ready to review"}</span>
+                  <span>{!activeChecklistRows.length || unsavedCheck || refreshError || busy ? submissionReview.heading : pendingItems ? `${pendingItems} remaining` : "All results recorded"}</span>
                   <div className="check-progress-track" role="progressbar" aria-label="Items saved" aria-valuemin={0} aria-valuemax={100} aria-valuenow={checkProgress}><i style={{ width: `${checkProgress}%` }} /></div>
                 </div>
                 {(Boolean(busy) || itemSaveError || error || unsavedCheck) && <SaveStatus state={busy ? "saving" : itemSaveError || error ? "failed" : "unsaved"} detail={unsavedCheck ? "Save changed entries before submitting." : undefined} />}
-                {!pendingItems && currentSection !== "review" && <button className="ops-primary" type="button" disabled={Boolean(busy)} onClick={() => changeCheckSection("review")}>Review check</button>}
+                {activeChecklistRows.length > 0 && !pendingItems && currentSection !== "review" && <button className="ops-primary" type="button" disabled={Boolean(busy)} onClick={() => changeCheckSection("review")}>Review check</button>}
               </section>
               <div className="crew-check-section-head">
                 <h3 id="check-step-heading" className="check-step-heading" tabIndex={-1}>{currentSection === "review" ? "Review this inspection" : currentSection === "all" ? "All inspection sections" : checkSections.find(section => section.id === currentSection)?.label}</h3>
@@ -1660,18 +1686,19 @@ export default function InventoryOperations({
               </details> : null}
               {groupedActiveItems.length ? groupedActiveItems.map(([label, items]) => {
                 if (currentSection !== 'all' && currentSection !== label && !(mountedSections.checkId === checkId && (mountedSections.sections.includes(label) || mountedSections.sections.includes('all')))) return null;
-                const pendingStandardItems = items.filter((item) => value(item, "result") === "pending" && !item.drug_schema && !item.meter_template && !isNumericReadingItem(item) && !isFluidLevelItem(item));
+                const pendingStandardItems = items.filter((item) => value(item, "result") === "pending" && visibleCheckItemIds.has(value(item, "id")) && !item.drug_schema && !item.meter_template && !isNumericReadingItem(item) && !isFluidLevelItem(item));
                 return (
-                  <section className="check-location-group" hidden={currentSection !== "all" && currentSection !== label} key={label}>
+                  <section className="check-location-group" hidden={(currentSection !== "all" && currentSection !== label) || !items.some(item => visibleCheckItemIds.has(value(item, "id")))} key={label}>
                     {(currentSection === "all" || (activeCheckType === "inventory" && pendingStandardItems.length > 1)) && <header>
-                      <div><span>LOCATION</span><h3>{label}</h3><small>{items.length} shown</small></div>
+                      <div><span>LOCATION</span><h3>{label}</h3><small>{items.filter(item => visibleCheckItemIds.has(value(item, "id"))).length} shown</small></div>
                       {value(activeCheck, "check_type") === "inventory" && pendingStandardItems.length > 1 ? <button type="button" disabled={Boolean(busy) || !canCheck} onClick={() => setBulkPassGroup({ label, itemIds: pendingStandardItems.map((item) => value(item, "id")) })}>Review results for this location</button> : null}
                     </header>}
-                    <div className="check-location-items"><InventoryGroupedChecklist key={activeCheckId} items={items} equipment={data.equipment} renderItem={item=>renderActiveItem(item)}/></div>
+                    <div className="check-location-items"><InventoryGroupedChecklist key={activeCheckId} items={items} equipment={data.equipment} visibleIds={visibleCheckItemIds} renderItem={item=>renderActiveItem(item)}/></div>
                   </section>
                 );
-              }) : <div className="ops-empty check-filter-empty"><strong>{!pendingItems && activeChecklistRows.length ? "All items have a saved result" : "No items match these filters"}</strong><p>{!pendingItems && activeChecklistRows.length ? "Review your results, then submit this check for administrator review below." : "Change the search, status, or location to see more checklist items."}</p><button type="button" onClick={() => { setCheckSearch(""); setCheckResultFilter(!pendingItems ? "all" : "pending"); setCheckCompartmentFilter("all"); }}>{!pendingItems && activeChecklistRows.length ? "Review all results" : "Clear filters"}</button></div>}
-              {currentSection !== "all" && !groupedActiveItems.some(([label]) => label === currentSection) && groupedActiveItems.length > 0 && <div className="ops-empty"><strong>This section has no remaining items.</strong><p>Continue to the next section, or review the saved results here.</p><button type="button" onClick={() => setCheckResultFilter("all")}>Show saved results in this section</button></div>}
+              }) : null}
+              {!filteredActiveItems.length && <div className="ops-empty check-filter-empty"><strong>{!pendingItems && activeChecklistRows.length ? "All items have a saved result" : "No items match these filters"}</strong><p>{!pendingItems && activeChecklistRows.length ? "Review your results, then submit this check for administrator review below." : "Change the search, status, or location to see more checklist items."}</p><button type="button" onClick={() => { setCheckSearch(""); setCheckResultFilter(!pendingItems ? "all" : "pending"); setCheckCompartmentFilter("all"); }}>{!pendingItems && activeChecklistRows.length ? "Review all results" : "Clear filters"}</button></div>}
+              {currentSection !== "all" && !filteredActiveItems.some(item => (value(item, "compartment_label") || "Location not assigned") === currentSection) && filteredActiveItems.length > 0 && <div className="ops-empty"><strong>This section has no remaining items.</strong><p>Continue to the next section, or review the saved results here.</p><button type="button" onClick={() => setCheckResultFilter("all")}>Show saved results in this section</button></div>}
               </>}
               </div>
               <div hidden={currentSection !== "review"}>
@@ -1786,14 +1813,15 @@ export default function InventoryOperations({
             ) : activeCheck ? (
               <div className="check-worklist">
                 <InventoryGroupedChecklist key={activeCheckId} items={activeItems} equipment={data.equipment} renderItem={item=>renderActiveItem(item)}/>
-                <button className="ops-primary" disabled={Boolean(busy) || unsavedReadings || pendingItems > 0} onClick={() => void action("complete", { action: "complete_check", checkId: value(activeCheck, "id") })}>Submit apparatus check for approval</button>
+                <button className="ops-primary" disabled={!canSubmitInspection(activeChecklistRows.length, pendingItems, unsavedCheck || Boolean(refreshError), Boolean(busy), canCheck)} onClick={() => void action("complete", { action: "complete_check", checkId: value(activeCheck, "id") })}>Submit apparatus check for approval</button>
               </div>
             ) : (
               <form className="ops-form" onSubmit={(event) => {
                 const form = new FormData(event.currentTarget);
-                submit(event, "start", { action: "start_check", apparatusId: form.get("apparatusId"), shiftId: form.get("shiftId") });
+                submit(event, "start", { action: "start_check", apparatusId: form.get("apparatusId"), checkType: form.get("checkType"), shiftId: form.get("shiftId") });
               }}>
                 <label>Apparatus<select name="apparatusId" defaultValue={initialApparatusId || ""} required><option value="">Choose a rig</option>{data.apparatus.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")} · Fleet: {formatStatus(item.status)}</option>)}</select></label>
+                <label>Check type<select name="checkType" required>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
                 <label>Shift or assignment<input name="shiftId" placeholder="Optional shift identifier" /></label>
                 <button className="ops-primary" disabled={Boolean(busy)}>Start check</button>
               </form>

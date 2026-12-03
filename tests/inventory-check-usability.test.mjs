@@ -9,7 +9,7 @@ const styles = await readFile(new URL("../app/inventory/inventory.css", import.m
 const usabilityStyles = await readFile(new URL("../app/inventory/usability.css", import.meta.url), "utf8");
 
 test("starting or resuming a check clears the prior submission notice", () => {
-  assert.match(operations, /if \(payload.action === "start_check"\) setSubmittedCheck\(false\)/);
+  assert.match(operations, /if \(payload.action === "start_check"\) \{\s*setSelectedCheckId\(result.checkId!\);\s*setSubmittedCheck\(false\)/);
   assert.match(operations, /if \(inProgress\) \{\s*setSubmittedCheck\(false\);\s*setMessage\(""\)/);
   assert.match(operations, /setSelectedCheckId\(result.checkId\);\s*setSubmittedCheck\(false\)/);
   assert.match(operations, /record_scba_entry: "Air-pack entry saved/);
@@ -49,16 +49,15 @@ test("individual item results update locally instead of reloading the dashboard"
 
 test("bulk location review keeps numeric readings separate and requires individual decisions", async () => {
   const bulk = await readFile(new URL("../app/inventory-bulk-review.tsx", import.meta.url), "utf8");
-  assert.match(operations, /pendingStandardItems = items.filter\(\(item\) => value\(item, "result"\) === "pending" && !item.drug_schema && !item.meter_template && !isNumericReadingItem\(item\) && !isFluidLevelItem\(item\)\)/);
+  assert.match(operations, /pendingStandardItems = items.filter\(\(item\) => value\(item, "result"\) === "pending" && visibleCheckItemIds.has\(value\(item, "id"\)\) && !item.drug_schema && !item.meter_template && !isNumericReadingItem\(item\) && !isFluidLevelItem\(item\)\)/);
   assert.match(operations, /Review results for this location/);
   assert.match(bulk, /result:''/);
   assert.match(bulk, /Nothing starts as passed/);
   assert.match(bulk, /bulkDecisionReady\(d\)/);
   assert.match(bulk, /Save reviewed items \/ retry unconfirmed/);
   assert.match(operations, /action:'record_check_item',checkItemId:d.id,result:d.result,notes:d.notes/);
-  assert.match(route, /check\.check_type !== "inventory"/);
   assert.match(route, /\(mileage\|odometer\)/);
-  assert.match(route, /\.eq\("result", "pending"\)/);
+  assert.match(route, /if \(action === "bulk_record_check_items"\) \{\s*return privateJson\(\{ error: "[^"]*confirm each item separately\." \}, 409\)/);
 });
 
 test("check controls remain touch-friendly on phones", () => {

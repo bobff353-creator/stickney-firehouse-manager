@@ -6,7 +6,11 @@ import {trainingModules} from './helpers/training-modules.mjs';
 const root=resolve(import.meta.dirname,'..');
 function api({resumed=false,denied=false}={}) {
  const writes=[],reads=[];
- const db={from(table){
+ const db={async rpc(name,params){
+  assert.equal(name,'inventory_start_check_atomic');
+  writes.push(params);
+  return {data:{checkId:'new-check',resumed:false}};
+ },from(table){
   const filters=[];let inserted;
   const data=()=>{
    if(inserted)return{error:null};
@@ -26,9 +30,7 @@ test('actual start API includes the run on first and third Saturdays and exclude
  for(const [day,expected] of [['2026-11-07',['ordinary','run']],['2026-11-14',['ordinary']],['2026-11-21',['ordinary','run']],['2026-10-31',['ordinary']]]){
   t.mock.timers.setTime(new Date(day+'T18:00:00Z').getTime());const h=api();
   assert.equal((await h.post()).status,201);
-  const items=h.writes.find(w=>w.table==='inventory_check_items').value;
-  assert.deepEqual(items.map(i=>i.equipment_id),expected);
-  assert.ok(items.every(i=>i.department_id==='verified-dept'&&i.result==='pending'));
+  assert.deepEqual(h.writes,[{p_department:'verified-dept',p_apparatus:'rig',p_type:'weekly',p_shift:null,p_equipment:expected}]);
  }
 });
 test('resuming a saved check preserves its original item list regardless of the current week',async()=>{

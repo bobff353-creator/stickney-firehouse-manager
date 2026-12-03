@@ -895,41 +895,19 @@ export async function POST(request: Request) {
           400,
         );
       }
-      const checkId = crypto.randomUUID();
-      const { error: checkError } = await supabase.from("inventory_checks").insert({
-        id: checkId,
-        department_id: departmentId,
-        apparatus_id: apparatusId,
-        shift_id: clean(body.shiftId, 80) || null,
-        check_type: checkType,
-        status: "in_progress",
-        started_by: actor,
+      const { data: opened, error } = await supabase.rpc("inventory_start_check_atomic", {
+        p_department: departmentId,
+        p_apparatus: apparatusId,
+        p_type: checkType,
+        p_shift: clean(body.shiftId, 80) || null,
+        p_equipment: includedEquipment.map(item => item.id),
       });
-      if (checkError?.code === "23505") {
-        const { data: concurrentCheck } = await supabase
-          .from("inventory_checks")
-          .select("id")
-          .eq("department_id", departmentId)
-          .eq("apparatus_id", apparatusId)
-          .eq("check_type", checkType)
-          .eq("status", "in_progress")
-          .maybeSingle();
-        if (concurrentCheck) {
-          return privateJson({ checkId: concurrentCheck.id, resumed: true });
-        }
+      if (error) {
+        if (/setup changed|other check changed|Out of Service/.test(error.message)) return privateJson({ error: error.message }, 409);
+        throw error;
       }
-      if (checkError) throw checkError;
-      const { error: itemError } = await supabase.from("inventory_check_items").insert(
-          includedEquipment.map((item) => ({
-            id: crypto.randomUUID(),
-            department_id: departmentId,
-            check_id: checkId,
-            equipment_id: item.id,
-            result: "pending",
-          })),
-        );
-      if (itemError) throw itemError;
-      return privateJson({ checkId }, 201);
+      if (!opened?.checkId) return privateJson({ error: "Check opening was not confirmed. Refresh before trying again." }, 503);
+      return privateJson(opened, opened.resumed ? 200 : 201);
     }
 
     if (action === "record_scba_entry") {
@@ -937,18 +915,19 @@ export async function POST(request: Request) {
       const result = clean(body.result, 40);
       const harnessNumber = clean(body.harnessNumber, 80) || null;
       const cylinderNumber = clean(body.cylinderNumber, 80) || null;
-      const psi = number(body.psi, -1);
+      const psi = typeof body.psi === "number" || (typeof body.psi === "string" && body.psi.trim()) ? Number(body.psi) : NaN;
       const notes = clean(body.notes, 500) || null;
       if (!entryId || !["pass", "failed", "not_applicable"].includes(result)) {
         return privateJson({ error: "Choose Pass, Issue, or N/A for this SCBA entry." }, 400);
       }
       const { data: entry } = await supabase
         .from("inventory_scba_check_entries")
-        .select("id,check_id,section,equipment_id,asset_number")
+        .select("id,check_id,section,equipment_id,asset_number,checked_at")
         .eq("department_id", departmentId)
         .eq("id", entryId)
         .maybeSingle();
       if (!entry) return privateJson({ error: "This SCBA checklist entry was not found." }, 404);
+      if (body.expectedCheckedAt !== entry.checked_at) return privateJson({ error: "This entry changed or the save response was lost. Refresh crew progress and review the saved entry before trying again." }, 409);
       const { data: check } = await supabase
         .from("inventory_checks")
         .select("id,status,check_type")
@@ -962,10 +941,10 @@ export async function POST(request: Request) {
         if (entry.asset_number && (entry.section === "pack" ? harnessNumber : cylinderNumber) !== entry.asset_number) return privateJson({ error: "This checklist line is linked to a specific equipment ID. Check that item; ask an administrator to update the assignment if it has moved." }, 409);
         if (entry.section === "pack" && !harnessNumber) return privateJson({ error: "Enter the SCBA harness number." }, 400);
         if (!cylinderNumber) return privateJson({ error: "Enter the cylinder number." }, 400);
-        if (psi < 0 || psi > 6000) return privateJson({ error: "Enter a PSI reading from 0 to 6000." }, 400);
+        if (!Number.isInteger(psi) || psi < 0 || psi > 6000) return privateJson({ error: "Enter a PSI reading from 0 to 6000." }, 400);
       }
       if (result === "failed" && !notes) return privateJson({ error: "Describe the SCBA deficiency before saving an issue." }, 400);
-      const { data: savedEntry, error } = await supabase
+      const entryUpdate = supabase
         .from("inventory_scba_check_entries")
         .update({
           harness_number: result === "not_applicable" ? null : harnessNumber,
@@ -977,10 +956,12 @@ export async function POST(request: Request) {
           checked_at: new Date().toISOString(),
         })
         .eq("department_id", departmentId)
-        .eq("id", entryId)
+        .eq("id", entryId);
+      const { data: savedEntry, error } = await (entry.checked_at ? entryUpdate.eq("checked_at", entry.checked_at) : entryUpdate.is("checked_at", null))
         .select("id,check_id,section,label,sort_order,harness_number,cylinder_number,psi,result,notes,checked_by,checked_at")
-        .single();
+        .maybeSingle();
       if (error) throw error;
+      if (!savedEntry) return privateJson({ error: "Another crew member saved this entry. Refresh crew progress and review the saved entry before trying again." }, 409);
       return privateJson({ scbaEntry: savedEntry });
     }
 
@@ -995,7 +976,7 @@ export async function POST(request: Request) {
       }
       const { data: item } = await supabase
         .from("inventory_check_items")
-        .select("id,check_id,equipment_id")
+        .select("id,check_id,equipment_id,drug_schema,meter_template")
         .eq("department_id", departmentId)
         .eq("id", checkItemId)
         .maybeSingle();
@@ -1017,6 +998,9 @@ export async function POST(request: Request) {
       ]);
       if (!check || !equipment) {
         return privateJson({ error: "This active check item was not found." }, 404);
+      }
+      if (item.drug_schema || item.meter_template || check.check_type === "drug") {
+        return privateJson({ error: "Open the item’s reading form and save its required fields." }, 409);
       }
       const notes = clean(body.notes, 500) || null;
       const equipmentName = clean(equipment.name, 300);
@@ -1080,62 +1064,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "bulk_record_check_items") {
-      const checkId = clean(body.checkId, 80);
-      const requestedIds = stringList(body.checkItemIds, undefined, 250);
-      if (!checkId || !requestedIds.length) {
-        return privateJson({ error: "Choose at least one pending inventory item." }, 400);
-      }
-      const { data: check } = await supabase
-        .from("inventory_checks")
-        .select("id,check_type,status")
-        .eq("department_id", departmentId)
-        .eq("id", checkId)
-        .eq("status", "in_progress")
-        .maybeSingle();
-      if (!check || check.check_type !== "inventory") {
-        return privateJson({ error: "Bulk pass is available only for an active Inventory check." }, 400);
-      }
-      const { data: requestedItems, error: requestedError } = await supabase
-        .from("inventory_check_items")
-        .select("id,equipment_id,result,drug_schema")
-        .eq("department_id", departmentId)
-        .eq("check_id", checkId)
-        .in("id", requestedIds);
-      if (requestedError) throw requestedError;
-      if (!requestedItems?.length) {
-        return privateJson({ error: "Those pending inventory items are no longer available." }, 409);
-      }
-      const equipmentIds = [...new Set((requestedItems || []).map((item) => item.equipment_id))];
-      const { data: bulkEquipment, error: equipmentError } = await supabase
-        .from("inventory_equipment")
-        .select("id,name,response_type")
-        .eq("department_id", departmentId)
-        .in("id", equipmentIds);
-      if (equipmentError) throw equipmentError;
-      const equipmentByIdForBulk = new Map((bulkEquipment || []).map((item) => [item.id, item]));
-      const safeIds = (requestedItems || [])
-        .filter((item) => {
-          const equipment = equipmentByIdForBulk.get(item.equipment_id);
-          return item.result === "pending" && !item.drug_schema
-            && !["numeric", "mileage", "quantity"].includes(equipment?.response_type || "")
-            && !/\b(mileage|odometer)\b/i.test(equipment?.name || "")
-            && !/\b(miles|milage|millage|engine oil|transmission fluid)\b/i.test(equipment?.name || "");
-        })
-        .map((item) => item.id);
-      if (!safeIds.length) {
-        return privateJson({ error: "No pending standard items were available to pass." }, 409);
-      }
-      const checkedAt = new Date().toISOString();
-      const { data: updatedItems, error: updateError } = await supabase
-        .from("inventory_check_items")
-        .update({ result: "pass", checked_by: actor, checked_at: checkedAt })
-        .eq("department_id", departmentId)
-        .eq("check_id", checkId)
-        .eq("result", "pending")
-        .in("id", safeIds)
-        .select("id,check_id,equipment_id,result,notes,numeric_reading,checked_by,checked_at");
-      if (updateError) throw updateError;
-      return privateJson({ saved: true, checkItems: updatedItems || [] });
+      return privateJson({ error: "Refresh the checklist and use Review results for this location to confirm each item separately." }, 409);
     }
 
     if (action === "complete_check") {
