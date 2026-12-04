@@ -109,6 +109,12 @@ const categoryOptions = [
 
 const weekDays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+function focusSubmittedHeading(node: HTMLHeadingElement | null) {
+  if (!node) return;
+  node.focus({ preventScroll: true });
+  node.scrollIntoView({ block: "center", behavior: "instant" });
+}
+
 function isScbaEligible(apparatus: Row) {
   const name = value(apparatus, "name").toLowerCase();
   const assetType = value(apparatus, "asset_type").toLowerCase();
@@ -416,6 +422,7 @@ export default function InventoryOperations({
   onRepairs = onSetup,
   onAir = onSetup,
   onReports,
+  onBackToDue,
   onRecords,
   onNavigate,
   duePrimaryAction,
@@ -443,7 +450,8 @@ export default function InventoryOperations({
   canSetup?: boolean;
   onRepairs?: () => void;
   onAir?: () => void;
-  onReports?: () => void;
+  onReports?: (checkId?: string) => void;
+  onBackToDue?: () => void;
   onNavigate?: (view: "equipment" | "service" | "stock") => void;
   duePrimaryAction?: ReactNode;
   afterDueChecks?: ReactNode;
@@ -465,7 +473,7 @@ export default function InventoryOperations({
   const [stockLocation, setStockLocation] = useState("all");
   const [selectedStockLots, setSelectedStockLots] = useState<Record<string, string>>({});
   const [dueRigId, setDueRigId] = useState(initialDueRigId);
-  const [submittedCheck, setSubmittedCheck] = useState(false);
+  const [submittedCheck, setSubmittedCheck] = useState("");
   const [error, setError] = useState("");
   const [itemSaveError, setItemSaveError] = useState<{ name: string; message: string } | null>(null);
   const itemSavePending = useRef(false);
@@ -786,7 +794,7 @@ export default function InventoryOperations({
         onCheckOpened?.(selectedApparatusId, initialCheckType, result.checkId);
         const refreshed = await load({ background: true, fresh: true });
         setSelectedCheckId(result.checkId);
-        setSubmittedCheck(false);
+        setSubmittedCheck("");
         setInspectionMenuOpen(false);
         setMessage(refreshed ? "Apparatus check opened. Progress saves item by item." : "Check opened on the server. Use Retry refresh to load its items.");
       } catch (caught) {
@@ -827,12 +835,12 @@ export default function InventoryOperations({
       // Keep every form mounted while reconciling a successful mutation.
       const refreshed = await load({ background: true, fresh: true });
       if (payload.action === "complete_check") {
-        setSubmittedCheck(true);
+        setSubmittedCheck(String(payload.checkId));
         onCheckSubmitted?.(selectedApparatusId);
       }
       if (payload.action === "start_check") {
         setSelectedCheckId(result.checkId!);
-        setSubmittedCheck(false);
+        setSubmittedCheck("");
         onCheckOpened?.(selectedApparatusId, payload.checkType as CheckType, result.checkId!);
       }
       const confirmations: Record<string, string> = {
@@ -903,7 +911,7 @@ export default function InventoryOperations({
       }));
       setLastSyncedAt(Date.now());
       setSaveReceipt({ at: Date.now(), reference: String(payload.checkId || savedItems[0]?.check_id || "") });
-      setMessage(savedItems.length > 1 ? `${savedItems.length} inventory items passed.` : "Inventory item saved.");
+      setMessage(payload.result === "failed" ? "Issue saved. Follow the repair in Repairs." : savedItems.length > 1 ? `${savedItems.length} inventory items passed.` : "Inventory item saved.");
       return true;
     } catch (caught) {
       const message = caught instanceof DOMException && ['TimeoutError','AbortError'].includes(caught.name) ? 'Save confirmation did not arrive. Refresh crew progress before retrying; the server may have saved this result.' : caught instanceof Error ? caught.message : "The inventory item could not be saved.";
@@ -1369,11 +1377,20 @@ export default function InventoryOperations({
   }
 
   return (
-    <div className="inventory-ops">{view !== "due" && !checkIsOpen && !initialRepairNotice && !maintenanceMode && view !== "builder" && <section className="equipment-continuity"><ScenarioHelp page="Inventory"/></section>}
-      {view !== "due" && !checkIsOpen && !initialRepairNotice && !maintenanceMode && view !== "builder" && <p className="ops-refresh-status">Saved snapshot · checks for updates every {inventoryRefreshInterval(view) < 60_000 ? `${inventoryRefreshInterval(view) / 1000} seconds` : `${inventoryRefreshInterval(view) / 60_000} minutes`} while visible.{lastSyncedAt ? ` Last received ${formatDate(lastSyncedAt)}.` : " No successful receipt confirmed yet."}</p>}
-      {message ? <div className="ops-message" role="status">{message}</div> : null}
-      {saveReceipt && <div className="ops-save-receipt" role="status">Server confirmed {formatDate(saveReceipt.at)}{saveReceipt.reference && <small>Record: {saveReceipt.reference}</small>}<small>Saved results are not submission, approval, or confirmation that equipment is safe to use.</small></div>}
-      {submittedCheck && onReports && <div className="ops-message"><strong>Submitted · awaiting administrator review</strong><p>Submission is not approval. Review the saved report and its status next.</p><button type="button" onClick={onReports}>View saved reports →</button></div>}
+    <div className="inventory-ops">{view !== "due" && !checkIsOpen && !submittedCheck && !initialRepairNotice && !maintenanceMode && view !== "builder" && <section className="equipment-continuity"><ScenarioHelp page="Inventory"/></section>}
+      {view !== "due" && !checkIsOpen && !submittedCheck && !initialRepairNotice && !maintenanceMode && view !== "builder" && <p className="ops-refresh-status">Saved snapshot · checks for updates every {inventoryRefreshInterval(view) < 60_000 ? `${inventoryRefreshInterval(view) / 1000} seconds` : `${inventoryRefreshInterval(view) / 60_000} minutes`} while visible.{lastSyncedAt ? ` Last received ${formatDate(lastSyncedAt)}.` : " No successful receipt confirmed yet."}</p>}
+      {message && !submittedCheck ? <div className="ops-message" role="status">{message}</div> : null}
+      {saveReceipt && !submittedCheck && <div className="ops-save-receipt" role="status">Server confirmed {formatDate(saveReceipt.at)}{saveReceipt.reference && <small>Record: {saveReceipt.reference}</small>}<small>Saved results are not submission, approval, or confirmation that equipment is safe to use.</small></div>}
+      {submittedCheck && <section className="check-submission-receipt" aria-labelledby="check-saved-heading">
+        <div role="status">
+          <h2 id="check-saved-heading" tabIndex={-1} ref={focusSubmittedHeading}>Check submitted</h2>
+          <p>Your report is saved. An administrator reviews it next. Fleet status has not changed.</p>
+        </div>
+        <div className="check-submission-actions">
+          {onReports && <button className="ops-primary" type="button" onClick={() => onReports(submittedCheck)}>Open this saved report</button>}
+          {onBackToDue && <button type="button" onClick={onBackToDue}>Back to today’s checks</button>}
+        </div>
+      </section>}
       {error ? <div className="ops-message ops-error" role="alert">{error}</div> : null}
       {refreshError ? <div className="ops-message ops-error" role="alert">Live refresh unavailable. Previously loaded records may be out of date. {refreshError} <button type="button" disabled={Boolean(busy)} onClick={() => void load({ background: true, fresh: true })}>Retry refresh</button></div> : null}
       {view === "air" ? <InventoryAirSystems data={data} busy={Boolean(busy)} canSetup={canSetup} canManageRepairs={canManageRepairs} canCheck={canCheck} onSave={action} onOpenCheck={id => onOpenUnit?.(id, "air_pack")} onRepairs={onRepairs}
@@ -1550,7 +1567,7 @@ export default function InventoryOperations({
 
       </InventoryReports> : null}
 
-      {view === "check" ? (
+      {view === "check" && !submittedCheck ? (
         <section className={`ops-card unit-inspection-hub${checkIsOpen ? " crew-check-runner" : ""}`}>
           {!checkIsOpen && <header>
             <div><span>FLEET / APPARATUS RECORD</span><h2>{selectedApparatus ? value(selectedApparatus, "name") : "Choose an apparatus"}</h2></div>
@@ -1577,7 +1594,7 @@ export default function InventoryOperations({
             <div className="ops-empty" role="status">
               <strong>This check is no longer open.</strong>
               <p>It may have been submitted by the crew or archived by an administrator. Check Saved reports before starting another inspection.</p>
-              {onReports && <button type="button" onClick={onReports}>Open saved reports</button>}
+              {onReports && <button type="button" onClick={() => onReports()}>Open saved reports</button>}
             </div>
           )}
           {selectedApparatus && inspectionMenuOpen ? (
@@ -1596,7 +1613,7 @@ export default function InventoryOperations({
                   return (
                     <button key={id} type="button" disabled={Boolean(busy) || unavailable || notNeeded || !canCheck} onClick={() => {
                       if (inProgress) {
-                        setSubmittedCheck(false);
+                        setSubmittedCheck("");
                         setMessage("");
                         setSelectedCheckId(value(inProgress, "id"));
                         setInspectionMenuOpen(false);
@@ -2187,7 +2204,9 @@ export default function InventoryOperations({
             <label>Failure notes<textarea name="notes" rows={4} required placeholder="What failed, where it is located, and whether the unit is impaired" /></label>
             <label>Required photo<input name="photo" type="file" accept="image/*" capture="environment" required /></label>
             <EmployeeNotifyPicker employees={employees} selectedIds={deficiencyAssignees} onChange={setDeficiencyAssignees} emptyText="An officer can assign this repair from the Repairs section." />
-            <button className="ops-primary" disabled={Boolean(busy)}>Save failed item and create repair</button>
+            <footer className="deficiency-save-actions">
+              <button className="ops-primary" disabled={Boolean(busy)}>Save failed item and create repair</button>
+            </footer>
           </form>
         </div>
       ) : null}

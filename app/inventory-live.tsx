@@ -385,10 +385,12 @@ export default function Inventory360({
   const [selectedApparatusId, setSelectedApparatusId] = useState(initialApparatusId);
   const [selectedCheckType, setSelectedCheckType] = useState(initialCheckType);
   const [selectedResumeId, setSelectedResumeId] = useState(initialResumeId);
+  const [selectedReportId, setSelectedReportId] = useState(initialReportId);
   const [startRepairNotice, setStartRepairNotice] = useState(false);
-  const setView = useCallback((next: View) => {
+  const setView = useCallback((next: View, reportId = "") => {
     if (!confirmLeavingWork()) return;
-    window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, next, selectedApparatusId));
+    window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, next, selectedApparatusId, reportId));
+    setSelectedReportId(reportId);
     setStartRepairNotice(false);
     setViewState(next);
   }, [selectedApparatusId]);
@@ -664,7 +666,7 @@ export default function Inventory360({
     <WorkspaceViewMemory key={access.identity}><main className={`inventory-app-shell inventory-portal-refresh inventory-watchline${crewFlow ? " inventory-crew-flow" : ""}${adminFlow ? " inventory-admin-flow" : ""}${view === "check" ? " inventory-task-focused" : ""}${view === "due" ? " inventory-due-focused" : ""}`}><TaskQueueReturn/>
       <header className="topbar">
         <PortalModuleMenu permissions={permissions} currentPage="Inventory" departmentName={activeDepartmentName} canTestMember={access.verified && access.canTestMember}/>
-        <button className="brand" onClick={() => setView("due")} aria-label="Apparatus and checks home">
+        <button className="brand" onClick={() => setView("due")}>
           {crewFlow && departmentName === "Stickney Fire Department" && <Image className="crew-patch" unoptimized src="/stickney-fd-patch.png?v=3" width={42} height={42} alt="" />}
           <span>
             <small>{activeDepartmentName}</small>
@@ -745,7 +747,7 @@ export default function Inventory360({
         </>}
       </section>
 
-      <EverydayGuide inventoryView={view}/>
+      {view !== "due" && view !== "check" && <EverydayGuide inventoryView={view}/>}
 
       {view === "due" ? (
         <section className="page due-now-page">
@@ -939,9 +941,10 @@ export default function Inventory360({
 
       {view === "check" ? (
         <section className="page apparatus-page inventory-check-page">
-          <InventoryOperations onRecords={receiveOperations} key={`${selectedApparatusId}-${selectedCheckType}-${selectedResumeId}`} view="check" onSetup={() => setView("setup")} onRepairs={() => setView("service")} onReports={() => setView("reports")} initialApparatusId={selectedApparatusId} initialCheckType={selectedCheckType} initialResumeId={selectedResumeId} onCheckSubmitted={replaceCheckAddress} onCheckOpened={replaceCheckAddress} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations onRecords={receiveOperations} key={`${selectedApparatusId}-${selectedCheckType}-${selectedResumeId}`} view="check" onSetup={() => setView("setup")} onRepairs={() => setView("service")} onReports={id => setView("reports", id)} onBackToDue={() => setView("due")} initialApparatusId={selectedApparatusId} initialCheckType={selectedCheckType} initialResumeId={selectedResumeId} onCheckSubmitted={replaceCheckAddress} onCheckOpened={replaceCheckAddress} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
+      {(view === "due" || view === "check") && <EverydayGuide inventoryView={view}/>}
 
       {view === "air" ? <section className="page air-equipment-page"><InventoryOperations onRecords={receiveOperations} view="air" onSetup={() => setView("setup")} onRepairs={() => setView("service")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section> : null}
 
@@ -955,7 +958,7 @@ export default function Inventory360({
       {view === "reports" ? (
         <section className="page reports-page">
           <div className="page-heading compact crew-heading"><div><span className="eyebrow">CHECK REPORTS &amp; APPROVALS</span><h1>Review, print, and email completed work.</h1><p>Daily, weekly, inventory, and air-pack checks create permanent reports. Administrators approve new completions here.</p></div></div>
-          <InventoryOperations onRecords={receiveOperations} view="reports" initialReportId={initialReportId} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations onRecords={receiveOperations} view="reports" initialReportId={selectedReportId} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
 

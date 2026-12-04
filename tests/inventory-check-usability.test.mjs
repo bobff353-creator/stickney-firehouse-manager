@@ -9,9 +9,9 @@ const styles = await readFile(new URL("../app/inventory/inventory.css", import.m
 const usabilityStyles = await readFile(new URL("../app/inventory/usability.css", import.meta.url), "utf8");
 
 test("starting or resuming a check clears the prior submission notice", () => {
-  assert.match(operations, /if \(payload.action === "start_check"\) \{\s*setSelectedCheckId\(result.checkId!\);\s*setSubmittedCheck\(false\)/);
-  assert.match(operations, /if \(inProgress\) \{\s*setSubmittedCheck\(false\);\s*setMessage\(""\)/);
-  assert.match(operations, /setSelectedCheckId\(result.checkId\);\s*setSubmittedCheck\(false\)/);
+  assert.match(operations, /if \(payload.action === "start_check"\) \{\s*setSelectedCheckId\(result.checkId!\);\s*setSubmittedCheck\(""\)/);
+  assert.match(operations, /if \(inProgress\) \{\s*setSubmittedCheck\(""\);\s*setMessage\(""\)/);
+  assert.match(operations, /setSelectedCheckId\(result.checkId\);\s*setSubmittedCheck\(""\)/);
   assert.match(operations, /record_scba_entry: "Air-pack entry saved/);
 });
 

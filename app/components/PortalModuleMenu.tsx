@@ -54,7 +54,7 @@ export default function PortalModuleMenu({ permissions, currentPage, departmentN
   }
 
   return <>
-    <button ref={trigger} type="button" className="portal-module-menu-trigger" aria-label={open ? "Hide navigation menu" : "Show navigation menu"} aria-controls={id} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+    <button ref={trigger} type="button" className="portal-module-menu-trigger" aria-label={open ? "Hide menu" : "Show menu"} aria-controls={id} aria-expanded={open} onClick={() => setOpen(value => !value)}>
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>{open ? "Hide menu" : "Show menu"}</span>
     </button>
     <dialog ref={dialog} id={id} className="portal-module-menu" aria-labelledby={`${id}-title`} onClose={() => setOpen(false)} onCancel={event => { event.preventDefault(); setOpen(false); }} onClick={event => {

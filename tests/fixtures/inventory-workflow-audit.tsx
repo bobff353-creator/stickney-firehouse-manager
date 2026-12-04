@@ -70,6 +70,14 @@ if(containerAudit && !data.equipment.some((item:any)=>item.id==='fixture-toolbox
 }
 if (!data.stock.some((row:any)=>row.lot_id==='fixture-lot-2')) data.stock.push({...data.stock[0],lot_id:'fixture-lot-2',lot_number:'TEST-LOT-2',quantity_on_hand:3,location_id:'TEST cabinet B',expires_at:'2020-01-01'});
 const admin=new URLSearchParams(location.search).get('role')!=='member';
+const phoneJourney = new URLSearchParams(location.search).has('phone-journey');
+if (phoneJourney) {
+ data.inspectionSchedules = Array.from({length:7}, (_,day) => ({
+  id:`fixture-phone-daily-${day}`, apparatus_id:rig.id, check_type:'daily',
+  day_of_week:day, active:true, start_time:'06:00', end_time:'12:00',
+ }));
+ data.stock.forEach((lot:any) => { lot.expires_at='2099-01-01'; });
+}
 if (new URLSearchParams(location.search).has('compact-review')) {
  data.inspectionSchedules=Array.from({length:7},(_,day)=>({id:`fixture-daily-${day}`,apparatus_id:rig.id,check_type:'daily',day_of_week:day,active:true,start_time:'06:00',end_time:'12:00'}));
  data.checks=[{id:'fixture-current-daily',apparatus_id:rig.id,apparatus_name:rig.name,check_type:'daily',status:'in_progress',started_at:new Date().toISOString(),started_by:'Fictional crew'}];
@@ -107,7 +115,14 @@ window.fetch=async(input,init)=>{
   if((document.getElementById('slow-save') as HTMLInputElement).checked) await new Promise(resolve=>setTimeout(resolve,2500));
   const fail=document.getElementById('fail-save') as HTMLInputElement;
   if(fail.checked){fail.checked=false;return bad('Simulated save failure. Your edits were not saved.',503);}
-  if(init.body instanceof FormData) return bad('Photo storage is not simulated by this workflow fixture.');
+  if(init.body instanceof FormData) {
+   if(!phoneJourney || url!=='/api/operations/evidence')return bad('Photo storage is not simulated by this workflow fixture.');
+   const itemId=init.body.get('checkItemId');
+   const item=data.checkItems.find((row:any)=>row.id===itemId);
+   const photo=init.body.get('photo');
+   if(!item || !(photo instanceof File) || !photo.size)return bad('Attach evidence to a saved check item');
+   return ok({photo:{id:`fixture-photo-${item.id}`}});
+  }
   const b=JSON.parse(String(init.body));
   document.getElementById('audit-writes')!.textContent=`Test writes: ${++writes} · ${b.action}`;
   if(url.startsWith('/api/operations/drugs')){
@@ -152,7 +167,12 @@ window.fetch=async(input,init)=>{
    const ids=b.checkItemIds||[b.checkItemId],items=data.checkItems.filter((i:any)=>ids.includes(i.id));
    if(!items.length||items.some((i:any)=>data.checks.find((c:any)=>c.id===i.check_id)?.status!=='in_progress'))return bad('No editable check items');
    if(items.some((i:any)=>['numeric','mileage','quantity'].includes(i.response_type))&&(b.numericReading==null||Number(b.numericReading)<0))return bad('Enter a nonnegative reading');
-   if(b.result==='failed')return bad('Photo evidence storage is not simulated. Use the database failure-path tests.');
+   if(b.result==='failed'){
+    const item=items[0];
+    if(!phoneJourney || b.evidencePhotoId!==`fixture-photo-${item.id}` || !b.notes)return bad('Issue needs notes and a confirmed evidence photo.');
+    const repairId=`fixture-repair-${item.id}`;
+    if(!data.workOrders.some((repair:any)=>repair.id===repairId))data.workOrders.push({id:repairId,apparatus_id:rig.id,equipment_id:item.equipment_id,summary:b.notes,status:'open'});
+   }
    items.forEach((i:any)=>Object.assign(i,{result:b.result||'pass',numeric_reading:b.numericReading,notes:b.notes||null,checked_at:stamp(),checked_by:'Fictional crew'}));
    return ok({saved:true,checkItems:items});
   }
@@ -213,6 +233,16 @@ window.fetch=async(input,init)=>{
   document.getElementById('audit-reads')!.textContent=`Reads: ${reads} · Unchanged confirmations: ${confirmations}`;
   if(status!==200)return bad('Simulated read failure',status);
   return unchanged?new Response(null,{status:204,headers:{'x-content-revision':version}}):Response.json(data,{headers:{'x-content-revision':version}});
+ }
+ if(url.startsWith('/api/operations/history?')){
+  const checkId=new URL(url,location.origin).searchParams.get('check');
+  const reports=data.checks.filter((c:any)=>c.status==='completed').map((check:any)=>{
+   const items=data.checkItems.filter((item:any)=>item.check_id===check.id);
+   return {...check,item_count:items.length,passed_count:items.filter((item:any)=>item.result==='pass').length,issue_count:items.filter((item:any)=>['failed','missing','damaged'].includes(item.result)).length};
+  });
+  if(!checkId)return Response.json({reports,nextCursor:null});
+  const check=reports.find((c:any)=>c.id===checkId);
+  return check?Response.json({check,items:data.checkItems.filter((i:any)=>i.check_id===checkId),scbaEntries:[],relatedNotices:[]}):bad('Report not found',404);
  }
  if(url.startsWith('/api/operations')||url.startsWith('/api/digital-twin'))return Response.json(data);
  if(url.startsWith('/api/suite-context'))return Response.json({configured:true,department:{id:'fixture',name:'FICTIONAL TEST DEPARTMENT'},apparatus:data.apparatus.map((r:any)=>({...r,unit_name:r.name,unit_type:r.asset_type,call_sign:r.name})),events:[]});

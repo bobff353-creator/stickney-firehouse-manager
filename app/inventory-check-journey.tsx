@@ -27,6 +27,7 @@ export default function InventoryCheckJourney({ sections, current, onChange, bus
       {previous && <button type="button" disabled={busy} onClick={() => onChange(previous.id)}>← Previous section</button>}
       {index >= 0 && <span>Section {index + 1} of {sections.length}</span>}
       {current !== "review" && <button className="ops-primary" type="button" disabled={busy} onClick={() => onChange(next?.id || "review")}>{next ? "Next section" : "Review check"} →</button>}
+      {current === "review" && next && <button className="ops-primary" type="button" disabled={busy} onClick={() => onChange(next.id)}>Go to unfinished items →</button>}
     </div>
   </nav>;
 }

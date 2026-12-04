@@ -111,7 +111,7 @@ test('Due Now shell keeps out-of-service apparatus and source uncertainty visibl
   const render=sourceState=>{
     let state=0;
     const suite={configured:true,department:{id:'preview-department',name:'Preview department'},apparatus:[{id:'preview-oos',call_sign:'TEST 1',unit_name:'Preview Engine',status:'out_of_service'}],events:[]};
-    const react={useState(initial){const slot=state++;return[slot===6?sourceState:slot===7?suite:typeof initial==='function'?initial():initial,()=>{}];},useRef:initial=>({current:initial}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn()};
+    const react={useState(initial){const slot=state++;return[slot===7?sourceState:slot===8?suite:typeof initial==='function'?initial():initial,()=>{}];},useRef:initial=>({current:initial}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn()};
     const mods={react,'react/jsx-runtime':jsx,'./use-permissions':{usePermissions:()=>({verified:true,permissions:['inventory.view','inventory.check'],confirmation:{required:false}})},'./use-unsaved-work':{confirmLeavingWork:()=>true},'./portal-navigation':{portalPageUrl:()=>'/fixture-portal'}};
     const target={exports:{}};new Function('require','module','exports',code)(name=>mods[name]??{},target,target.exports);
     return walk(target.exports.default({departmentId:'preview-department',departmentName:'Preview department',permissions:[]}));

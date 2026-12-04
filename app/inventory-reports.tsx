@@ -179,7 +179,6 @@ export default function InventoryReports({initialReportId="", apparatus, canRevi
       </article>)}</div> : <div className="ops-empty"><strong>No reports on this page.</strong><p>Adjust the filters, use Previous, or refresh to see the latest completed checks.</p></div>}</>}
       <Pager label="History pages" cursors={cursors} next={history.nextCursor} disabled={unavailable || history.loading} onChange={setCursors}/>
     </section>
-    {children}
     {detailLoading && <p role="status">Loading the complete report…</p>}
     {detailError && <div role="alert" className="ops-error">{detailError} <button type="button" onClick={() => lastRequest && void openReport(lastRequest.id,lastRequest.output)}>Retry report</button></div>}
     {detail && <section ref={reportDetailRef} tabIndex={-1} aria-label="Selected check report" className="ops-card inventory-report-detail inventory-report-print-host">
@@ -191,5 +190,6 @@ export default function InventoryReports({initialReportId="", apparatus, canRevi
       <footer><span>{detail.items.length} items</span><span>{detail.items.filter(item => item.result === 'pass').length} passed</span><span>{detail.items.filter(item => ['failed','missing','damaged'].includes(value(item,'result'))).length} issues</span>{archived(detail.check)&&<span>{detail.items.filter(item=>item.result==='pending').length} pending · unfinished original</span>}</footer>
       <div className="report-detail-actions"><button type="button" onClick={() => void openReport(detail.check.id,'print')}>Print report</button><button type="button" onClick={() => void openReport(detail.check.id,'email')}>Email summary</button></div>
     </section>}
+    {children}
   </div>;
 }

@@ -274,6 +274,18 @@
 .inventory-crew-flow .crew-progress-count .check-progress-track { grid-column: 1 / -1; height: 7px; background: var(--crew-soft); }
 .inventory-crew-flow .crew-progress-count .check-progress-track i { background: var(--crew-progress); }
 .inventory-crew-flow .crew-check-progress .workflow-save-status { flex-basis: 100%; }
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow.inventory-watchline .inventory-ops .crew-check-progress .workflow-save-status :is(strong, small, span) {
+  color: inherit;
+}
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-report-list > article {
+  background: var(--crew-card);
+  border-color: var(--crew-line);
+  color: var(--crew-ink);
+}
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-report-list > article > div:first-child :is(span, small),
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-report-detail .report-metadata b {
+  color: var(--crew-muted);
+}
 
 .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .crew-check-runner :is(.check-row, .scba-check-section, .check-completion-bar, .check-journey, .check-location-group) {
   background: var(--crew-card);
@@ -447,6 +459,20 @@
 .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-ops .deficiency-panel :is(h3, p) {
   color: var(--crew-ink);
 }
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-ops .deficiency-panel .ops-check-grid > label {
+  background: var(--crew-card);
+  border-color: var(--crew-line);
+  color: var(--crew-ink);
+}
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-ops .deficiency-save-actions {
+  position: sticky;
+  bottom: -14px;
+  z-index: 2;
+  display: grid;
+  padding: 12px 0 14px;
+  border-top: 1px solid var(--crew-line);
+  background: var(--crew-card);
+}
 
 .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-ops :is(.crew-check-runner, .crew-writeup-form, .deficiency-panel) button {
   min-height: 44px;
@@ -493,6 +519,24 @@
     min-width: 54px;
   }
 }
+.inventory-crew-flow .inventory-ops .check-submission-receipt {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--crew-line);
+  border-radius: 14px;
+  background: var(--crew-card);
+  color: var(--crew-ink);
+}
+.inventory-crew-flow .check-submission-receipt h2 { margin: 0; color: var(--crew-ink); font-size: 22px; }
+.inventory-crew-flow .check-submission-receipt p { margin: 6px 0 0; color: var(--crew-muted); }
+.inventory-task-focused:has(.check-submission-receipt) > .everyday-guide { display: none; }
+.inventory-crew-flow .check-submission-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.inventory-crew-flow .check-submission-actions button { min-height: 44px; padding-inline: 14px; }
+@media (max-width: 600px) {
+  .inventory-crew-flow .check-submission-actions { display: grid; }
+}
+
 /* The shared employee picker has important legacy rules for its search field. */
 .inventory-crew-flow :is(.crew-writeup-form, .deficiency-panel) .employee-notify-tools {
   background: var(--crew-soft);
