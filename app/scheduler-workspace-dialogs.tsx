@@ -7,6 +7,7 @@ import { availabilityRequestDates, type AvailabilityPattern } from "./availabili
 import { useUnsavedWork } from "./use-unsaved-work";
 import { shiftHasNotStarted } from "./scheduler-member-view";
 import { normalizeScheduleTime } from "./schedule-time";
+import { distributionConsent } from "./station-distribution";
 import {
   reminderAudience,
   reminderExplanation,
@@ -476,9 +477,9 @@ function RequestForm({ data, employeeId, disabled, act, close, onVerified, initi
     const expected = Object.fromEntries(dates.map(date => [date, originalEntries.get(date) ?? null]));
     if (await act({ action: "saveAvailability", dates, expected, status: 'available', allDay, startTime: start, endTime: end, note })) close();
   }
-  return <form onSubmit={submit}>
-    <p>Enter only the days and hours you want to work. Blank time is not available for automatic scheduling. Saving does not assign a shift.</p>
-    {initial ? <p>Editing availability for {scheduleDayLabel(initial.availabilityDate, true)}. To enter other dates, start a new availability request.</p> : <>
+  return <form className="sf-availability-form" onSubmit={submit}>
+    {initial ? <p>Change the hours you can work on <strong>{scheduleDayLabel(initial.availabilityDate, true)}</strong>.</p> : <>
+    <p>Enter only the days and hours you want to work. Blank time is not available for automatic scheduling.</p>
     <label>Repeat<select value={pattern} onChange={e => setPattern(e.target.value as AvailabilityPattern)}>
       <option value="range">Every day in the date range</option><option value="interval">Every X days</option><option value="weekdays">Selected weekdays</option>
     </select></label>
@@ -492,9 +493,9 @@ function RequestForm({ data, employeeId, disabled, act, close, onVerified, initi
     <label className="sf-check"><input type="checkbox" checked={allDay} onChange={e => setAllDay(e.target.checked)} /> All day</label>
     {!allDay && <TimeFields start={start} end={end} setStart={setStart} setEnd={setEnd} />}
     {!allDay && start === end && <p className="sf-help">Matching times mean a 24-hour window ending the next day.</p>}
-    <p className="sf-help">The same hours apply to every date shown below. Repeats stop on Through date. Save another pattern if different days need different hours.</p>
-    {patternError ? <p role="alert" className="sf-message sf-error">{patternError}</p> : <section className="sf-message" aria-label="Availability date preview"><strong>{dates.length} available day{dates.length===1?'':'s'} · {allDay?'All day':scheduleClock(start)+'–'+scheduleClock(end)}</strong><details><summary>Review all dates before saving</summary><ul>{dates.map(date=><li key={date}>{scheduleDayLabel(date,true)} · {date}</li>)}</ul></details></section>}
-    {dates.some(date => originalEntries.has(date)) && <p role="status">{dates.filter(date => originalEntries.has(date)).length} selected dates already have saved availability. Saving replaces those entries.</p>}
+    {!initial && <p className="sf-help">The same hours apply to every date shown below. Repeats stop on Through date. Save another pattern if different days need different hours.</p>}
+    {patternError ? <p role="alert" className="sf-message sf-error">{patternError}</p> : !initial && <section className="sf-message" aria-label="Availability date preview"><strong>{dates.length} available day{dates.length===1?'':'s'} · {allDay?'All day':scheduleClock(start)+'–'+scheduleClock(end)}</strong><details><summary>Review all dates before saving</summary><ul>{dates.map(date=><li key={date}>{scheduleDayLabel(date,true)} · {date}</li>)}</ul></details></section>}
+    {!initial && dates.some(date => originalEntries.has(date)) && <p role="status">{dates.filter(date => originalEntries.has(date)).length} selected dates already have saved availability. Saving replaces those entries.</p>}
     {matchesDraft ? <section className="sf-message" role="status">
       <strong>The saved entries match your draft.</strong>
       <p>You can close this form. These dates and hours are already in Saved availability.</p>
@@ -507,10 +508,10 @@ function RequestForm({ data, employeeId, disabled, act, close, onVerified, initi
       })}</ul></details>
       <button type="button" disabled={disabled} onClick={() => setOriginalEntries(snapshot())}>Keep my draft after reviewing these changes</button>
     </section>}
-    <p className="sf-help">This replaces availability only on the previewed dates, up to 93 dates within one year. Existing assignments stay unchanged. To leave an assigned shift, offer a trade.</p>
+    <p className="sf-help">{initial ? "Saving changes your availability for this date. Assigned shifts stay in place." : "This replaces availability only on the previewed dates, up to 93 dates within one year. Existing assignments stay unchanged. To leave an assigned shift, offer a trade."}</p>
     <Note value={note} set={setNote} max={240} />
-    <p className="sf-help">Next: save, then check Your saved availability under Requests.</p>
-    <Footer close={close} disabled={disabled || !!patternError || !dates.length || changedDates.length > 0} label={'Save '+dates.length+' available day'+(dates.length===1?'':'s')} />
+    <p className="sf-help">After saving, the date and hours appear in Your saved availability.</p>
+    <Footer close={close} disabled={disabled || !!patternError || !dates.length || changedDates.length > 0} label={initial ? 'Save changes' : 'Save '+dates.length+' available day'+(dates.length===1?'':'s')} />
   </form>;
 }
 function ReviewForm({
@@ -683,7 +684,8 @@ function StaffForm({
   );
   const eligible = candidates.map((e) => ({
     employee: e,
-    reason: scheduleEligibility(data, e.id, slot),
+    reason: e.id === slot.employeeId ? null : scheduleEligibility(data, e.id, slot) ||
+      (distributionConsent({ ...slot, shiftActive: data.shiftTypes.find(shift => shift.id === slot.shiftTypeId)?.active ?? 0 }, e.id, data.availability, []) ? null : "No availability for the full shift"),
   }));
   const [deadline, setDeadline] = useState(
     data.requestDeadlines?.find((d) => d.id === slot.id)?.deadline || "",
@@ -736,9 +738,7 @@ function StaffForm({
           </select>
         </label>
         <p className="sf-help">
-          Only members cleared for this position can be assigned. Saving an
-          assignment rechecks conflicts and closes related pending requests for
-          this position.
+          Choose a qualified member whose submitted availability covers the full shift. Saving rechecks availability and conflicts and closes related pending requests for this position.
         </p>
         <Footer
           close={close}

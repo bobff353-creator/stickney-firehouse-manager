@@ -4,7 +4,7 @@ import { scheduleSaveFeedback } from '../app/scheduler-save-feedback.ts';
 test('saving availability is distinct from assignment and pending requests', () => {
   const availability=scheduleSaveFeedback({action:'saveAvailability'});
   assert.match(availability.message,/does not assign/);
-  assert.equal(availability.next,'requests');
+  assert.equal(availability.next,'myAvailability');
   assert.match(scheduleSaveFeedback({action:'submitClaim'}).message,/not assigned yet/);
   assert.match(scheduleSaveFeedback({action:'submitTrade'}).message,/until a member accepts and an administrator approves/);
   assert.match(scheduleSaveFeedback({action:'respondTrade',decision:'accept'}).message,/unchanged until approval/);

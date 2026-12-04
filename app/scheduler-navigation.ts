@@ -5,5 +5,5 @@ export function scheduleDestination(task: string, fromTool = false) {
 }
 
 export function isScheduleWorkspaceScreen(task: string) {
-  return ['shifts', 'coverage', 'requests', 'staffing', 'approvals', 'patterns', 'people', 'alerts'].includes(task);
+  return ['shifts', 'coverage', 'requests', 'myAvailability', 'staffing', 'approvals', 'patterns', 'people', 'alerts'].includes(task);
 }

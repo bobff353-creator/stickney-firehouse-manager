@@ -1,5 +1,6 @@
 "use client";
 import { availabilitySnapshot } from "./availability-snapshot";
+import { distributionConsent } from "./station-distribution";
 import { SaveStatus } from "./save-status";
 import { ScheduleSetup } from './schedule-setup';
 import { scheduleMonthRange } from './schedule-setup-model';
@@ -703,7 +704,10 @@ function CalendarScreen({ data, isAdmin, adminDayMode, setAdminDayMode, selected
                         const eligibleEmployees = data.employees.filter((employee) => employeeEligibleForRole(employee, slot.role));
                         const currentEmployee = data.employees.find((employee) => employee.id === slot.employeeId);
                         const assignableEmployees = currentEmployee && !eligibleEmployees.some((employee) => employee.id === currentEmployee.id) ? [currentEmployee, ...eligibleEmployees] : eligibleEmployees;
-                        const unavailableIds = new Set(dayAvailability.filter((row) => availabilityOverlaps(row, slot.startTime, slot.endTime)).map((row) => row.employeeId));
+                        const unavailableIds = new Set(isAdmin ? eligibleEmployees.filter(employee =>
+                          employee.id !== slot.employeeId &&
+                          !distributionConsent({ ...slot, shiftActive: shift?.active ?? 0 }, employee.id, data.availability, []),
+                        ).map(employee => employee.id) : []);
                         return (
                           <li key={slot.id} className={slot.status === "open" ? `open${award?.window === "overdue" ? " urgent" : ""}` : ""}>
                             <div className="scheduler-position-summary">
@@ -746,7 +750,7 @@ function AssignmentEditor({ slot, employees, unavailableIds, act, busy }: {
     <label className="scheduler-employee-select"><span>Assigned employee</span>
       <select aria-label={`Assigned employee for ${slot.role}`} disabled={busy} value={selected} onChange={(event) => setSelected(event.target.value)}>
         <option value="">Open position</option>
-        {employees.map((employee) => <option key={employee.id} value={employee.id} disabled={unavailableIds.has(employee.id) && employee.id !== saved}>{employee.name} · {employee.rank}{unavailableIds.has(employee.id) ? " · unavailable" : ""}</option>)}
+        {employees.map((employee) => <option key={employee.id} value={employee.id} disabled={unavailableIds.has(employee.id) && employee.id !== saved}>{employee.name} · {employee.rank}{unavailableIds.has(employee.id) ? " · no availability for the full shift" : ""}</option>)}
       </select>
     </label>
     <SaveStatus state={changed ? (busy ? "saving" : saveFailed ? "failed" : "unsaved") : "saved"} detail={!changed ? "Assignment matches the loaded schedule." : undefined} />

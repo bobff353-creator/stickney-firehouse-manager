@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { AxeBuilder } from "@axe-core/playwright";
+import react from "@vitejs/plugin-react";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+
+const output = "outputs/scheduling-phone";
+await mkdir(output, { recursive: true });
+const server = await createServer({
+  configFile: false, root: resolve("tests/fixtures"), publicDir: resolve("public"), plugins: [react()],
+  server: { host: "127.0.0.1", port: 0, fs: { allow: [process.cwd()] } },
+});
+let browser;
+const scans = [];
+try {
+  await server.listen();
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  browser = await chromium.launch();
+  for (const width of [390, 820, 1388]) {
+    for (const colorScheme of ["light", "dark"]) {
+      const context = await browser.newContext({ viewport: { width, height: 844 }, colorScheme, timezoneId: "America/Chicago", serviceWorkers: "block" });
+      await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      try {
+        const page = await context.newPage();
+        page.setDefaultTimeout(8000);
+        const control = (name) => page.getByRole("button", { name, exact: true });
+        const capture = async (stage, scope) => {
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${stage} overflows at ${width}`);
+          if (width === 390) await page.screenshot({ path: `${output}/${colorScheme}-${stage}.png` });
+          const { violations } = await new AxeBuilder({ page }).include(scope).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa"]).analyze();
+          scans.push({ width, colorScheme, stage, violations: violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })) });
+        };
+        await page.goto(`${origin}/scheduler-workspace.html?member&phone-journey&long-list`);
+        const month = page.getByLabel("Shift month");
+        await month.waitFor();
+        const laterMonth = await month.locator("option").last().getAttribute("value");
+        const before = await page.locator(".sf-slot").first().textContent();
+        await month.selectOption(laterMonth);
+        assert.notEqual(await page.locator(".sf-slot").first().textContent(), before);
+        await capture("01-shifts", ".sf-schedule");
+        await control("View or edit availability").click();
+        const saved = page.getByRole("region", { name: "Saved availability entries" });
+        await saved.getByText("Fictional saved availability", { exact: true }).waitFor({ state: "attached" });
+        assert.equal(await page.getByText("Shift requests and trades", { exact: true }).count(), 0);
+        await capture("02-availability", ".sf-schedule");
+        await saved.getByRole("button", { name: /Edit availability for/ }).click();
+        const dialog = page.getByRole("dialog");
+        await dialog.getByLabel("Ends (Central)").fill("17:00");
+        const saveChanges = dialog.getByRole("button", { name: "Save changes", exact: true });
+        if (width === 390) assert.ok(await saveChanges.evaluate(button => {
+          const { left, top, width, height } = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        }), "Save changes remains within reach at phone width");
+        await capture("03-edit", ".sf-dialog");
+        await saveChanges.click();
+        await page.getByText(/^Availability saved\./).waitFor().catch(async error => {
+          console.error((await page.locator("body").ariaSnapshot()).slice(-5000));
+          throw error;
+        });
+        await page.getByRole("button", { name: /View saved availability/ }).click();
+        assert.ok(await saved.evaluate(el => el === document.activeElement));
+        await saved.getByText(/06:00–17:00/).waitFor();
+        await capture("04-saved", ".sf-schedule");
+        const writes = JSON.parse(await page.locator("#fixture-writes").textContent());
+        assert.equal(writes.length, 1);
+        assert.equal(writes[0].action, "saveAvailability");
+        assert.equal(writes[0].dates.length, 1);
+        await control("My shifts").click();
+        await page.getByLabel("Shift month").selectOption("");
+        assert.equal(await page.locator(".sf-slot").first().textContent(), before);
+        console.log(`${width} ${colorScheme}: shift month → availability → edit → saved → same shift`);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+  assert.equal(scans.flatMap(scan => scan.violations).length, 0, `See ${output}/results.json`);
+} finally {
+  await writeFile(`${output}/results.json`, JSON.stringify(scans, null, 2));
+  await browser?.close();
+  await server.close();
+}

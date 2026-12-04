@@ -11,6 +11,7 @@ import { readScheduleSafety, saveScheduleSafety, ScheduleSafetyConflict } from "
 import { validateScheduleSafetyRules } from '../../schedule-safety';
 import { ensureDatabase } from "../../../db/bootstrap";
 import { normalizeScheduleTime } from "../../schedule-time";
+import { scheduleDateOffset } from "../../scheduler-overview";
 import { distributionConsent, distributionConsentGuard, type DistributionPosition, type DistributionAvailability, type DistributionTimeOff } from "../../station-distribution";
 import {
   autoDistribute,
@@ -144,6 +145,17 @@ async function assignmentConflict(db: Db, employeeId: string, slotId: string) {
   const slot = await db.prepare("SELECT en.entry_date entryDate,COALESCE(NULLIF(s.start_time,''),t.start_time) startTime,COALESCE(NULLIF(s.end_time,''),t.end_time) endTime FROM station_shift_slots s JOIN station_schedule_entries en ON en.id=s.entry_id JOIN station_shift_types t ON t.id=en.shift_type_id WHERE s.id=?").bind(slotId).first<{ entryDate: string; startTime: string; endTime: string }>();
   return slot ? staffingConflict(db,employeeId,slot.entryDate,slot.startTime,slot.endTime,slotId) : "That position no longer exists.";
 }
+
+async function staffingConsent(db: Db, employeeId: string, entryDate: string, startTime: string, endTime: string) {
+  const previous = scheduleDateOffset(entryDate, -1), next = scheduleDateOffset(entryDate, 1);
+  const [availability, timeOff] = await Promise.all([
+    db.prepare("SELECT employee_id employeeId,availability_date availabilityDate,status,all_day allDay,start_time startTime,end_time endTime FROM station_availability WHERE employee_id=? AND availability_date BETWEEN ? AND ?").bind(employeeId, previous, next).all<DistributionAvailability>(),
+    db.prepare("SELECT employee_id employeeId,off_date offDate FROM station_unavailability WHERE employee_id=? AND off_date BETWEEN ? AND ?").bind(employeeId, entryDate, next).all<DistributionTimeOff>(),
+  ]);
+  const consent = distributionConsent({ id: "", role: "", shiftTypeId: "", shiftActive: 1, entryDate, startTime, endTime }, employeeId, availability.results, timeOff.results);
+  return consent ? distributionConsentGuard(consent, employeeId) : null;
+}
+const noStaffingConsent = () => bad("That member has no submitted availability covering the full shift. Leave the position open or choose someone whose saved hours cover it.", 409);
 
 async function isSchedulableEmployee(db: Db, employeeId: string): Promise<boolean> {
   if (!employeeId) return false;
@@ -324,7 +336,7 @@ export async function POST(request: Request) {
       case "assignSlot": return await saveSlotAssignment(db, current, payload, requireAdmin, false);
       case "clearSlot": return await saveSlotAssignment(db, current, payload, requireAdmin, true);
       case "addDaySlot": return await addDaySlot(db, current, payload, requireAdmin);
-      case "updateDaySlot": return await updateDaySlot(db, payload, requireAdmin);
+      case "updateDaySlot": return await updateDaySlot(db, current, payload, requireAdmin);
       case "deleteDaySlot": return await deleteDaySlot(db, payload, requireAdmin);
       case "updateDaySlotTime": return await updateDaySlotTime(db, payload, requireAdmin);
       case "saveStandingAssignment": return await saveStandingAssignment(db, current, payload, requireAdmin);
@@ -578,21 +590,21 @@ async function saveSlotAssignment(db: Db, current: Viewer, payload: Record<strin
     return bad("This position changed. Close the editor and open the refreshed position before editing.", 409);
   }
   if (slot.employeeId === employeeId) return ok();
+  const consent = employeeId ? await staffingConsent(db, employeeId, slot.entryDate, slot.startTime, slot.endTime) : null;
   if (employeeId) {
     if (!await isEligibleEmployeeForRole(db, employeeId, slot.role)) return bad("That employee is not active and qualified for this position.", 409);
     const conflict = await staffingConflict(db, employeeId, slot.entryDate, slot.startTime, slot.endTime, slotId);
     if (conflict) return bad(conflict, 409);
+    if (!consent) return noStaffingConsent();
   }
 
   await db.batch([
     db.prepare(`UPDATE station_shift_slots AS s SET employee_id=?,status=? WHERE s.id=? AND COALESCE(s.employee_id,'')=? AND s.status=? AND s.role=?
       AND EXISTS (SELECT 1 FROM station_schedule_entries en JOIN station_shift_types t ON t.id=en.shift_type_id
         WHERE en.id=s.entry_id AND en.entry_date=? AND COALESCE(NULLIF(s.start_time,''),t.start_time)=?
-        AND COALESCE(NULLIF(s.end_time,''),t.end_time)=?)`)
-      .bind(employeeId, employeeId ? "filled" : "open", slotId, slot.employeeId || "", slot.status, slot.role, slot.entryDate, slot.startTime, slot.endTime).expectChanges(1),
-    db.prepare("UPDATE station_shift_claims SET status='cancelled',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE slot_id=? AND status='pending'").bind(current.name, slotId),
-    db.prepare("UPDATE station_trade_requests SET status='cancelled',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE (slot_id=? OR return_slot_id=?) AND status IN ('pending','awaiting_acceptance')").bind(current.name, slotId, slotId),
-    db.prepare("UPDATE station_ot_offers SET status='cancelled',responded_at=CURRENT_TIMESTAMP WHERE slot_id=? AND status='offered'").bind(slotId),
+        AND COALESCE(NULLIF(s.end_time,''),t.end_time)=?${consent ? " AND t.active=1" : ""})${consent ? ` AND (${consent.sql})` : ""}`)
+      .bind(employeeId, employeeId ? "filled" : "open", slotId, slot.employeeId || "", slot.status, slot.role, slot.entryDate, slot.startTime, slot.endTime, ...(consent?.values || [])).expectChanges(1),
+    ...cancelPendingSlotWorkflows(db, slotId, current.name),
   ]);
   return ok();
 }
@@ -604,6 +616,14 @@ async function clearSlotWorkflows(db: Db, slotId: string) {
     db.prepare("DELETE FROM station_shift_claims WHERE slot_id=?").bind(slotId),
     db.prepare("DELETE FROM station_trade_requests WHERE slot_id=?").bind(slotId),
   ]);
+}
+
+function cancelPendingSlotWorkflows(db: Db, slotId: string, actor: string) {
+  return [
+    db.prepare("UPDATE station_shift_claims SET status='cancelled',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE slot_id=? AND status='pending'").bind(actor, slotId),
+    db.prepare("UPDATE station_trade_requests SET status='cancelled',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE (slot_id=? OR return_slot_id=?) AND status IN ('pending','awaiting_acceptance')").bind(actor, slotId, slotId),
+    db.prepare("UPDATE station_ot_offers SET status='cancelled',responded_at=CURRENT_TIMESTAMP WHERE slot_id=? AND status='offered'").bind(slotId),
+  ];
 }
 
 async function addDaySlot(db: Db, current: Viewer, payload: Record<string, unknown>, requireAdmin: () => void) {
@@ -632,14 +652,17 @@ async function addDaySlot(db: Db, current: Viewer, payload: Record<string, unkno
   }
   if (employeeId && !await isEligibleEmployeeForRole(db, employeeId, role)) return bad("That employee is not active and qualified for this position.", 409);
   if (employeeId) { const conflict = await staffingConflict(db,employeeId,date,startTime,endTime); if (conflict) return bad(conflict,409); }
+  const consent = employeeId ? await staffingConsent(db, employeeId, date, startTime, endTime) : null;
+  if (employeeId && !consent) return noStaffingConsent();
   const next = await db.prepare("SELECT COALESCE(MAX(sort_order),-1)+1 sortOrder FROM station_shift_slots WHERE entry_id=?").bind(entryId).first<{ sortOrder: number }>();
-  writes.push(db.prepare("INSERT INTO station_shift_slots(id,entry_id,role,employee_id,status,sort_order,start_time,end_time,is_extra,staffing_reason) VALUES(?,?,?,?,?,?,?,?,1,?)")
-    .bind(crypto.randomUUID(), entryId, role, employeeId || null, employeeId ? "filled" : "open", Number(next?.sortOrder ?? 0), startTime, endTime,reason));
+  writes.push(db.prepare(`INSERT INTO station_shift_slots(id,entry_id,role,employee_id,status,sort_order,start_time,end_time,is_extra,staffing_reason)
+    SELECT ?,?,?,?,?,?,?,?,1,?${consent ? ` WHERE (${consent.sql}) AND EXISTS (SELECT 1 FROM station_schedule_entries en JOIN station_shift_types t ON t.id=en.shift_type_id WHERE en.id=? AND en.entry_date=? AND t.active=1)` : ""}`)
+    .bind(crypto.randomUUID(), entryId, role, employeeId || null, employeeId ? "filled" : "open", Number(next?.sortOrder ?? 0), startTime, endTime, reason, ...(consent ? [...consent.values, entryId, date] : [])).expectChanges(1));
   await db.batch(writes);
   return ok({ note: `${role} added to this day only by ${current.name}.` });
 }
 
-async function updateDaySlot(db: Db, payload: Record<string, unknown>, requireAdmin: () => void) {
+async function updateDaySlot(db: Db, current: Viewer, payload: Record<string, unknown>, requireAdmin: () => void) {
   requireAdmin();
   const slotId = String(payload.slotId ?? "");
   const role = String(payload.role ?? "").trim();
@@ -647,18 +670,27 @@ async function updateDaySlot(db: Db, payload: Record<string, unknown>, requireAd
   const endTime = normalizeScheduleTime(String(payload.endTime ?? ""));
   const employeeId = String(payload.employeeId ?? "").trim();
   if (!slotId || !isOneDayPositionRole(role) || !startTime || !endTime) return bad("Choose a position and valid four-digit start and end times.");
-  const slot = await db.prepare("SELECT id FROM station_shift_slots WHERE id=? AND is_extra=1").bind(slotId).first<{ id: string }>();
+  const slot = await db.prepare(`SELECT s.role,s.employee_id employeeId,e.entry_date entryDate,s.start_time startTime,s.end_time endTime
+    FROM station_shift_slots s JOIN station_schedule_entries e ON e.id=s.entry_id WHERE s.id=? AND s.is_extra=1`)
+    .bind(slotId).first<{ role: string; employeeId: string | null; entryDate: string; startTime: string; endTime: string }>();
   if (!slot) return bad("Only a one-day added position can have its role or times changed.", 409);
+  if ((slot.employeeId || "") === employeeId && slot.role === role && slot.startTime === startTime && slot.endTime === endTime) return ok();
   if (employeeId && !await isEligibleEmployeeForRole(db, employeeId, role)) return bad("That employee is not active and qualified for this position.", 409);
   if (employeeId) {
-    const day = await db.prepare("SELECT e.entry_date entryDate FROM station_shift_slots s JOIN station_schedule_entries e ON e.id=s.entry_id WHERE s.id=?").bind(slotId).first<{entryDate:string}>();
-    if (!day) return bad("That day is no longer available.", 409);
-    const conflict = await staffingConflict(db, employeeId, day.entryDate, startTime, endTime, slotId);
+    const conflict = await staffingConflict(db, employeeId, slot.entryDate, startTime, endTime, slotId);
     if (conflict) return bad(conflict, 409);
   }
-  await clearSlotWorkflows(db, slotId);
-  await db.prepare("UPDATE station_shift_slots SET role=?,start_time=?,end_time=?,employee_id=?,status=? WHERE id=?")
-    .bind(role, startTime, endTime, employeeId || null, employeeId ? "filled" : "open", slotId).run();
+  const consent = employeeId ? await staffingConsent(db, employeeId, slot.entryDate, startTime, endTime) : null;
+  if (employeeId && !consent) return noStaffingConsent();
+  await db.batch([
+    db.prepare(`UPDATE station_shift_slots s SET role=?,start_time=?,end_time=?,employee_id=?,status=?
+      WHERE s.id=? AND s.is_extra=1 AND COALESCE(s.employee_id,'')=? AND s.role=? AND s.start_time=? AND s.end_time=?
+        AND EXISTS (SELECT 1 FROM station_schedule_entries e JOIN station_shift_types t ON t.id=e.shift_type_id
+          WHERE e.id=s.entry_id AND e.entry_date=?${consent ? " AND t.active=1" : ""})
+        ${consent ? `AND (${consent.sql})` : ""}`)
+      .bind(role, startTime, endTime, employeeId || null, employeeId ? "filled" : "open", slotId, slot.employeeId || "", slot.role, slot.startTime, slot.endTime, slot.entryDate, ...(consent?.values || [])).expectChanges(1),
+    ...cancelPendingSlotWorkflows(db, slotId, current.name),
+  ]);
   return ok({ note: "The one-day position was updated." });
 }
 
@@ -677,19 +709,30 @@ async function updateDaySlotTime(db: Db, payload: Record<string, unknown>, requi
   const slotId = String(payload.slotId ?? "");
   const reset = Boolean(payload.reset);
   if (!slotId) return bad("Choose a position.");
-  const slot = await db.prepare("SELECT id,is_extra isExtra FROM station_shift_slots WHERE id=?").bind(slotId).first<{ id: string; isExtra: number }>();
+  const slot = await db.prepare(`SELECT s.is_extra isExtra,s.employee_id employeeId,s.start_time savedStart,s.end_time savedEnd,
+    e.entry_date entryDate,t.start_time patternStart,t.end_time patternEnd
+    FROM station_shift_slots s JOIN station_schedule_entries e ON e.id=s.entry_id JOIN station_shift_types t ON t.id=e.shift_type_id WHERE s.id=?`)
+    .bind(slotId).first<{ isExtra: number; employeeId: string | null; savedStart: string; savedEnd: string; entryDate: string; patternStart: string; patternEnd: string }>();
   if (!slot) return bad("That position is no longer available.", 409);
   if (slot.isExtra) return bad("Use Edit position to change a one-day added position.", 409);
-  if (reset) {
-    await db.prepare("UPDATE station_shift_slots SET start_time='',end_time='' WHERE id=? AND is_extra=0").bind(slotId).run();
-    return ok({ note: "This position now uses the built shift time." });
-  }
-  const startTime = normalizeScheduleTime(String(payload.startTime ?? ""));
-  const endTime = normalizeScheduleTime(String(payload.endTime ?? ""));
+  const startTime = reset ? slot.patternStart : normalizeScheduleTime(String(payload.startTime ?? ""));
+  const endTime = reset ? slot.patternEnd : normalizeScheduleTime(String(payload.endTime ?? ""));
   if (!startTime || !endTime) return bad("Enter valid four-digit start and end times.");
-  await db.prepare("UPDATE station_shift_slots SET start_time=?,end_time=? WHERE id=? AND is_extra=0")
-    .bind(startTime, endTime, slotId).run();
-  return ok({ note: "The position time was changed for this day only." });
+  const hoursChanged = startTime !== (slot.savedStart || slot.patternStart) || endTime !== (slot.savedEnd || slot.patternEnd);
+  const employeeId = hoursChanged ? slot.employeeId : null;
+  const consent = employeeId ? await staffingConsent(db, employeeId, slot.entryDate, startTime, endTime) : null;
+  if (employeeId) {
+    if (!consent) return noStaffingConsent();
+    const conflict = await staffingConflict(db, employeeId, slot.entryDate, startTime, endTime, slotId);
+    if (conflict) return bad(conflict, 409);
+  }
+  await db.batch([db.prepare(`UPDATE station_shift_slots s SET start_time=?,end_time=? WHERE s.id=? AND s.is_extra=0
+    AND COALESCE(s.employee_id,'')=? AND s.start_time=? AND s.end_time=?
+    AND EXISTS (SELECT 1 FROM station_schedule_entries e JOIN station_shift_types t ON t.id=e.shift_type_id
+      WHERE e.id=s.entry_id AND e.entry_date=? AND t.start_time=? AND t.end_time=?${consent ? " AND t.active=1" : ""})
+    ${consent ? `AND (${consent.sql})` : ""}`)
+    .bind(reset ? "" : startTime, reset ? "" : endTime, slotId, slot.employeeId || "", slot.savedStart, slot.savedEnd, slot.entryDate, slot.patternStart, slot.patternEnd, ...(consent?.values || [])).expectChanges(1)]);
+  return ok({ note: reset ? "This position now uses the built shift time." : "The position time was changed for this day only." });
 }
 
 async function saveStandingAssignment(db: Db, current: Viewer, payload: Record<string, unknown>, requireAdmin: () => void) {

@@ -215,8 +215,8 @@ test("calendar day view manages one-day openings and assignments without changin
   assert.equal(component.includes("Use scheduled time"), true, "a one-day position-time override can return to the built shift schedule");
   assert.equal(component.includes("Save position time"), true, "an administrator can change one position's occurrence time");
   assert.equal(component.includes("Adjust time for ${slot.role}"), true, "the displayed position time opens its editor");
-  assert.equal(route.includes("SET start_time='',end_time='' WHERE id=? AND is_extra=0"), true, "clearing an override restores that position's shift-type fallback");
-  assert.equal(route.includes("SET start_time=?,end_time=? WHERE id=? AND is_extra=0"), true, "the override updates only the selected built position");
+  assert.match(route, /bind\(reset \? "" : startTime, reset \? "" : endTime, slotId/, "clearing an override restores that position's shift-type fallback");
+  assert.match(route, /SET start_time=\?,end_time=\? WHERE s\.id=\? AND s\.is_extra=0/, "the override updates only the selected built position");
 });
 
 test("Employees qualifications control scheduler eligibility", async () => {

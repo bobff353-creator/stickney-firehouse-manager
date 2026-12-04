@@ -1,7 +1,7 @@
 export function scheduleSaveFeedback(body: Record<string, unknown>) {
   const action = String(body.action || '');
-  if (action === 'saveAvailability') return { message: 'Availability saved. This does not assign or remove a shift.', next: 'requests', label: 'View saved availability' };
-  if (action === 'deleteAvailability') return { message: 'Availability removed. Existing assignments are unchanged.', next: 'requests', label: 'Review saved availability' };
+  if (action === 'saveAvailability') return { message: 'Availability saved. This does not assign or remove a shift.', next: 'myAvailability', label: 'View saved availability' };
+  if (action === 'deleteAvailability') return { message: 'Availability removed. Existing assignments are unchanged.', next: 'myAvailability', label: 'Review saved availability' };
   if (action === 'submitClaim') return { message: 'Shift request sent. It is waiting for administrator approval; you are not assigned yet.', next: 'requests', label: 'View request status' };
   if (action === 'submitTrade') return { message: 'Trade offer posted. Your assignment stays yours until a member accepts and an administrator approves.', next: 'requests', label: 'View trade status' };
   if (action === 'respondTrade') return { message: body.decision === 'decline' ? 'Trade offer declined. Assignments are unchanged.' : 'Trade accepted and sent for administrator approval. Assignments are unchanged until approval.', next: 'requests', label: 'View trade status' };

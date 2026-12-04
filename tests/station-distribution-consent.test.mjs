@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 import vm from 'node:vm';
+import { webcrypto } from 'node:crypto';
 import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { trainingModules } from './helpers/training-modules.mjs';
@@ -43,9 +44,9 @@ test('overnights need full calendar coverage and respect next-day and previous-n
 
 const source=fs.readFileSync(new URL('../app/api/station-scheduler/route.ts',import.meta.url),'utf8');
 const ast=ts.createSourceFile('route.ts',source,ts.ScriptTarget.Latest,true);
-const names=['runAutoDistribution','loadEmployees','parseRoles','eligibleForRole','busyEmployeesByDate','assignmentConflict','staffingConflict','isExplicitlyUnavailable'];
+const names=['runAutoDistribution','loadEmployees','parseRoles','eligibleForRole','isSchedulableEmployee','isEligibleEmployeeForRole','busyEmployeesByDate','assignmentConflict','staffingConflict','isExplicitlyUnavailable','staffingConsent','saveSlotAssignment','addDaySlot','updateDaySlot','updateDaySlotTime','cancelPendingSlotWorkflows'];
 const selected=ast.statements.filter(s=>ts.isFunctionDeclaration(s)&&names.includes(s.name?.text)).map(s=>s.getText(ast)).join('\n');
-const vars=['iso','timeMinutes','availabilityBlocksShift','shiftHours','isGeneralOneDayPosition'];
+const vars=['iso','timeMinutes','availabilityBlocksShift','shiftHours','isGeneralOneDayPosition','noStaffingConsent','STATION_ROLES','ONE_DAY_POSITION_ROLES','isOneDayPositionRole'];
 const selectedVars=ast.statements.filter(s=>ts.isVariableStatement(s)&&s.declarationList.declarations.some(d=>vars.includes(d.name.getText(ast)))).map(s=>s.getText(ast)).join('\n');
 
 async function fixture() {
@@ -60,9 +61,11 @@ async function fixture() {
     INSERT INTO station_shift_types(id,name,start_time,end_time) VALUES('red-1','Red 1','06:00','12:00'),('red-2','Red 2','06:00','12:00');
     CREATE TABLE station_schedule_entries(id text PRIMARY KEY,entry_date text,shift_type_id text);
     INSERT INTO station_schedule_entries VALUES('day','2099-01-07','red-1');
-    CREATE TABLE station_shift_slots(id text PRIMARY KEY,entry_id text,role text,status text DEFAULT 'open',employee_id text,start_time text DEFAULT '',end_time text DEFAULT '',is_extra int DEFAULT 0,sort_order int DEFAULT 0);
+    CREATE TABLE station_shift_slots(id text PRIMARY KEY,entry_id text,role text,status text DEFAULT 'open',employee_id text,start_time text DEFAULT '',end_time text DEFAULT '',is_extra int DEFAULT 0,sort_order int DEFAULT 0,staffing_reason text);
     INSERT INTO station_shift_slots(id,entry_id,role) VALUES('slot','day','FF/Attendant');
     CREATE TABLE station_shift_claims(id text PRIMARY KEY,slot_id text,employee_id text,role text,status text DEFAULT 'pending',reviewed_by text,reviewed_at text);
+    CREATE TABLE station_trade_requests(slot_id text,return_slot_id text,status text,reviewed_by text,reviewed_at text);
+    CREATE TABLE station_ot_offers(slot_id text,status text,responded_at text);
     CREATE TABLE station_standing_assignments(id text PRIMARY KEY,employee_id text,shift_type_id text,role text,active int DEFAULT 1);
     CREATE TABLE station_unavailability(employee_id text,off_date text);
     CREATE TABLE station_availability(employee_id text,availability_date text,status text,all_day int,start_time text,end_time text);
@@ -91,16 +94,57 @@ async function fixture() {
     } catch(error) { return {data:null,error:{message:error.message}}; }
   }};
   const db=load('db/postgres-adapter.ts').createPostgresD1Adapter(async()=>client);
-  const sandbox={exports:{},Error,...consent,...logic,...load('app/staffing-eligibility.ts'),...load('app/schedule-time.ts'),...load('app/scheduler-member-view.ts'),
+  const sandbox={exports:{},Error,crypto:webcrypto,...consent,...logic,...load('app/staffing-eligibility.ts'),...load('app/schedule-time.ts'),...load('app/scheduler-member-view.ts'),...load('app/scheduler-overview.ts'),
     chicagoToday:()=> '2099-01-01',ok:(body={})=>({status:200,...body}),bad:(error,status=400)=>({status,error})};
-  vm.runInNewContext(ts.transpileModule(selectedVars+'\n'+selected+'\nexports.run=runAutoDistribution;', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,sandbox);
+  vm.runInNewContext(ts.transpileModule(selectedVars+'\n'+selected+'\nObject.assign(exports,{run:runAutoDistribution, manual:saveSlotAssignment, time:updateDaySlotTime, addDaySlot, updateDaySlot});', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,sandbox);
   const run=(payload={})=>sandbox.exports.run(db,{fromDate:'2099-01-07',endDate:'2099-01-07',...payload},()=>{},'Fixture admin');
   const claim=async(member='a',slot='slot',status='pending')=>pg.query("INSERT INTO station_shift_claims(id,slot_id,employee_id,role,status) VALUES($1,$2,$3,'FF/Attendant',$4)",[member+slot,slot,member,status]);
   const assign=async(member='a',shift='red-1')=>pg.query("INSERT INTO station_standing_assignments VALUES($1,$1,$2,'FF/Attendant',1)",[member,shift]);
   const markAvailable=async(member='a',date='2099-01-07',start='06:00',end='12:00',allDay=0)=>pg.query("INSERT INTO station_availability VALUES($1,$2,'available',$3,$4,$5)",[member,date,allDay,start,end]);
   const rows=async()=> (await pg.query('SELECT employee_id,status FROM station_shift_slots ORDER BY id')).rows;
-  return {pg,db,run,claim,assign,markAvailable,rows,intercept:fn=>{beforeBatch=fn;},fail:i=>{failAt=i;},rawRun:sandbox.exports.run};
+  const manual=(member='a')=>sandbox.exports.manual(db,{name:'Fixture admin'},{slotId:'slot',employeeId:member,expected:['','FF/Attendant','2099-01-07','06:00','12:00']},()=>{},false);
+  const time=(endTime,reset=false)=>sandbox.exports.time(db,{slotId:'slot',startTime:'06:00',endTime,reset},()=>{});
+  const extra=(action,payload)=>sandbox.exports[action](db,{name:'Fixture admin'},payload,()=>{});
+  return {pg,db,run,manual,time,extra,claim,assign,markAvailable,rows,intercept:fn=>{beforeBatch=fn;},fail:i=>{failAt=i;},rawRun:sandbox.exports.run};
 }
+
+test('manual staffing rejects blank or partial availability and guards against changes before saving',async()=>{
+  const f=await fixture();try{
+    await f.assign('b');
+    await f.claim('a');
+    assert.equal((await f.manual()).status,409);
+    await f.markAvailable('a','2099-01-07','06:00','11:00');
+    assert.equal((await f.manual()).status,409);
+    await f.pg.exec("UPDATE station_availability SET end_time='12:00'");
+    f.intercept(()=>f.pg.exec("UPDATE station_availability SET end_time='11:00'"));
+    await assert.rejects(f.manual(),/SAVE_CONFLICT/);
+    assert.equal((await f.rows())[0].employee_id,null);
+    assert.equal((await f.pg.query('SELECT status FROM station_shift_claims')).rows[0].status,'pending');
+    await f.pg.exec("UPDATE station_availability SET end_time='12:00'");
+    assert.equal((await f.manual()).status,200);
+    assert.equal((await f.time('13:00')).status,409);
+    assert.equal((await f.time('11:00')).status,200);
+    assert.equal((await f.time('',true)).status,200);
+    assert.equal((await f.pg.query("SELECT end_time FROM station_shift_slots WHERE id='slot'")).rows[0].end_time,'');
+    assert.equal((await f.rows())[0].employee_id,'a');
+    assert.equal((await f.pg.query('SELECT active FROM station_standing_assignments')).rows[0].active,1);
+  }finally{await f.pg.close();}
+});
+
+test('one-day manual staffing uses submitted hours and retains request history',async()=>{
+  const f=await fixture();try{
+    const position={entryId:'day',role:'FF/Attendant',startTime:'12:00',endTime:'18:00',employeeId:'a'};
+    assert.equal((await f.extra('addDaySlot',position)).status,409);
+    await f.markAvailable('a','2099-01-07','12:00','18:00');
+    assert.equal((await f.extra('addDaySlot',position)).status,200);
+    const {id}= (await f.pg.query('SELECT id FROM station_shift_slots WHERE is_extra=1')).rows[0];
+    await f.claim('b',id);
+    await f.claim('c',id,'approved');
+    assert.equal((await f.extra('updateDaySlot',{...position,slotId:id,endTime:'18:30'})).status,409);
+    assert.equal((await f.extra('updateDaySlot',{...position,slotId:id,endTime:'17:30'})).status,200);
+    assert.deepEqual((await f.pg.query('SELECT employee_id,status FROM station_shift_claims ORDER BY employee_id')).rows,[{employee_id:'b',status:'cancelled'},{employee_id:'c',status:'approved'}]);
+  }finally{await f.pg.close();}
+});
 
 test('blank calendars never qualify even with requests, recurring membership or client-supplied eligibility',async()=>{
   const f=await fixture();try{

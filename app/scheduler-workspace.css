@@ -93,6 +93,26 @@
 :is(#portal-workspace .sf-schedule, .sf-schedule) .scheduler-embedded .schedule-setup .section-kicker { color: var(--sf-ink) !important; font-size: 12px !important; }
 :is(#portal-workspace .sf-schedule, .sf-schedule) .scheduler-embedded .schedule-setup .schedule-setup-note { color: #102b40; }
 :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-tabs button { flex: 0 0 auto; }
+.sf-schedule .sf-shift-month { display: grid; gap: 5px; max-width: 310px; margin: 0 0 14px; }
+.sf-schedule .sf-shift-month select { min-height: 44px; }
+.sf-schedule .availability-extra-filters { grid-column: 1 / -1; }
+.sf-schedule .availability-extra-filters summary { min-height: 44px; align-content: center; cursor: pointer; }
+.sf-schedule .availability-saved-list { scroll-margin-top: 100px; }
+@media (max-width: 700px) {
+  .sf-schedule .sf-availability-form .sf-dialog-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--sf-surface, var(--sf-paper));
+  }
+}
+@media (max-width: 700px) {
+  :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-tabs[aria-label="My schedule"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sf-schedule .sf-shift-month { max-width: none; }
+}
 @media (max-width: 700px) { :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-tabs[aria-label="Schedule management"] { display: none; } }
 @media (max-width: 600px) { .sf-schedule .sf-tools-navigation { display: block; } .sf-schedule .sf-tools-navigation p { margin-top: 10px; } }
 :is(#portal-workspace .sf-schedule, .sf-schedule) {

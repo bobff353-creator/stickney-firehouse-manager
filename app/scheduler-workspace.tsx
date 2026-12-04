@@ -39,6 +39,7 @@ const ManagementTools = dynamic(() => import("./station-scheduler"), {
 const memberTabs = [
   ["shifts", "My shifts"],
   ["coverage", "Coverage"],
+  ["myAvailability", "Availability"],
   ["requests", "Requests"],
 ];
 const adminTabs = [
@@ -340,7 +341,15 @@ export default function SchedulerWorkspace({
       {notice && (
         <div className="sf-message sf-success" role="status">
           <p>{notice}</p>
-          {savedNext.next && <button className="sf-secondary" disabled={busy || loading} onClick={() => { if (stale) { void load(); return; } navigate(savedNext.next); }}>{stale ? 'Refresh saved schedule' : savedNext.label} →</button>}
+          {savedNext.next && <button className="sf-secondary" disabled={busy || loading} onClick={event => {
+            if (stale) { void load(); return; }
+            const savedList = savedNext.next === "myAvailability" && tab === "myAvailability"
+              ? event.currentTarget.closest(".sf-schedule")?.querySelector<HTMLElement>(".availability-saved-list") : null;
+            if (savedList) {
+              savedList.focus({ preventScroll: true });
+              savedList.scrollIntoView({ block: "center" });
+            } else navigate(savedNext.next);
+          }}>{stale ? 'Refresh saved schedule' : savedNext.label} →</button>}
         </div>
       )}
       <>
@@ -385,9 +394,9 @@ export default function SchedulerWorkspace({
                 <button
                   className="sf-secondary"
                   disabled={readOnly || !employeeId}
-                  onClick={() => setDialog({ kind: "request" })}
+                  onClick={() => navigate("myAvailability")}
                 >
-                  Update availability <span aria-hidden>＋</span>
+                  View or edit availability
                 </button>
               </div>
               {shifts[0] ? (
@@ -536,21 +545,26 @@ export default function SchedulerWorkspace({
         )}
         {view === "member" && tab === "requests" && (
           <>
+            <div className="sf-section-heading"><h3>Shift requests and trades</h3></div>
+            <RequestList data={data} requests={myRequests} open={setDialog} />
+          </>
+        )}
+        {view === "member" && tab === "myAvailability" && (
+          <>
             <div className="sf-section-heading">
               <div>
-                <h3>Requests & availability</h3>
+                <h3>Your availability</h3>
                 <p>
-                  Track shift requests and trades, or update the days and hours you can work.
+                  Add days you can work, or edit a saved date below.
                 </p>
               </div>
               <button
                 disabled={readOnly || !employeeId}
                 onClick={() => setDialog({ kind: "request" })}
               >
-                Update availability ＋
+                Add available dates
               </button>
             </div>
-            <RequestList data={data} requests={myRequests} open={setDialog} />
             <AvailabilityList
               data={data}
               employeeId={employeeId}
@@ -924,15 +938,24 @@ function PagedSlots({
   open: (slot: ScheduleSlot) => void;
 }) {
   const [limit, setLimit] = useState(8);
+  const [shiftMonth, setShiftMonth] = useState("");
+  const months = [...new Set(slots.map(slot => slot.entryDate.slice(0, 7)))];
+  const matching = shiftMonth ? slots.filter(slot => slot.entryDate.startsWith(shiftMonth)) : slots;
   return (
     <>
-      <SlotList data={data} slots={slots.slice(0, limit)} open={open} />
-      {slots.length > limit && (
+      {months.length > 1 && <label className="sf-shift-month">Shift month
+        <select value={shiftMonth} onChange={event => { setShiftMonth(event.target.value); setLimit(8); }}>
+          <option value="">All upcoming shifts</option>
+          {months.map(month => <option key={month} value={month}>{new Intl.DateTimeFormat('en-US', {month:'long', year:'numeric', timeZone:'UTC'}).format(new Date(month + '-01T12:00:00Z'))}</option>)}
+        </select>
+      </label>}
+      <SlotList data={data} slots={matching.slice(0, limit)} open={open} />
+      {matching.length > limit && (
         <button
           className="sf-more sf-secondary"
           onClick={() => setLimit((n) => n + 12)}
         >
-          Show more shifts ({slots.length - limit})
+          Show more shifts ({matching.length - limit})
         </button>
       )}
     </>
@@ -1373,7 +1396,7 @@ function AvailabilityList({
     .filter(a => a.employeeId === employeeId);
   return (
     <div className="sf-panel sf-tools">
-      <SavedAvailabilityList key={`${employeeId}:${review?.version || 0}`} entries={rows} memberName="Your saved availability" month={review?.month || data.today.slice(0, 7)} initialQuery={review?.query || ''} today={data.today} busy={disabled}
+      <SavedAvailabilityList compact key={`${employeeId}:${review?.version || 0}`} entries={rows} memberName="Your saved availability" month={review?.month || data.today.slice(0, 7)} initialQuery={review?.query || ''} today={data.today} busy={disabled}
         onEdit={availability => open({ kind: 'request', availability })}
         onRemove={availability => { void act({ action: "deleteAvailability", date: availability.availabilityDate, expected: availabilitySnapshot(availability) }); }} />
     </div>
