@@ -6,6 +6,7 @@ import type { SavedScheduleSafety } from "../../app/schedule-safety-store";
 import { fixtureScheduleAction } from "./scheduler-fixture-actions";
 import { distributionConsent } from "../../app/station-distribution";
 import { WorkspaceViewMemory } from "../../app/workspace-view-state";
+import { WorkspaceGuide } from "../../app/portal-wayfinding";
 import "../../app/globals.css";
 import "../../app/portal-contrast.css";
 
@@ -234,6 +235,7 @@ createRoot(document.getElementById("root")!).render(
         style={{ maxWidth: 1060, margin: "auto", padding: 16 }}
       >
         <div id="portal-workspace">
+          {params.has("phone-journey") && <WorkspaceGuide page="Scheduling" home="Dashboard" backLabel="Today" onBack={() => {}} onNavigate={() => {}} />}
           <SchedulerWorkspace
             testMember={
               params.has("preview")

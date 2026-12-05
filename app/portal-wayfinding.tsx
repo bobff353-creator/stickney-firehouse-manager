@@ -19,7 +19,8 @@ export function WorkspaceGuide({ page, backLabel, onBack, returnLabel, onReturn,
   const setup = availableAdminTasks(permissions, allowedPages).filter(task => task.page === page);
   const taskReturn = useWorkspaceTaskNavigation(page);
   const destination = taskReturn?.label || returnLabel || backLabel;
-  return <div className={`workspace-wayfinding no-print${page === "Dashboard" ? " home-wayfinding" : ""}`} data-test-safe>
+  const scheduling = page === "Scheduling";
+  return <div className={`workspace-wayfinding no-print${page === "Dashboard" ? " home-wayfinding" : ""}${scheduling ? " schedule-wayfinding" : ""}`} data-test-safe>
     {page !== "Dashboard" && <nav aria-label="Workspace navigation">
       {destination && <button type="button" disabled={taskReturn?.disabled} onClick={taskReturn?.onBack ?? (returnLabel && onReturn ? onReturn : onBack)}>← Back to {destination}</button>}
       <span className="workspace-section">{guide.group} →</span>
@@ -34,7 +35,10 @@ export function WorkspaceGuide({ page, backLabel, onBack, returnLabel, onReturn,
       <div className="workspace-help-content"><ScenarioHelp page={page}/><strong>{guide.purpose}</strong>
         <div className="workspace-help-tabs" role="group" aria-label="Help topics">{["Start & next", "Save & change", "Set up", "Notify", ...(connectionHelp ? ["Connection"] : [])].map(label => <button key={label} type="button" aria-pressed={helpSection === label} onClick={() => setHelpSection(label)}>{label}</button>)}</div>
         <div className="workspace-help-answer" aria-live="polite">
-          {helpSection === "Start & next" && <ol>{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>}
+          {helpSection === "Start & next" && <>
+            {scheduling && <div className="schedule-guide-in-help"><EverydayGuide page={page}/></div>}
+            <ol>{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>
+          </>}
           {helpSection === "Save & change" && <p>{help.save}</p>}
           {helpSection === "Notify" && <p>{help.notify}</p>}
           {helpSection === "Connection" && connectionHelp && <ul>{connectionHelp.map(text => <li key={text}>{text}</li>)}</ul>}
