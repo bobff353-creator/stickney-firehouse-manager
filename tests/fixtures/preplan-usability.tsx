@@ -8,6 +8,7 @@ import '../../app/arrival/arrival.css';
 const params=new URL(location.href).searchParams;
 const phoneOverview=params.has('phone-overview');
 if(phoneOverview) {
+ localStorage.setItem('stickney-arrival-theme',params.get('theme')==='dark'?'dark':'light');
  await import('../../app/globals.css');
  await import('../../app/portal-usability.css');
  await import('../../app/workflow-usability.css');
@@ -43,6 +44,7 @@ window.fetch=async(input,options)=>{
  if(path==='/api/arrival/plans')return Response.json({plans:role==='reader'?records.filter(r=>r.published):records});
  if(path.startsWith('/api/arrival/plans/'))return Response.json({plan:records.find(r=>r.id===path.split('/')[4]),events:[]});
  if(path==='/api/arrival/hydrants')return Response.json({hydrants:[],limited:false});
+ if(path==='/api/arrival/imports')return Response.json({records:[],limited:false});
  if(path.startsWith('/api/arrival/observations'))return Response.json({observations:[],limited:false});
  return Response.json({error:'Unknown fictional request: '+path},{status:404});
 };

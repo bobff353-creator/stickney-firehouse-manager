@@ -5267,9 +5267,19 @@
 #portal-workspace .arrival-app [data-preplan-detail]:focus { outline:3px solid var(--ink); outline-offset:3px; }
 #portal-workspace .arrival-app {
   --preplan-preview-surface: var(--surface);
+  --preplan-preview-soft: var(--surface-soft);
   --preplan-preview-ink: var(--ink);
   --preplan-preview-muted: var(--muted);
   --preplan-preview-status: var(--green);
+}
+#portal-workspace .arrival-app .overview-list {
+  --surface: var(--preplan-preview-surface);
+  --surface-soft: var(--preplan-preview-soft);
+  --muted: var(--preplan-preview-muted);
+  color: var(--preplan-preview-ink);
+}
+#portal-workspace .arrival-app .overview-list-row b {
+  color: var(--preplan-preview-ink);
 }
 #portal-workspace .arrival-app .map-building-selection {
   --surface: var(--preplan-preview-surface);
@@ -5289,6 +5299,41 @@
   min-width: 0;
   overflow: visible;
   overflow-wrap: anywhere;
+}
+#portal-workspace .arrival-app .record-observations > .field-help {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+#portal-workspace .arrival-app .import-workspace .panel.import-upload {
+  background: var(--surface);
+  color: var(--ink);
+}
+#portal-workspace .arrival-app .import-upload > .field-help {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+#portal-workspace .arrival-app .import-upload fieldset > .btn.primary:disabled {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  color: var(--muted);
+  opacity: 1;
+}
+@media (max-width: 700px) {
+  #portal-workspace .arrival-app .overview-list-row b {
+    font-size: 15px;
+    line-height: 1.35;
+  }
+  #portal-workspace .arrival-app .record-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 12px;
+    overflow: visible;
+  }
+  #portal-workspace .arrival-app .record-tabs button {
+    white-space: normal;
+    font-size: 14px;
+    padding: 8px 4px;
+  }
 }
 @media (max-width: 760px) {
   #portal-workspace .arrival-app .overview-content.has-selection .map-building-selection {

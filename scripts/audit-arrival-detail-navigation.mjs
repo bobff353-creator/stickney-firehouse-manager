@@ -10,6 +10,22 @@ const server = await createServer({
   configFile: false, plugins: [react()],
   server: { host: "127.0.0.1", port: 0, watch: { ignored: ["**/.next/**"] } },
 });
+async function checkContrast(locator, label) {
+  const ratio = await locator.evaluate(element => {
+    const rgb = color => color.match(/[\d.]+/g).map(Number);
+    const luminance = color => rgb(color).slice(0, 3).reduce((sum, value, index) => {
+      const channel = value / 255;
+      const linear = channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      return sum + linear * [0.2126, 0.7152, 0.0722][index];
+    }, 0);
+    let surface = element;
+    while (getComputedStyle(surface).backgroundColor === "rgba(0, 0, 0, 0)") surface = surface.parentElement;
+    const shades = [luminance(getComputedStyle(element).color), luminance(getComputedStyle(surface).backgroundColor)];
+    return (Math.max(...shades) + 0.05) / (Math.min(...shades) + 0.05);
+  });
+  assert.ok(ratio >= 4.5, `${label} must reach 4.5:1, got ${ratio.toFixed(2)}:1`);
+  return ratio.toFixed(2);
+}
 let browser;
 try {
   await server.listen();
@@ -84,6 +100,8 @@ try {
       assert.ok(await selection.getByText(/Working draft/).isVisible());
       assert.ok(await selection.getByText(/Fictional hazard note/).isVisible());
       if (width === 390) {
+        await checkContrast(selection.getByRole("heading", { name: "Fictional review building" }), "Selected building name");
+        await checkContrast(page.locator(".overview-list-row.selected b"), "Selected search result name");
         assert.ok(await open.evaluate(button => {
           const r = button.getBoundingClientRect();
           const nav = document.querySelector(".mobile-bottom-tabs").getBoundingClientRect();
@@ -93,6 +111,33 @@ try {
       }
       await open.click();
       await page.locator(".record-page").getByRole("heading", { name: "Fictional review building" }).waitFor();
+      if (width === 390) {
+        const tabs = page.getByRole("navigation", { name: "Preplan views" });
+        assert.ok(await tabs.evaluate(nav => [...nav.querySelectorAll("button")].every(button => {
+          const row = button.getBoundingClientRect();
+          const bounds = nav.getBoundingClientRect();
+          return row.left >= bounds.left && row.right <= bounds.right;
+        })), "All four record tabs fit without sideways scrolling");
+        const note = page.locator(".record-observations > .field-help");
+        const observationRatio = await checkContrast(note, "Arrival brief observation status");
+        await page.screenshot({ path: `${output}/${theme}-arrival-contrast.png` });
+        for (const label of ["Arrival brief", "Building & systems", "Photos & plans", "Revision history"]) {
+          const tab = tabs.getByRole("button", { name: label, exact: true });
+          await tab.click();
+          await checkContrast(tab, `${label} selected tab`);
+          await checkContrast(page.locator(".record-page h1"), `${label} building name`);
+        }
+        await page.getByText("No revisions have been recorded for this preplan.", { exact: true }).waitFor();
+        await page.locator(".arrival-app").getByRole("button", { name: "Settings", exact: true }).click();
+        await page.getByRole("button", { name: "Data & imports", exact: true }).click();
+        const imports = page.locator(".import-upload");
+        const importButton = imports.getByRole("button", { name: "Import checked records" });
+        assert.equal(await importButton.isEnabled(), false);
+        const importRatio = await checkContrast(imports.getByText(/^Copies stay private/), "Import instructions");
+        const disabledRatio = await checkContrast(importButton, "Disabled import label");
+        await page.screenshot({ path: `${output}/${theme}-imports-contrast.png` });
+        console.log(`${theme} phone contrast: observations ${observationRatio}, import instructions ${importRatio}, disabled import ${disabledRatio}`);
+      }
       assert.equal(await page.locator("#fixture-writes").textContent(), "0");
       console.log(`${width} ${theme}: find and open a saved preplan without a write`);
     } finally {

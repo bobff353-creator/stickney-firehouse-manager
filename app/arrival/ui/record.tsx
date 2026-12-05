@@ -72,8 +72,7 @@ export default function RecordView({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [events, setEvents] = useState<PlanEvent[]>([]);
-  const [historyError, setHistoryError] = useState("");
+  const [history, setHistory] = useState<{ key: string; events: PlanEvent[] } | { key: string; error: string } | null>(null);
   const [observations, setObservations] = useState<Observation[]>([]);
   const [observationError, setObservationError] = useState("");
   const [observationsLoadedAt, setNotesLoadedAt] = useState<string | null>(null);
@@ -96,16 +95,20 @@ export default function RecordView({
   const p = review ? record.working : record.published || record.working;
   const u = unknowns(p);
   const draftView = review || !record.published;
+  const historyKey = `${record.id}:${record.revision}`;
+  const recordHistory = history?.key === historyKey ? history : null;
   useEffect(() => {
     if (demo) return;
+    let active = true;
     request<{ events: PlanEvent[] }>("/api/arrival/plans/" + record.id)
-      .then((x) => setEvents(x.events))
-      .catch(() =>
-        setHistoryError(
-          "History could not be loaded. Reopen this record to retry.",
-        ),
-      );
-  }, [record.id, record.revision, demo]);
+      .then(({ events }) => {
+        if (active) setHistory({ key: historyKey, events });
+      })
+      .catch(() => {
+        if (active) setHistory({ key: historyKey, error: "History could not be loaded. Reopen this record to retry." });
+      });
+    return () => { active = false; };
+  }, [record.id, historyKey, demo]);
   async function transition(action: string) {
     if(!access.has(action==="publish"?"field_preplans.publish":action==="return"?"field_preplans.review":"field_preplans.edit")){onToast("Your account does not have permission for this action.");return;}
     setBusy(true);
@@ -731,10 +734,12 @@ export default function RecordView({
           </div>
           {demo ? (
             <p>This fictional example has no server history.</p>
-          ) : historyError ? (
-            <p role="alert">{historyError}</p>
-          ) : events.length ? (
-            events.map((e, i) => (
+          ) : !recordHistory ? (
+            <p role="status">Loading revision history…</p>
+          ) : "error" in recordHistory ? (
+            <p role="alert">{recordHistory.error}</p>
+          ) : recordHistory.events.length ? (
+            recordHistory.events.map((e, i) => (
               <div className="history-row" key={i}>
                 <span className="history-dot" />
                 <div>
@@ -753,7 +758,7 @@ export default function RecordView({
               </div>
             ))
           ) : (
-            <p>Loading revision history…</p>
+            <p>No revisions have been recorded for this preplan.</p>
           )}
         </section>
       )}
