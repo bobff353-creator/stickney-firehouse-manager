@@ -22,7 +22,7 @@ import {
 import FootprintCapture from "./footprint";
 import type { Draft } from "./editor";
 import { request } from "../lib/client";
-import { Choices, Field, Pill } from "./ui";
+import { Choices, Field } from "./ui";
 import { downloadJson } from "../lib/device";
 const sections = [
   "Building",
@@ -63,6 +63,8 @@ export default function BuildingDetailEditor({
   const [device, setDevice] = useState(false);
   const [saved, setSaved] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const outlineNotice = useRef<HTMLDivElement>(null);
+  const outlineChoices = useRef<HTMLDivElement>(null);
   const p = draft.data;
   const d = p.details || blankDetails();
   useEffect(() => {
@@ -122,6 +124,10 @@ export default function BuildingDetailEditor({
     return r.plan;
   }
   async function save(exit = false) {
+    if (outlinePending) {
+      outlineNotice.current?.focus();
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -137,6 +143,10 @@ export default function BuildingDetailEditor({
     }
   }
   async function send() {
+    if (outlinePending) {
+      outlineNotice.current?.focus();
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -181,9 +191,13 @@ export default function BuildingDetailEditor({
           className="btn ghost"
           disabled={busy}
           onClick={() => {
-            if ((!device && !saved) || outlinePending) {
+            if (outlinePending) {
+              outlineNotice.current?.focus();
+              return;
+            }
+            if (!device && !saved) {
               setError(
-                "Apply or discard any outline changes first. If device save is unavailable, save online or export before leaving.",
+                "This device could not save your draft. Save to the department or export your draft before leaving.",
               );
               return;
             }
@@ -198,6 +212,24 @@ export default function BuildingDetailEditor({
           Save to department & exit
         </button>
       </div>
+      {outlinePending && (
+        <div className="form-error" ref={outlineNotice} tabIndex={-1}>
+          <strong>Choose what to do with your outline edits</strong>
+          <p>
+            To keep the edits, check the outline against the aerial and select
+            “Use this outline in the working copy.” If the aerial is unavailable,
+            try “Retry aerial.” To leave with your previous outline, select
+            “Discard outline changes.” Then choose “Keep on this device &amp; exit.”
+          </p>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => outlineChoices.current?.focus()}
+          >
+            Go to outline choices
+          </button>
+        </div>
+      )}
       <header className="page-heading">
         <h1>Building details</h1>
         <p>{p.name}</p>
@@ -212,9 +244,7 @@ export default function BuildingDetailEditor({
             disabled={busy}
             onClick={() => {
               if (outlinePending) {
-                setError(
-                  "Apply or discard your outline changes before switching sections.",
-                );
+                outlineNotice.current?.focus();
                 return;
               }
               setTab(i);
@@ -368,6 +398,7 @@ export default function BuildingDetailEditor({
               longitude={p.longitude}
               onChange={(v) => change({ footprint: v })}
               onPendingChange={setOutlinePending}
+              choicesRef={outlineChoices}
             />
           )}
           {tab === 2 && (
@@ -888,11 +919,13 @@ export default function BuildingDetailEditor({
         <span aria-live="polite">
           {busy
             ? "Saving…"
-            : saved
-              ? "Working copy saved to cloud"
-              : device
-                ? "Device draft saved"
-                : "Device save unavailable"}
+            : outlinePending
+              ? "Outline edits not yet in the working copy"
+              : saved
+                ? "Working copy saved to cloud"
+                : device
+                  ? "Device draft saved"
+                  : "Device save unavailable"}
         </span>
         <div className="action-group">
           <button className="btn" disabled={busy} onClick={() => void save()}>

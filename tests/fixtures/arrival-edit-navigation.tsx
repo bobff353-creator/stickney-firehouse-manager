@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import QuickPreplan from '../../app/arrival/ui/quick-preplan';
+import BuildingDetailEditor from '../../app/arrival/ui/building-details';
 import Editor, {type Draft} from '../../app/arrival/ui/editor';
 import {blankPlan} from '../../app/arrival/lib/preplan';
 import {ArrivalAccess} from '../../app/arrival/access';
@@ -24,6 +25,7 @@ window.fetch=async(input,init)=>{
 function Fixture(){
  const [draft,setDraft]=useState<Draft>({id:'fixture-preplan',revision:7,kind:'quick',data:{...blankPlan(),name:'Fictional training building',address:'100 Example Street',addressConfirmed:true,scope:'quick',step:5}});
  const [dark,setDark]=useState(false);
+ const [outlineEditorOpen,setOutlineEditorOpen]=useState(true);
  const Component=draft.kind==='full'?Editor:QuickPreplan;
  return <>
  <nav className="mobile-bottom-tabs" aria-label="Primary mobile navigation"><button>Today</button><button>Schedule</button><button>More</button></nav>
@@ -37,9 +39,13 @@ function Fixture(){
     <div className="app-content">
      <main className="main editor-main">
       <ArrivalAccess.Provider value={new Set(options.has('no-photos') ? [] : ['field_preplans.manage_attachments'])}>
-       <Component key={draft.kind} initial={draft} storageKey={storageKey}
+       {options.has('outline-exit') ? (outlineEditorOpen ? <BuildingDetailEditor
+        initial={{...draft,kind:'details',section:'outline',data:{...draft.data,latitude:'41.82',longitude:'-87.77',notes:'Keep this device note'}}}
+        storageKey={storageKey} onClose={()=>setOutlineEditorOpen(false)}
+        onSaved={()=>{}} onSubmitted={()=>{}} onPhotos={()=>{}}/>
+        : <p>Exited to the preplan</p>) : <Component key={draft.kind} initial={draft} storageKey={storageKey}
         onClose={()=>location.reload()} onSaved={()=>{}} onSubmitted={()=>{}}
-        onEditDetails={(current:Draft,label:string)=>setDraft(preplanDetailDraft(current,label))}/>
+        onEditDetails={(current:Draft,label:string)=>setDraft(preplanDetailDraft(current,label))}/>}
       </ArrivalAccess.Provider>
      </main>
     </div>

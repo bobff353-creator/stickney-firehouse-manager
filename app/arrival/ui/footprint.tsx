@@ -75,6 +75,7 @@ export default function FootprintCapture({
   longitude,
   onChange,
   onPendingChange,
+  choicesRef,
 }: {
   value: Footprint | undefined;
   address: string;
@@ -82,6 +83,7 @@ export default function FootprintCapture({
   longitude: string;
   onChange: (v: Footprint | undefined) => void;
   onPendingChange: (v: boolean) => void;
+  choicesRef?: React.Ref<HTMLDivElement>;
 }) {
   const [search, setSearch] = useState(address);
   const [matches, setMatches] = useState<
@@ -692,7 +694,13 @@ export default function FootprintCapture({
                 " sq ft. The displayed estimate is recalculated from the actual polygon."
               : ""}
           </p>
-          <div className="outline-edit-actions">
+          <div
+            className="outline-edit-actions"
+            ref={choicesRef}
+            tabIndex={choicesRef ? -1 : undefined}
+            role={choicesRef ? "group" : undefined}
+            aria-label={choicesRef ? "Outline edit choices" : undefined}
+          >
             <button
               className="btn small"
               onClick={() => {

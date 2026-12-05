@@ -88,6 +88,24 @@ try {
     page.setDefaultTimeout(8500);
     try {
       await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await page.goto(fixture + "?outline-exit");
+      if (theme === "dark") await page.getByRole("button", { name: "Toggle theme" }).click();
+      await page.getByText("Device draft saved", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Trace new outline" }).click();
+      const outlineNotice = page.getByText("Choose what to do with your outline edits", { exact: true });
+      await outlineNotice.waitFor();
+      await checkContrast(outlineNotice, "Outline exit instructions");
+      const exit = page.getByRole("button", { name: "Keep on this device & exit" });
+      await exit.click();
+      assert.ok(await outlineNotice.evaluate(node => node.parentElement === document.activeElement));
+      await page.getByRole("button", { name: "Go to outline choices" }).click();
+      assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Outline edit choices");
+      await page.getByRole("button", { name: "Discard outline changes", exact: true }).click();
+      await outlineNotice.waitFor({ state: "hidden" });
+      await exit.click();
+      await page.getByText("Exited to the preplan", { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("fixture-preplan-edit-navigation")).data.notes), "Keep this device note");
+      assert.equal(await page.locator("#fixture-writes").textContent(), "");
       await page.goto(fixture + "?retry");
       await page.getByText(/details still unknown/).waitFor();
       if (theme === "dark") await page.getByRole("button", { name: "Toggle theme" }).click();
