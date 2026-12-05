@@ -385,6 +385,14 @@
 :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next p {
   color: #dce5ed;
 }
+:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next-trade {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next-trade p {
+  margin: 0;
+}
 :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next button {
   background: var(--sf-gold);
   border-color: var(--sf-gold);

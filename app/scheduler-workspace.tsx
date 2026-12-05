@@ -261,6 +261,9 @@ export default function SchedulerWorkspace({
   const view = isAdmin ? mode : "member";
   const readOnly = Boolean(testMember) || loading || busy || stale;
   const shifts = upcomingAssignments(data, employeeId, now);
+  const nextTour = shifts[0];
+  const tourStarted = Boolean(nextTour && !shiftHasNotStarted(nextTour.entryDate, nextTour.startTime, now));
+  const tradeSlot = tourStarted ? shifts.find(slot => shiftHasNotStarted(slot.entryDate, slot.startTime, now)) : nextTour;
   const offers = incomingTradeOffers(data, employeeId, now);
   const myRequests = workspaceRequests(data, employeeId);
   const review = workspaceRequests(data, employeeId, true).filter(
@@ -272,7 +275,10 @@ export default function SchedulerWorkspace({
   };
   const openSlot = (slot: ScheduleSlot) => {
     if (view === "admin") setDialog({ kind: "staff", slot });
-    else if (slot.employeeId === employeeId) setDialog({ kind: "trade", slot });
+    else if (slot.employeeId === employeeId) {
+      if (shiftHasNotStarted(slot.entryDate, slot.startTime, new Date())) setDialog({ kind: "trade", slot });
+      else setDialog({ kind: "details", slot, tradeClosed: true });
+    }
     else if (slot.status === "open") setDialog({ kind: "claim", slot });
     else setDialog({ kind: "details", slot });
   };
@@ -388,7 +394,7 @@ export default function SchedulerWorkspace({
             <>
               <div className="sf-section-heading">
                 <div>
-                  <p className="sf-eyebrow">YOUR NEXT TOUR</p>
+                  <p className="sf-eyebrow">{tourStarted ? "YOUR CURRENT TOUR" : "YOUR NEXT TOUR"}</p>
                   <h3>{viewerName || "Your schedule"}</h3>
                 </div>
                 <button
@@ -399,40 +405,33 @@ export default function SchedulerWorkspace({
                   View or edit availability
                 </button>
               </div>
-              {shifts[0] ? (
+              {nextTour ? (
                 <div className="sf-next">
                   <div>
                     <p className="sf-eyebrow">
-                      {scheduleDayLabel(shifts[0].entryDate, true)}
+                      {scheduleDayLabel(nextTour.entryDate, true)}
                     </p>
-                    <h3>{scheduleSpan(shifts[0])}</h3>
+                    <h3>{scheduleSpan(nextTour)}</h3>
                     <p>
-                      {shifts[0].role} <span aria-hidden>·</span>{" "}
+                      {nextTour.role} <span aria-hidden>·</span>{" "}
                       {
                         data.shiftTypes.find(
-                          (t) => t.id === shifts[0].shiftTypeId,
+                          (t) => t.id === nextTour.shiftTypeId,
                         )?.name
                       }
                     </p>
-                    {shifts[0].staffingReason && (
-                      <p>{shifts[0].staffingReason}</p>
+                    {nextTour.staffingReason && (
+                      <p>{nextTour.staffingReason}</p>
                     )}
                   </div>
-                  <button
-                    disabled={
-                      readOnly ||
-                      !shiftHasNotStarted(
-                        shifts[0].entryDate,
-                        shifts[0].startTime,
-                        now,
-                      )
-                    }
-                    onClick={() =>
-                      setDialog({ kind: "trade", slot: shifts[0] })
-                    }
-                  >
-                    Offer a trade <span aria-hidden>↗</span>
-                  </button>
+                  <div className="sf-next-trade">
+                    {tourStarted && <p>Trades close when a shift starts.</p>}
+                    {tradeSlot ? (
+                      <button type="button" disabled={readOnly} onClick={() => openSlot(tradeSlot)}>
+                        {tourStarted ? `Offer a trade for ${scheduleDayLabel(tradeSlot.entryDate)} · ${scheduleSpan(tradeSlot)}` : "Offer a trade"} <span aria-hidden>↗</span>
+                      </button>
+                    ) : <p>No upcoming shifts to trade.</p>}
+                  </div>
                 </div>
               ) : (
                 <Empty

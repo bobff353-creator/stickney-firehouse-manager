@@ -34,7 +34,8 @@ import type {
 } from "./scheduler-workspace-model";
 
 export type ScheduleDialogState =
-  | { kind: "trade" | "claim" | "staff" | "details"; slot: ScheduleSlot }
+  | { kind: "trade" | "claim" | "staff"; slot: ScheduleSlot }
+  | { kind: "details"; slot: ScheduleSlot; tradeClosed?: boolean }
   | { kind: "accept"; slot: ScheduleSlot; trade: ScheduleTrade }
   | { kind: "request"; availability?: ScheduleAvailability }
   | { kind: "review"; request: WorkspaceRequest }
@@ -155,6 +156,7 @@ export function ScheduleDialog(props: Props) {
           <>
             <ShiftSummary slot={state.slot} />
             <p>{state.slot.employeeName || "Open position"}</p>
+            {state.kind === "details" && state.tradeClosed && <p>Trades close when a shift starts. Choose an upcoming shift to make an offer.</p>}
             <Footer close={close} />
           </>
         )}

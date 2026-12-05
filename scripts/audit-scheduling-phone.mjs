@@ -83,6 +83,25 @@ try {
         await page.getByLabel("Shift month").selectOption("");
         assert.equal(await page.locator(".sf-slot").first().textContent(), before);
         console.log(`${width} ${colorScheme}: shift month → availability → edit → saved → same shift`);
+
+        if (width === 390) {
+          await page.clock.setFixedTime(new Date("2026-12-04T18:00:00Z"));
+          await page.goto(`${origin}/scheduler-workspace.html?member&phone-journey&current-tour&clean-trades`);
+          const next = page.locator(".sf-next");
+          assert.ok(await next.getByText("Trades close when a shift starts.").isVisible());
+          const offer = next.getByRole("button", { name: /Offer a trade for .*Dec 5/ });
+          await offer.click();
+          const trade = page.getByRole("dialog", { name: "Offer a trade" });
+          assert.ok(await trade.getByText(/Dec 5/).isVisible());
+          assert.ok(await trade.getByRole("button", { name: "Post trade offer" }).isEnabled());
+          await trade.getByRole("button", { name: "Close dialog" }).click();
+          await page.locator(".sf-slot").first().click();
+          const current = page.getByRole("dialog", { name: "Shift details" });
+          assert.ok(await current.getByText(/Trades close when a shift starts/).isVisible());
+          assert.equal(await current.getByRole("button", { name: "Post trade offer" }).count(), 0);
+          assert.deepEqual(JSON.parse(await page.locator("#fixture-writes").textContent()), []);
+          console.log(`${width} ${colorScheme}: started tour explains the rule and the dated trade button opens the future shift`);
+        }
       } finally {
         await context.close();
       }

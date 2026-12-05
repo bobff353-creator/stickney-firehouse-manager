@@ -85,6 +85,9 @@ const slots = [
   ...Array.from({ length: 60 }, (_, i) => slot("open-" + i, i + 4, null)),
 ];
 const params = new URLSearchParams(location.search);
+if (params.has("current-tour")) {
+  slots.unshift({ ...slot("current", 0, "fixture-member"), startTime: "00:00", endTime: "00:00" });
+}
 const data = {
   today,
   viewer: {
