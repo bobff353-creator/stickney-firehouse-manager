@@ -5,7 +5,34 @@ import {mapGroups,type MapItem,type MapView,type Basemap} from '../lib/overview'
 import {Maximize2} from 'lucide-react';
 import {HYDRANT_MARKER_SVG,hydrantColor} from '../lib/map-icons';
 import {satelliteTileUrl} from '../lib/map-basemap';
-export default function OverviewMap({items,selected,onSelect,view,onViewChange,fitKey,basemap,onBasemapChange}:{basemap:Basemap;onBasemapChange:(v:Basemap)=>void;fitKey:string;items:MapItem[];selected:string|null;onSelect:(id:string)=>void;view?:MapView;onViewChange:(v:MapView)=>void}){
+import {request} from '../lib/client';
+import GoogleOverviewMap from './overview-google-map';
+
+export type OverviewMapProps={basemap:Basemap;onBasemapChange:(v:Basemap)=>void;fitKey:string;items:MapItem[];selected:string|null;onSelect:(id:string)=>void;view?:MapView;onViewChange:(v:MapView)=>void};
+
+export default function OverviewMap({signedIn, ...props}:OverviewMapProps & {signedIn:boolean}){
+ const [provider,setProvider]=useState<{apiKey:string}| 'backup' | null>(null);
+ const [backupChosen,setBackupChosen]=useState(false);
+ useEffect(()=>{
+  if(!signedIn)return;
+  let active=true;
+  request<{configured:boolean;apiKey?:string}>('/api/maps-config',{signal:AbortSignal.timeout(5000)})
+   .then(result=>{if(active)setProvider(result.configured&&result.apiKey?{apiKey:result.apiKey}:'backup');})
+   .catch(()=>{if(active)setProvider('backup');});
+  return ()=>{active=false;};
+ },[signedIn]);
+ if(!signedIn||backupChosen||provider==='backup')return <>
+  {signedIn&&<p className="map-provider-message" role="status">Backup map · {props.basemap==='street'?'OpenStreetMap':'Cook County aerials'}</p>}
+  <LeafletOverviewMap {...props}/>
+ </>;
+ const useBackup=()=>setBackupChosen(true);
+ return <>
+  <div className="map-provider-message"><span role="status">{provider?'Google Maps':'Checking Google Maps availability…'}</span><button type="button" className="btn small" onClick={useBackup}>Use backup map</button></div>
+  {provider?<GoogleOverviewMap {...props} apiKey={provider.apiKey} onUnavailable={useBackup}/>:<div className="overview-map map-loading" role="status">Loading map…</div>}
+ </>;
+}
+
+function LeafletOverviewMap({items,selected,onSelect,view,onViewChange,fitKey,basemap,onBasemapChange}:OverviewMapProps){
  const host=useRef<HTMLDivElement>(null),map=useRef<Leaflet.Map|null>(null),layers=useRef<Leaflet.LayerGroup|null>(null),baseLayer=useRef<Leaflet.TileLayer|null>(null),api=useRef<typeof Leaflet|null>(null),initialView=useRef(view),select=useRef(onSelect),saveView=useRef(onViewChange),previousFitKey=useRef(fitKey),previousFitSignature=useRef(""),[zoom,setZoom]=useState(view?.zoom||14),[ready,setReady]=useState(false),[error,setError]=useState(''),[tilesFailed,setTilesFailed]=useState(false);
  useEffect(()=>{select.current=onSelect;saveView.current=onViewChange;},[onSelect,onViewChange]);
  useEffect(()=>{let cancelled=false;let resize:ResizeObserver|undefined;

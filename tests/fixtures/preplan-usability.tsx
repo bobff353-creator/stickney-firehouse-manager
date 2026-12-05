@@ -7,6 +7,7 @@ import {WorkspaceGuide} from '../../app/portal-wayfinding';
 import '../../app/arrival/arrival.css';
 const params=new URL(location.href).searchParams;
 const phoneOverview=params.has('phone-overview');
+const googleMap=params.has('google-map');
 if(phoneOverview) {
  localStorage.setItem('stickney-arrival-theme',params.get('theme')==='dark'?'dark':'light');
  await import('../../app/globals.css');
@@ -20,9 +21,18 @@ const data={...blankPlan(),name:'Fictional training market',address:'100 Example
 const now=new Date().toISOString();
 const records:PlanRecord[]=[{id:'fixture-market',name:data.name,address:data.address,working:structuredClone(data),published:structuredClone(data),status:'published',revision:3,publishedRevision:2,publishedAt:now,updatedAt:now,createdAt:now},{id:'fixture-review',name:'Fictional review building',address:'200 Example Street',working:{...structuredClone(data),name:'Fictional review building',address:'200 Example Street'},published:null,status:'review',revision:1,publishedRevision:null,publishedAt:null,updatedAt:now,createdAt:now}];
 if(phoneOverview) records[1].working.hazardNotes='Fictional hazard note. '.repeat(40);
+if(googleMap) {
+ const building=records[0].published!;
+ building.latitude='41.818';
+ building.longitude='-87.778';
+ building.footprint={rings:[[[-87.779,41.817],[-87.777,41.817],[-87.777,41.819],[-87.779,41.819]]],source:'source-import',sourceId:null,sourceYear:'',checkedAt:null,checked:false,sourceAreaSqFt:null};
+ records[1].working.latitude='41.95';
+ records[1].working.longitude='-87.6';
+}
 let writes=0;
 window.fetch=async(input,options)=>{
  const url=new URL(String(input),'http://fixture.test'),path=url.pathname;
+ if(path==='/api/maps-config')return Response.json(googleMap?{configured:true,apiKey:'fictional-maps-test-key'}:{configured:false});
  if(!path.startsWith('/api/arrival/'))throw Error('Fixture blocks external requests');
  if(options?.method&&options.method!=='GET'){
   const fail=document.getElementById('fixture-fail') as HTMLInputElement;
@@ -43,7 +53,7 @@ window.fetch=async(input,options)=>{
  }
  if(path==='/api/arrival/plans')return Response.json({plans:role==='reader'?records.filter(r=>r.published):records});
  if(path.startsWith('/api/arrival/plans/'))return Response.json({plan:records.find(r=>r.id===path.split('/')[4]),events:[]});
- if(path==='/api/arrival/hydrants')return Response.json({hydrants:[],limited:false});
+ if(path==='/api/arrival/hydrants')return Response.json({hydrants:googleMap?[{id:'fixture-hydrant',recordId:'fixture-hydrant',revision:1,number:'101',address:'Example Street',latitude:41.82,longitude:-87.775,status:'Out of service',reportedFlow:800,flowSourceDate:null,statusSourceDate:null,notes:'',sources:[]}]:[],limited:false});
  if(path==='/api/arrival/imports')return Response.json({records:[],limited:false});
  if(path.startsWith('/api/arrival/observations'))return Response.json({observations:[],limited:false});
  return Response.json({error:'Unknown fictional request: '+path},{status:404});

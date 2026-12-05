@@ -5,10 +5,13 @@ import { useEffect, useRef, useState } from "react";
 type Point = { lat: number; lng: number };
 type GoogleCenter = { lat(): number; lng(): number };
 type GoogleListener = { remove(): void };
+type GoogleBounds = { extend(point: Point): GoogleBounds };
+type GoogleMarker = { addListener(event: string, handler: () => void): GoogleListener; setMap(map: GoogleMapInstance | null): void };
 type GoogleMapInstance = {
   addListener(event: string, handler: () => void): GoogleListener;
   getCenter(): GoogleCenter | undefined;
   getZoom(): number | undefined;
+  fitBounds(bounds: GoogleBounds, padding: number): void;
   setCenter(center: Point): void;
   setMapTypeId(mapTypeId: string): void;
   setOptions(options: Record<string, unknown>): void;
@@ -17,6 +20,11 @@ type GoogleMapInstance = {
 type GoogleMapsApi = {
   maps: {
     Map: new (element: HTMLElement, options: Record<string, unknown>) => GoogleMapInstance;
+    LatLngBounds: new () => GoogleBounds;
+    Marker: new (options: Record<string, unknown>) => GoogleMarker;
+    Polygon: new (options: Record<string, unknown>) => { setMap(map: GoogleMapInstance | null): void };
+    Size: new (width: number, height: number) => object;
+    Point: new (x: number, y: number) => object;
     Geocoder?:new()=>{geocode:(request:{address:string;region:string},callback:(results:{geometry:{location:GoogleCenter}}[]|null,status:string)=>void)=>void};
   };
 };
@@ -36,31 +44,45 @@ export function geocodeOnFieldMap(address:string):Promise<Point>{
 }
 
 let loader: Promise<GoogleMapsApi> | null = null;
+let authorizationFailed = false;
 const authenticationFailureListeners = new Set<() => void>();
 const cleanMapStyles = [
   { featureType: "poi", elementType: "all", stylers: [{ visibility: "off" }] },
   { featureType: "transit.station", elementType: "all", stylers: [{ visibility: "off" }] },
 ];
 
-function loadGoogleMaps(apiKey: string) {
-  if (window.google?.maps?.Map) return Promise.resolve(window.google);
+export function subscribeGoogleMapFailure(listener: () => void) {
+  authenticationFailureListeners.add(listener);
+  return () => { authenticationFailureListeners.delete(listener); };
+}
+
+export function loadGoogleMaps(apiKey: string) {
+  if (authorizationFailed) return Promise.reject(new Error("Google Maps key authorization failed."));
   if (loader) return loader;
+  if (window.google?.maps?.Map) return Promise.resolve(window.google);
   loader = new Promise<GoogleMapsApi>((resolve, reject) => {
     const callbackName = "__stickneyGoogleMapsReady";
     const callbackWindow = window as unknown as Window & Record<string, unknown>;
+    const fail = (message: string) => {
+      window.clearTimeout(timeout);
+      reject(new Error(message));
+    };
+    const timeout = window.setTimeout(() => fail("Google Maps took too long to load."), 10000);
     callbackWindow.gm_authFailure = () => {
+      authorizationFailed = true;
       authenticationFailureListeners.forEach((listener) => listener());
-      reject(new Error("Google Maps key authorization failed."));
+      fail("Google Maps key authorization failed.");
     };
     callbackWindow[callbackName] = () => {
+      window.clearTimeout(timeout);
       if (window.google?.maps?.Map) resolve(window.google);
-      else reject(new Error("Google Maps did not initialize."));
+      else fail("Google Maps did not initialize.");
     };
     const script = document.createElement("script");
     script.id = "stickney-google-maps-loader";
     script.async = true;
     script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&loading=async&callback=${callbackName}&v=weekly`;
-    script.onerror = () => reject(new Error("Google Maps could not be loaded."));
+    script.onerror = () => fail("Google Maps could not be loaded.");
     document.head.appendChild(script);
   });
   return loader;

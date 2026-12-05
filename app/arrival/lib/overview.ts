@@ -15,7 +15,7 @@ export function planPosition(p:PlanData):[number,number]|null {
 export function overviewItems(plans:PlanRecord[],hydrants:HydrantRecord[]):MapItem[]{
  return [...plans.map(r=>{const p=r.published||r.working;return {id:'plan:'+r.id,kind:'building' as const,name:p.name||r.name,address:p.city&&p.address.toLowerCase().includes(p.city.toLowerCase())?p.address:[p.address,p.city].filter(Boolean).join(', '),position:planPosition(p),status:r.published?'Published':r.status==='review'?'For review':'Draft',plan:r};}),...hydrants.map(h=>({id:'hydrant:'+h.id,kind:'hydrant' as const,name:'Hydrant '+(h.number||'· unnumbered'),address:h.address,position:h.latitude!==null&&h.longitude!==null?[h.latitude,h.longitude] as [number,number]:null,status:h.status,hydrant:h}))];
 }
-export function filterOverview(items:MapItem[],s:OverviewState){
+export function filterOverview(items:MapItem[],s:Pick<OverviewState,'query'|'filter'|'buildings'|'hydrants'>){
  const q=s.query.trim().toLowerCase();
  return items.filter(i=>(i.kind==='building'?s.buildings:s.hydrants)&&(!q||(i.name+' '+i.address+' '+i.status).toLowerCase().includes(q))&&(s.filter==='all'||s.filter==='out'&&i.kind==='hydrant'&&i.status==='Out of service'||s.filter==='published'&&i.kind==='building'&&!!i.plan?.published||s.filter==='draft'&&i.kind==='building'&&!i.plan?.published&&i.plan?.status==='draft'||s.filter==='review'&&i.kind==='building'&&i.plan?.status==='review'));
 }

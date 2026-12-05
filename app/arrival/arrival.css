@@ -5294,6 +5294,15 @@
 #portal-workspace .arrival-app .map-building-selection .map-open.primary {
   margin-block: 0 12px;
 }
+#portal-workspace .arrival-app .map-provider-message {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin:0 0 8px;
+  color:var(--muted);
+  font-size:13px;
+}
 #portal-workspace .arrival-app .map-building-selection .map-hazard > span {
   display: block;
   min-width: 0;

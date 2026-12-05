@@ -26,6 +26,57 @@ async function checkContrast(locator, label) {
   assert.ok(ratio >= 4.5, `${label} must reach 4.5:1, got ${ratio.toFixed(2)}:1`);
   return ratio.toFixed(2);
 }
+function mockGoogleMaps(satelliteLoads) {
+  class Events {
+    events = new Map();
+    addListener(name, listener) {
+      const group = this.events.get(name) ?? new Set();
+      this.events.set(name, group);
+      group.add(listener);
+      return { remove: () => group.delete(listener) };
+    }
+    emit(name) { this.events.get(name)?.forEach(listener => listener()); }
+  }
+  class MockMap extends Events {
+    constructor(element, {center, zoom, mapTypeId}) {
+      super();
+      this.element = element;
+      this.center = center;
+      this.zoom = zoom;
+      this.setMapTypeId(mapTypeId);
+      queueMicrotask(() => { this.emit("tilesloaded"); this.emit("idle"); });
+    }
+    setMapTypeId(value) {
+      this.element.dataset.mockMapType = value;
+      if (value !== "satellite" || satelliteLoads) queueMicrotask(() => this.emit("tilesloaded"));
+    }
+    getCenter() { return { lat: () => this.center.lat, lng: () => this.center.lng }; }
+    getZoom() { return this.zoom; }
+    setCenter(value) { this.center = value; queueMicrotask(() => this.emit("idle")); }
+    setZoom(value) { this.zoom = value; queueMicrotask(() => this.emit("idle")); }
+    fitBounds() { this.element.dataset.mockFit = "true"; this.setZoom(15); }
+  }
+  class Marker extends Events {
+    constructor({map, title}) {
+      super();
+      this.button = document.createElement("button");
+      this.button.textContent = title;
+      this.button.addEventListener("click", () => this.emit("click"));
+      map.element.append(this.button);
+    }
+    setMap() { this.button.remove(); }
+  }
+  class Polygon {
+    constructor({map}) {
+      this.outline = document.createElement("span");
+      this.outline.dataset.mockOutline = "true";
+      map.element.append(this.outline);
+    }
+    setMap() { this.outline.remove(); }
+  }
+  window.google = { maps: { Map: MockMap, Marker, Polygon, LatLngBounds: class { extend() {} }, Size: class {}, Point: class {} } };
+  window.__stickneyGoogleMapsReady();
+}
 let browser;
 try {
   await server.listen();
@@ -143,6 +194,46 @@ try {
     } finally {
       await page.close();
     }
+  }
+  for (const scenario of ["network error", "authorization failure", "manual backup", "imagery timeout"]) {
+    const page=await browser.newPage({viewport:{width:390,height:844}});
+    try {
+      let scriptLoads=0;
+      await page.route("**/*", route => {
+        const url=new URL(route.request().url());
+        if(url.origin===origin) return route.continue();
+        if(url.origin==="https://maps.googleapis.com"&&url.pathname==="/maps/api/js") {
+          scriptLoads++;
+          assert.equal(url.searchParams.get("key"),"fictional-maps-test-key");
+          if(scenario==="network error") return route.abort();
+          return route.fulfill({contentType:"application/javascript",body:`(${mockGoogleMaps.toString()})(${scenario!=="imagery timeout"});`});
+        }
+        return route.abort();
+      });
+      if(scenario==="imagery timeout") await page.clock.install();
+      await page.goto(`${origin}/tests/fixtures/preplan-usability.html?phone-overview&google-map`);
+      if(scenario!=="network error") {
+        const map=page.getByRole("region",{name:"Buildings and hydrants map"});
+        await page.getByRole("button",{name:"Hydrant 101 · Out of service",exact:true}).waitFor();
+        assert.equal(await map.locator("[data-mock-outline]").count(),1);
+        await page.getByRole("button",{name:"Satellite",exact:true}).click();
+        assert.equal(await map.getAttribute("data-mock-map-type"),"satellite");
+        await page.getByRole("button",{name:"Fictional training market · Published",exact:true}).click();
+        await page.getByRole("complementary",{name:"Selected record"}).getByRole("heading",{name:"Fictional training market"}).waitFor();
+        if(scenario==="authorization failure") await page.evaluate(()=>window.gm_authFailure());
+        else if(scenario==="manual backup") await page.getByRole("button",{name:"Use backup map"}).click();
+        else await page.clock.fastForward(12500);
+        await page.getByText(/Backup map · Cook County aerials/).waitFor();
+        await page.getByRole("complementary",{name:"Selected record"}).getByRole("heading",{name:"Fictional training market"}).waitFor();
+      } else await page.getByText(/Backup map · OpenStreetMap/).waitFor();
+      await page.waitForFunction(()=>{
+        const button=document.querySelector('.overview-map-wrap .map-fit');
+        return button && !button.disabled;
+      });
+      assert.equal(await page.locator("#fixture-writes").textContent(),"0");
+      assert.equal(scriptLoads,1);
+      console.log(`Google map (simulated ${scenario}): saved overlays and selectable backup, no writes or external API calls`);
+    } finally {await page.close();}
   }
 } finally {
   await browser?.close();
