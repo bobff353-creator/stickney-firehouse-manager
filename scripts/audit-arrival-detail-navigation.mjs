@@ -36,6 +36,13 @@ try {
       await roof.fill("Fictional verified roof");
       if (width === 390) await page.screenshot({ path: `${output}/${theme}-field.png` });
       const save = page.getByRole("button", { name: "Save draft & return to review" });
+      if (width <= 760) assert.ok(await save.evaluate(button => {
+        const bounds = button.getBoundingClientRect();
+        const tabs = document.querySelector(".mobile-bottom-tabs").getBoundingClientRect();
+        return bounds.bottom <= tabs.top && button.contains(document.elementFromPoint(
+          bounds.left + bounds.width / 2, bounds.top + bounds.height / 2,
+        ));
+      }), "The mobile portal navigation must leave the Save button fully tappable");
       await save.click();
       await page.getByRole("alert").getByText(/Fictional save failed/).waitFor();
       assert.equal(await roof.inputValue(), "Fictional verified roof");

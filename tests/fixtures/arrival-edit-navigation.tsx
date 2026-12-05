@@ -25,7 +25,9 @@ function Fixture(){
  const [draft,setDraft]=useState<Draft>({id:'fixture-preplan',revision:7,kind:'quick',data:{...blankPlan(),name:'Fictional training building',address:'100 Example Street',addressConfirmed:true,scope:'quick',step:5}});
  const [dark,setDark]=useState(false);
  const Component=draft.kind==='full'?Editor:QuickPreplan;
- return <div id="portal-workspace">
+ return <>
+ <nav className="mobile-bottom-tabs" aria-label="Primary mobile navigation"><button>Today</button><button>Schedule</button><button>More</button></nav>
+ <div id="portal-workspace">
   <div className="arrival-app" data-theme={dark?'dark':'light'}>
    <p>Fictional local test. No department records or server saves.</p>
    <output id="fixture-writes"/>
@@ -43,6 +45,6 @@ function Fixture(){
     </div>
    </div>
   </div>
- </div>;
+ </div></>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture/>);

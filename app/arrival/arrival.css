@@ -3876,14 +3876,17 @@
   }
 }
 @media (max-width: 760px) {
+  body:has(.mobile-bottom-tabs) #portal-workspace .arrival-app {
+    --preplan-mobile-nav-height: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
   #portal-workspace .arrival-app .editing .main {
-    padding-bottom: 125px;
+    padding-bottom: calc(125px + var(--preplan-mobile-nav-height, 0px));
   }
   #portal-workspace .arrival-app .editor-footer {
     position: fixed;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--preplan-mobile-nav-height, 0px);
     z-index: 30;
     border-radius: 0;
     padding: 13px 20px calc(13px + env(safe-area-inset-bottom));
@@ -3893,14 +3896,22 @@
   #portal-workspace .arrival-app .editor-footer > span {
     display: none;
   }
+  body:has(.mobile-bottom-tabs) #portal-workspace .arrival-app .editor-footer {
+    padding-bottom: 13px;
+  }
   #portal-workspace .arrival-app .editor-footer > .btn.primary {
     margin-left: auto;
   }
   #portal-workspace .arrival-app .editor-card .form-error {
-    scroll-margin-bottom: 100px;
+    scroll-margin-bottom: calc(100px + var(--preplan-mobile-nav-height, 0px));
   }
   #portal-workspace .arrival-app .editing :is(input, textarea, button, select, summary) {
-    scroll-margin-bottom: 100px;
+    scroll-margin-bottom: calc(100px + var(--preplan-mobile-nav-height, 0px));
+  }
+}
+@media (max-width: 680px) {
+  body:has(.mobile-bottom-tabs) #portal-workspace .arrival-app {
+    --preplan-mobile-nav-height: calc(70px + env(safe-area-inset-bottom, 0px));
   }
 }
 @media (max-height: 820px) {
