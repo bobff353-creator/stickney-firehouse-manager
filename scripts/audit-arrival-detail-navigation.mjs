@@ -61,6 +61,40 @@ try {
       assert.equal(await page.locator(".quick-card").getByRole("button", { name: /side photo Edit/ }).count(), 0);
       assert.ok(await page.locator(".quick-card").getByText("C-side photo", { exact: true }).isVisible());
       console.log(`${width} ${theme}: exact fields, photo slots, draft save retry, and attachment permissions`);
+
+      await page.goto(`${origin}/tests/fixtures/preplan-usability.html?phone-overview&theme=${theme}`);
+      const search = page.getByRole("searchbox", { name: "Search map and list" });
+      await search.waitFor();
+      if (width === 390) {
+        const guide = page.getByRole("region", { name: "Start, save and next step" });
+        assert.equal(await guide.count(), 0);
+        assert.ok(await search.evaluate(input => input.getBoundingClientRect().bottom < document.querySelector(".mobile-bottom-tabs").getBoundingClientRect().top));
+        const help = page.getByLabel("Help: next steps, saving and notifications");
+        await help.click();
+        assert.equal(await guide.count(), 1);
+        await help.click();
+      }
+      await search.fill("Fictional review building");
+      const list = page.getByRole("button", { name: "List", exact: true });
+      if (width === 390) assert.equal(await list.getAttribute("aria-pressed"), "true");
+      else await list.click();
+      await page.getByRole("button", { name: /^Fictional review building/ }).click();
+      const selection = page.getByRole("complementary", { name: "Selected record" });
+      const open = selection.getByRole("button", { name: "Open preplan" });
+      assert.ok(await selection.getByText(/Working draft/).isVisible());
+      assert.ok(await selection.getByText(/Fictional hazard note/).isVisible());
+      if (width === 390) {
+        assert.ok(await open.evaluate(button => {
+          const r = button.getBoundingClientRect();
+          const nav = document.querySelector(".mobile-bottom-tabs").getBoundingClientRect();
+          return r.top >= 0 && r.bottom < nav.top && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }), "Open preplan is tappable immediately, even with a long hazard note");
+        await page.screenshot({ path: `${output}/${theme}-overview.png` });
+      }
+      await open.click();
+      await page.locator(".record-page").getByRole("heading", { name: "Fictional review building" }).waitFor();
+      assert.equal(await page.locator("#fixture-writes").textContent(), "0");
+      console.log(`${width} ${theme}: find and open a saved preplan without a write`);
     } finally {
       await page.close();
     }

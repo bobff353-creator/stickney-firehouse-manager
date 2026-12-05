@@ -5265,4 +5265,39 @@
 #portal-workspace .arrival-app :is(.record-page,.unknown-box) .tags .unknown-edit-link>svg { grid-column:2; grid-row:1/3; }
 #portal-workspace .arrival-app :is(.record-page,.unknown-box) .tags .unknown-edit-link:focus-visible,
 #portal-workspace .arrival-app [data-preplan-detail]:focus { outline:3px solid var(--ink); outline-offset:3px; }
+#portal-workspace .arrival-app {
+  --preplan-preview-surface: var(--surface);
+  --preplan-preview-ink: var(--ink);
+  --preplan-preview-muted: var(--muted);
+  --preplan-preview-status: var(--green);
+}
+#portal-workspace .arrival-app .map-building-selection {
+  --surface: var(--preplan-preview-surface);
+  --ink: var(--preplan-preview-ink);
+  --muted: var(--preplan-preview-muted);
+  --green: var(--preplan-preview-status);
+  color: var(--ink);
+}
+#portal-workspace .arrival-app .map-building-selection :is(h2, .map-selection-title .icon-button) {
+  color: var(--ink);
+}
+#portal-workspace .arrival-app .map-building-selection .map-open.primary {
+  margin-block: 0 12px;
+}
+#portal-workspace .arrival-app .map-building-selection .map-hazard > span {
+  display: block;
+  min-width: 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  #portal-workspace .arrival-app .overview-content.has-selection .map-building-selection {
+    bottom: calc(12px + var(--preplan-mobile-nav-height, 0px));
+  }
+}
+@media (min-width: 761px) and (max-width: 980px) {
+  body:has(.mobile-bottom-tabs) #portal-workspace .arrival-app .overview-content.has-selection .map-building-selection {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+}
 @media(max-width:760px){#portal-workspace .arrival-app .editor-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}#portal-workspace .arrival-app .editor-top>.save-state{grid-column:1/-1;grid-row:2}#portal-workspace .arrival-app .editor-top>.btn{font-size:13px;width:100%;padding:10px}#portal-workspace .arrival-app .page-heading.with-action>.action-group{display:flex;flex-wrap:wrap;gap:8px}}
