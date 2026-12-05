@@ -2,13 +2,15 @@ import { planSchema, steps, systemLabels } from "./preplan.ts";
 import type { Draft } from "../ui/editor";
 
 export function preplanDetailDestination(label: string) {
+  const photo = /^[ABCD]-side photo$/.test(label);
+  const system = Object.values(systemLabels).some(name => label === name || label === `${name} location`);
   let step = 5;
-  if (/^[ABCD]-side photo$/.test(label)) step = 4;
-  else if (Object.values(systemLabels).some(name => label === name || label === `${name} location`) || label === "Hazards") step = 3;
+  if (photo) step = 4;
+  else if (system || label === "Hazards") step = 3;
   else if (["Water supply", "Emergency contact", "Main entrance"].includes(label)) step = 2;
   else if (["Construction", "Roof", "Floor count", "Basement", "Occupancy", "Occupant / rescue considerations"].includes(label)) step = 1;
   else if (["Building", "Address", "Location"].includes(label)) step = 0;
-  return { step, section: steps[step] };
+  return { step, section: steps[step], target: step === 5 ? "" : label === "Location" ? "Address" : label, photo };
 }
 
 export function preplanDetailDraft(draft: Draft, label: string): Draft {

@@ -76,13 +76,15 @@ export function Field({
   label,
   help,
   children,
+  detail,
 }: {
   label: string;
   help?: string;
   children: ReactNode;
+  detail?: string;
 }) {
   return (
-    <label className="field">
+    <label className="field" data-preplan-detail={detail} tabIndex={detail ? -1 : undefined}>
       <span>{label}</span>
       {children}
       {help && <small>{help}</small>}
@@ -95,15 +97,17 @@ export function Choices({
   options,
   onChange,
   help,
+  detail,
 }: {
   label: string;
   value: string;
   options: string[];
   onChange: (v: string) => void;
   help?: string;
+  detail?: string;
 }) {
   return (
-    <fieldset className="choice-field">
+    <fieldset className="choice-field" data-preplan-detail={detail} tabIndex={detail ? -1 : undefined}>
       <legend>{label}</legend>
       {help && <p className="field-help">{help}</p>}
       <div className="choices">

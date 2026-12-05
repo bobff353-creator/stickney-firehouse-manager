@@ -5,11 +5,16 @@ import { preplanDetailDestination, preplanDetailDraft, restoreEditorDraft } from
 
 test('every unknown detail opens an editable section, including all photo sides', () => {
   const plan = blankPlan();
-  for (const label of unknowns(plan)) assert.notEqual(preplanDetailDestination(label).step, 5, label);
+  for (const label of unknowns(plan)) assert.equal(preplanDetailDestination(label).target, label);
   for (const label of ['Construction','Roof','Basement','Occupant / rescue considerations']) assert.equal(preplanDetailDestination(label).step, 1);
   for (const label of ['Fire department connection (FDC)','Gas shutoff','Electrical shutoff','Fire sprinklers location']) assert.equal(preplanDetailDestination(label).step, 3);
   assert.equal(preplanDetailDestination('Emergency contact').step, 2);
-  for (const side of ['A','B','C','D']) assert.equal(preplanDetailDestination(`${side}-side photo`).step, 4);
+  for (const side of ['A','B','C','D']) {
+    const detail = preplanDetailDestination(`${side}-side photo`);
+    assert.equal(detail.step, 4);
+    assert.equal(detail.photo, true);
+    assert.equal(detail.target, `${side}-side photo`);
+  }
 });
 
 test('opening full details preserves the current unsaved draft, IDs, revisions and photos over stale device data', () => {

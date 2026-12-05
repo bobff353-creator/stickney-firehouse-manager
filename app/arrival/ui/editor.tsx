@@ -30,7 +30,7 @@ import {
 import { Choices, Field, Pill, StepHint } from "./ui";
 import { request } from "../lib/client";
 import { downloadJson } from "../lib/device";
-import { restoreEditorDraft } from "../lib/edit-navigation";
+import { preplanDetailDestination, restoreEditorDraft } from "../lib/edit-navigation";
 import {useArrivalAccess} from '../access';
 export type Draft = {
   id: string;
@@ -76,6 +76,7 @@ export default function Editor({
   const [pin, setPin] = useState("");
   const [uploadSide, setUploadSide] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
+  const fields = useRef<HTMLFieldSetElement>(null);
   const errorBox = useRef<HTMLDivElement>(null);
   const [localAvailable, setLocalAvailable] = useState(true);
   function showError(message: string) {
@@ -92,6 +93,8 @@ export default function Editor({
   const p = draft.data;
   const photosOnly = initial.kind === "photos";
   const step = photosOnly ? 4 : p.step;
+  const destination = preplanDetailDestination(draft.detailTarget || "");
+  const activeDetail = destination.step === step ? destination.target : "";
   const pending = blockers(p);
   const u = unknowns(p);
   useEffect(() => {
@@ -114,13 +117,20 @@ export default function Editor({
     }
   }, [error]);
   useEffect(() => {
+    const target = activeDetail && Array.from(fields.current?.querySelectorAll<HTMLElement>("[data-preplan-detail]") || [])
+      .find(element => element.dataset.preplanDetail === activeDetail);
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "center", behavior: "instant" });
+      return;
+    }
     title.current?.focus();
     if (window.innerWidth <= 760)
       title.current
         ?.closest("header")
         ?.scrollIntoView({ block: "start", behavior: "instant" });
     else window.scrollTo({ top: 0, behavior: "instant" });
-  }, [step]);
+  }, [step, activeDetail]);
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
       if (!cloudSaved && !localAvailable) {
@@ -195,7 +205,7 @@ export default function Editor({
       setBusy(false);
     }
   }
-  async function next() {
+  async function next(review = false) {
     const failures = pending.filter((x) => x.step === step);
     if (failures.length) {
       showError(failures.map((x) => x.text).join(" "));
@@ -204,7 +214,7 @@ export default function Editor({
     setBusy(true);
     showError("");
     try {
-      await persist({ ...p, step: Math.min(5, step + 1) });
+      await persist({ ...p, step: review ? 5 : Math.min(5, step + 1) });
     } catch (e) {
       showError((e as Error).message);
     } finally {
@@ -327,7 +337,7 @@ export default function Editor({
         >
           <ArrowLeft size={17} /> Keep on this device & exit
         </button>
-        <div className="save-state">
+        <div className="save-state" role="status">
           <span className={cloudSaved ? "status-dot" : "status-dot amber"} />
           {busy
             ? "Saving…"
@@ -348,7 +358,7 @@ export default function Editor({
             {draft.revision === null ? "NEW PREPLAN" : "WORKING COPY"}
           </div>
           <h1>{p.name || "One building. One clear plan."}</h1>
-          <p>{initial.kind === "full" ? `Edit ${initial.detailTarget || "all preplan details"}. Use the section buttons below to update building information, systems, contacts, and photos.` : "Record what you see. We’ll guide the next step."}</p>
+          <p>{activeDetail ? `Updating ${activeDetail}.` : initial.kind === "full" ? "Use the section buttons to update building information, systems, contacts, and photos." : "Record what you see. We’ll guide the next step."}</p>
         </div>
         {!photosOnly && <Pill tone="orange">Step {step + 1} of 6</Pill>}
       </div>
@@ -409,6 +419,7 @@ export default function Editor({
             </p>
           </header>
           <fieldset
+            ref={fields}
             disabled={busy}
             className="form-body"
             aria-label={steps[step]}
@@ -416,6 +427,7 @@ export default function Editor({
             {step === 0 && (
               <>
                 <Field
+                  detail="Building"
                   label="Building or business name"
                   help="Use the name crews will recognize."
                 >
@@ -427,7 +439,7 @@ export default function Editor({
                     maxLength={200}
                   />
                 </Field>
-                <Field label="Street address">
+                <Field label="Street address" detail="Address">
                   <input
                     autoComplete="street-address"
                     value={p.address}
@@ -531,6 +543,7 @@ export default function Editor({
             {step === 1 && (
               <>
                 <Choices
+                  detail="Occupancy"
                   label="Primary occupancy"
                   value={p.occupancy}
                   options={[
@@ -547,6 +560,7 @@ export default function Editor({
                 />
                 <div className="form-grid">
                   <Field
+                    detail="Floor count"
                     label="Floors above ground"
                     help="Leave blank if unknown."
                   >
@@ -560,7 +574,7 @@ export default function Editor({
                       onChange={(e) => update("floors", e.target.value)}
                     />
                   </Field>
-                  <Field label="Construction type">
+                  <Field label="Construction type" detail="Construction">
                     <select
                       value={p.construction}
                       onChange={(e) => update("construction", e.target.value)}
@@ -579,6 +593,7 @@ export default function Editor({
                   </Field>
                 </div>
                 <Choices
+                  detail="Basement"
                   label="Is there a basement?"
                   options={["Yes", "No", "Unknown"]}
                   value={p.basement}
@@ -587,6 +602,7 @@ export default function Editor({
                   }
                 />
                 <Field
+                  detail="Roof"
                   label="Roof construction / features"
                   help="Only record what you can verify."
                 >
@@ -598,6 +614,7 @@ export default function Editor({
                   />
                 </Field>
                 <Field
+                  detail="Occupant / rescue considerations"
                   label="Occupant / rescue considerations"
                   help="Example: sleeping rooms, mobility assistance, upper-floor classrooms. Leave blank if unknown."
                 >
@@ -614,6 +631,7 @@ export default function Editor({
             {step === 2 && (
               <>
                 <Field
+                  detail="Main entrance"
                   label="Main entrance / A-side location"
                   help="If unverified, enter Unknown."
                 >
@@ -640,6 +658,7 @@ export default function Editor({
                   <span>WATER SUPPLY</span>
                 </div>
                 <Field
+                  detail="Water supply"
                   label="Hydrant / water-source location"
                   help="Describe a verified source, or enter Unknown. A nearby hydrant does not establish available flow."
                 >
@@ -690,7 +709,7 @@ export default function Editor({
                   <span>EMERGENCY CONTACT · OPTIONAL</span>
                 </div>
                 <div className="form-grid">
-                  <Field label="Contact name / role">
+                  <Field label="Contact name / role" detail="Emergency contact">
                     <input
                       value={p.contactName}
                       onChange={(e) => update("contactName", e.target.value)}
@@ -716,6 +735,7 @@ export default function Editor({
                   {systemKeys.map((k) => (
                     <div className="system-question" key={k}>
                       <Choices
+                        detail={systemLabels[k]}
                         label={systemLabels[k]}
                         help={
                           k === "fdc"
@@ -730,6 +750,7 @@ export default function Editor({
                       />
                       {p.systems[k].answer === "Yes" && (
                         <Field
+                          detail={systemLabels[k] + " location"}
                           label={systemLabels[k] + " location"}
                           help="Enter Unknown if the location needs checking."
                         >
@@ -750,6 +771,7 @@ export default function Editor({
                   <span>HAZARDS & SPECIAL CONSIDERATIONS</span>
                 </div>
                 <Choices
+                  detail="Hazards"
                   label="Did you identify hazards?"
                   help="None observed is a visit observation, not proof the building is hazard-free."
                   value={p.hazardStatus}
@@ -818,7 +840,7 @@ export default function Editor({
                   {(["A", "B", "C", "D"] as const).map((side, i) => {
                     const photo = p.photos.find((x) => x.side === side);
                     return (
-                      <div className="photo-tile" key={side}>
+                      <div className="photo-tile" key={side} role="group" aria-label={`${side}-side photo`} data-preplan-detail={`${side}-side photo`} tabIndex={-1}>
                         <div className="photo-preview">
                           {photo ? (
                             <img
@@ -1247,18 +1269,23 @@ export default function Editor({
                     </button>
                   ))}
                 </div>
-                <div className="unknown-box">
+                {u.length > 0 && <div className="unknown-box">
                   <b>{u.length} unknown or missing details</b>
                   <p>
                     These do not mean “not present.” Reviewers and arriving
                     crews will see them.
                   </p>
                   <div className="tags">
-                    {u.map((v) => (
-                      <span key={v}>{v}</span>
-                    ))}
+                    {u.map(v => {
+                      const detail = preplanDetailDestination(v);
+                      return detail.photo && !canUpload ? <span key={v}>{v}</span> :
+                        <button key={v} type="button" className="unknown-edit-link" onClick={() => {
+                          setDraft(current => ({ ...current, detailTarget: v, data: { ...current.data, step: detail.step } }));
+                          showError("");
+                        }}><span>{v}</span><small>Edit · {detail.section}</small><ArrowRight size={14} /></button>;
+                    })}
                   </div>
-                </div>
+                </div>}
                 <Field
                   label="Next review date"
                   help="Optional. Set this using your department’s policy; no interval is assumed."
@@ -1310,13 +1337,13 @@ export default function Editor({
           <footer className="editor-footer">
             <button
               className="btn"
-              disabled={busy || step === 0}
-              onClick={() => update("step", Math.max(0, step - 1))}
+              disabled={busy || (!activeDetail && step === 0)}
+              onClick={() => update("step", activeDetail ? 5 : Math.max(0, step - 1))}
             >
-              <ArrowLeft size={16} /> Back
+              <ArrowLeft size={16} /> {activeDetail ? "Back to review" : "Back"}
             </button>
             <span>
-              {step === 4
+              {activeDetail ? "Saving a draft does not send it for review." : step === 4
                 ? "Missing photos stay marked unknown."
                 : step === 5
                   ? "Review is separate from publication."
@@ -1335,9 +1362,9 @@ export default function Editor({
                 type="button"
                 className="btn primary"
                 disabled={busy}
-                onClick={next}
+                onClick={() => void next(Boolean(activeDetail))}
               >
-                {busy ? "Saving…" : "Save & continue"}
+                {busy ? "Saving…" : activeDetail ? "Save draft & return to review" : "Save & continue"}
                 <ArrowRight size={17} />
               </button>
             ) : (

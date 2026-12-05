@@ -580,7 +580,7 @@ export default function QuickPreplan({
             <>
               <p className="field-help">Send for review. Publishing is separate.</p>
               <div className="review-summary">
-                <button onClick={() => change({ step: 0 })}>
+                <button type="button" onClick={() => onEditDetails ? onEditDetails(draft, "Building") : change({ step: 0 })}>
                   <div>
                     <b>{p.name}</b>
                     <small>
@@ -592,7 +592,7 @@ export default function QuickPreplan({
                     <ArrowRight size={15} />
                   </span>
                 </button>
-                <button onClick={() => change({ step: 2 })}>
+                <button type="button" onClick={() => onEditDetails ? onEditDetails(draft, "Main entrance") : change({ step: 2 })}>
                   <div>
                     <b>Main entrance</b>
                     <small>{p.entrance || "Unknown"}</small>
@@ -602,7 +602,7 @@ export default function QuickPreplan({
                     <ArrowRight size={15} />
                   </span>
                 </button>
-                <button onClick={() => change({ step: 2 })}>
+                <button type="button" onClick={() => onEditDetails ? onEditDetails(draft, "Water supply") : change({ step: 2 })}>
                   <div>
                     <b>Water supply · {p.hydrantStatus || "Unknown"}</b>
                     <small>{p.hydrant || "Unknown"}</small>
@@ -612,7 +612,7 @@ export default function QuickPreplan({
                     <ArrowRight size={15} />
                   </span>
                 </button>
-                <button onClick={() => change({ step: 2 })}>
+                <button type="button" onClick={() => onEditDetails ? onEditDetails(draft, "Hazards") : change({ step: 2 })}>
                   <div>
                     <b>Hazards · {p.hazardStatus || "Unknown"}</b>
                     <small>
@@ -625,10 +625,10 @@ export default function QuickPreplan({
                   </span>
                 </button>
               </div>
-              <details className="optional">
+              {u.length > 0 && <details className="optional">
                 <summary>
                   <TriangleAlert size={16} />
-                  {u.length} details still unknown<span>View & edit</span>
+                  {u.length} details still unknown<span>Find a field to update</span>
                 </summary>
                 <p>
                   Unknown never means absent. These details stay visible in the
@@ -636,10 +636,10 @@ export default function QuickPreplan({
                 </p>
                 <div className="tags">
                   {u.map((s) => (
-                    onEditDetails ? <button type="button" className="unknown-edit-link" key={s} disabled={busy} onClick={() => onEditDetails(draft, s)}><span>{s}</span><small>Edit · {preplanDetailDestination(s).section}</small><ArrowRight size={14} /></button> : <span key={s}>{s}</span>
+                    onEditDetails && (!preplanDetailDestination(s).photo || canUpload) ? <button type="button" className="unknown-edit-link" key={s} disabled={busy} onClick={() => onEditDetails(draft, s)}><span>{s}</span><small>Edit · {preplanDetailDestination(s).section}</small><ArrowRight size={14} /></button> : <span key={s}>{s}</span>
                   ))}
                 </div>
-              </details>
+              </details>}
 
             </>
           )}
