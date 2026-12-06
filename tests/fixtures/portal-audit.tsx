@@ -74,6 +74,7 @@ const errors: string[] = [];
 const accessRequests: string[] = [];
 const startupRequests: string[] = [];
 let accessOverrides: Record<string, Record<string, "allow" | "deny">> = params.has("search-audit") ? { [employee.id]: {"contacts.view":"allow"} } : {};
+if (params.has("account-restricted")) accessOverrides[employee.id] = {"scheduling.view":"deny"};
 let accessRevision = 1;
 Object.assign(window, { portalAudit: { errors, unknown, requests: startupRequests, setFailWrite(value: boolean) { failWrite = value; }, setFailRead(value: boolean) { failRead = value; }, writes: () => writes } });
 window.addEventListener("error", event => errors.push(event.message));
@@ -86,6 +87,7 @@ function accessPayload() {
 Object.assign(window, { liveAccessAudit: { requests: accessRequests, errors, setGrant(effect?: "allow" | "deny") { accessOverrides = effect ? { [employee.id]: { "operations_board.view": effect } } : {}; accessRevision++; window.dispatchEvent(new Event("firehouse:permissions-changed")); } } });
 const briefing = { date, staffingSource:"daily_log", fleet:[], fleetIssuesAvailable:true, checksDue:0, nextShift:null, asOf: now, currentShift: "morning", priorShift: "night", onDuty: [] as Array<{employeeId:string;name:string;rank:string;timeIn:string;timeOut:string;actingOfficer:boolean}>, newMembers: [], officerInCharge: null, staffing: { filled: 0, required: 4, complete: false }, equipmentIssues: [], approvals: { logs: 0, payroll: 0 }, previousShift: { officer: null, note: "Fictional handoff", calls: [] }, activeCalls: [], apparatus: [], roadClosures: [] };
 const payloads: Record<string, unknown> = {
+  "/api/my-account": { profile: params.has("account-unlinked") ? null : { name: employee.name, phone: employee.phone, email: employee.email, secondaryEmail: null, emergencyName: "Fictional emergency contact", emergencyRelationship: "Sibling", emergencyPhone: "555-0105", rank: employee.rank, employeeNumber: employee.employeeNumber, startDate: employee.startDate, employmentType: "Part-time" } },
   "/api/payroll": payroll,
   "/api/permissions": { viewerPermissions: null, catalog: [{ key: "dashboard.view", label: "Home", group: "General" }], ranks: ["Firefighter"], rankSettings: { Firefighter: ["dashboard.view"] }, overrides: {}, employees: employees.map(item => ({ ...item, isAdmin: 0, effectivePermissions: ["dashboard.view", "documents.view", "scheduling.view", "inventory.view"] })) },
   "/api/alerts": { alerts: [] },
@@ -272,6 +274,7 @@ window.fetch = async (input, init) => {
     if(method==='POST'){confirmedVersion=confirmationVersion;return Response.json({ok:true});}
     confirmationVersion++;confirmationMessage={...body,version:'00000000-0000-4000-8000-'+String(confirmationVersion).padStart(12,'0')};return Response.json({ok:true,version:confirmationMessage.version});
   }
+  if (url.pathname === '/api/permissions' && method === 'GET' && params.has('account-restricted')) return Response.json(accessPayload());
   if(url.pathname==='/api/permissions'&&method==='GET'&&!params.has('live-access'))return Response.json({...payloads[url.pathname] as object,viewerPermissions:[...defaultPermissionsForRank('Firefighter',isAdmin),...(params.has('visual-audit')&&isAdmin?['training.pilot','inspections.pilot','neris.pilot']:[])],identity:'fixture:preview@example.invalid',revision:'fixture-1',confirmation:confirmationStatus()});
   if(url.pathname==='/api/station-scheduler'&&method==='POST'&&params.has('reminders')){
     writes++;if(failWrite){failWrite=false;return Response.json({error:'Simulated failed reminder save. Your draft remains.'},{status:503});}

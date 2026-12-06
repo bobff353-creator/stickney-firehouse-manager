@@ -23,8 +23,9 @@ export const adminNavGroups: Array<{ label: string; icon: IconName; items: Array
 export const navPermission: Partial<Record<NavItem, string>> = { "NERIS Reporting": "neris.pilot", "Fire Inspections": "inspections.pilot", Training: "training.pilot", Dashboard: "dashboard.view", "Command Center": "command_center.view", "Operations Board": "operations_board.view", "Activity Timeline": "command_center.view", "Task Queue": "dashboard.view", Respond: "field_preplans.view", "Command Board": "incident_command.view", "Field Preplans": "field_preplans.view", "Road Closures": "road_closures.view", "Safety Inspections": "safety_inspections.view", Scheduling: "scheduling.view", Payroll: "payroll.manage", "Work Details": "scheduling.manage", "Daily Log": "daily_log.view", Timesheets: "payroll.manage", "Callback Reviews": "payroll.manage", "My Timesheet": "payroll.view_own", Employees: "employees.manage", "Disciplinary Reports": "disciplinary.manage", "Employee Contacts": "contacts.view", Policies: "documents.view", "Box Cards": "documents.view", "Holiday Policy": "documents.view", EMS: "documents.view", "Daily Duties": "documents.view", Inventory: "inventory.view", "Phone Numbers": "settings.manage", "Rates & Rules": "payroll.manage", "System Health": "system_health.view", Permissions: "permissions.manage", "CAD Integration": "cad_integration.manage", "Respond Device Modes": "respond_devices.manage", "Test View": "permissions.manage" };
 
 export function portalNavigationForPermissions(permissions: readonly string[] | null, canTestMember = false) {
-  if (!permissions) return [];
+  if (!permissions?.length) return [];
   return portalPages.filter(item => {
+    if (item === "My Account") return true;
     if (item === "Test View" && !canTestMember) return false;
     if (["System Health", "CAD Integration", "Respond Device Modes"].includes(item) && !permissions.includes("settings.manage")) return false;
     if (item === "Employees") return permissions.includes("employees.view") || permissions.includes("employees.manage");

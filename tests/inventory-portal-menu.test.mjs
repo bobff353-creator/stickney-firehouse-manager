@@ -12,7 +12,7 @@ const menu=compile('app/portal-menu-items.ts',{'./portal-navigation':navigation}
 test('shared portal navigation fails closed and honors individual grants/removals',()=>{
   assert.deepEqual(Array.from(menu.portalNavigationForPermissions(null)),[]);
   assert.deepEqual(Array.from(menu.portalNavigationForPermissions([])),[]);
-  assert.deepEqual(Array.from(menu.portalNavigationForPermissions(['inventory.view'])),['Inventory']);
+  assert.deepEqual(Array.from(menu.portalNavigationForPermissions(['inventory.view'])),['Inventory','My Account']);
   assert.ok(menu.portalNavigationForPermissions(['employees.view']).includes('Employees'));
   assert.ok(menu.portalNavigationForPermissions(['employees.manage']).includes('Employees'));
   const all=[...new Set(Object.values(menu.navPermission))];

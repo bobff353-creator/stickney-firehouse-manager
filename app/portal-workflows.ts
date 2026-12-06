@@ -3,6 +3,7 @@ import type { PortalPage } from "./portal-navigation";
 type Workflow = { purpose: string; steps: readonly string[]; group: string };
 // Instructions describe existing controls, not new permissions or automatic saves.
 export const portalWorkflows: Record<PortalPage, Workflow> = {
+  "My Account": { group: "Personal", purpose: "See your own information, records and notification settings.", steps: ["Open My Information to check your saved contact details.", "Open My Records for the personal tools available to your account.", "Use Settings & Notifications to manage push on this device."] },
   "Disciplinary Reports": {group:"Personnel",purpose:"Record disciplinary action and review saved report history.",steps:["Choose New disciplinary report or open a saved report.","Complete the source form, save a draft, and attach supporting documents.","Submit the reviewed report. Corrections retain every earlier saved version."]},
   "Task Queue": {group:"Department work",purpose:"Review recorded assignments, corrections, repairs and due dates.",steps:["Filter by workspace, due date or My tasks.","Open the saved source record to change its assignment, date or status.","Refresh tasks after updating the source. Unavailable sources are not an all-clear."]},
   "NERIS Reporting": {group:"Incident reporting",purpose:"Record incident facts and review a private NERIS draft.",steps:["Start a report or review a saved CAD call.","Follow the report sections; save a draft at any step.","Resolve review items. Saved and locally reviewed do not mean submitted to NERIS."]},
