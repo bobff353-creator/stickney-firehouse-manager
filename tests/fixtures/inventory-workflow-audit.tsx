@@ -78,6 +78,17 @@ if (phoneJourney) {
  }));
  data.stock.forEach((lot:any) => { lot.expires_at='2099-01-01'; });
 }
+if (new URLSearchParams(location.search).has('due-overview')) {
+ data.checks.push(
+  {id:'fixture-partial-check',apparatus_id:rig.id,check_type:'daily',status:'in_progress',started_at:new Date().toISOString()},
+  {id:'fixture-today-report',apparatus_id:rig.id,apparatus_name:rig.name,check_type:'inventory',status:'completed',review_status:'pending',completed_at:new Date().toISOString()},
+ );
+ data.checkItems.push(
+  {id:'fixture-partial-saved',check_id:'fixture-partial-check',equipment_id:'fixture-radio',equipment_name:'TEST Portable radio',result:'pass'},
+  {id:'fixture-partial-pending',check_id:'fixture-partial-check',equipment_id:'fixture-light',equipment_name:'TEST Hand light',result:'pending'},
+  {id:'fixture-report-item',check_id:'fixture-today-report',equipment_id:'fixture-radio',equipment_name:'TEST Portable radio',result:'pass'},
+ );
+}
 if (new URLSearchParams(location.search).has('compact-review')) {
  data.inspectionSchedules=Array.from({length:7},(_,day)=>({id:`fixture-daily-${day}`,apparatus_id:rig.id,check_type:'daily',day_of_week:day,active:true,start_time:'06:00',end_time:'12:00'}));
  data.checks=[{id:'fixture-current-daily',apparatus_id:rig.id,apparatus_name:rig.name,check_type:'daily',status:'in_progress',started_at:new Date().toISOString(),started_by:'Fictional crew'}];

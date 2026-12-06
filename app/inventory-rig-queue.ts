@@ -1,6 +1,7 @@
 import { airCheckLines } from "./inventory-air-checks.ts";
 import { equipmentDueForCheck } from "./inventory-check-recurrence.ts";
 import { apparatusCheckRequired, chicagoCalendarDate, scheduledCheckCompleted } from "./lib/fleet-projections.ts";
+import { parseSavedTime } from "./workflow-status.ts";
 
 export type CheckType = "daily" | "weekly" | "inventory" | "air_pack" | "drug";
 type Row = Record<string, string | number | boolean | string[] | null>;
@@ -30,6 +31,16 @@ export const rigCheckLabels: Record<CheckType, string> = {
   air_pack: "Air packs & bottles",
   drug: "Drug inventory",
 };
+
+export function rigReportsSavedToday(checks: Row[], apparatusId: string, now: Date) {
+  const today = chicagoCalendarDate(now);
+  return checks.flatMap(check => {
+    const completed = parseSavedTime(check.completed_at);
+    if (check.apparatus_id !== apparatusId || check.status !== "completed" || !checkType(check.check_type)
+      || typeof check.id !== "string" || !check.id || !completed || chicagoCalendarDate(completed) !== today) return [];
+    return [{ id: check.id, type: check.check_type, completed: completed.getTime(), reviewStatus: String(check.review_status || "") }];
+  }).sort((left, right) => right.completed - left.completed);
+}
 
 function checkType(value: unknown): value is CheckType {
   return typeof value === "string" && Object.hasOwn(rigCheckLabels, value);

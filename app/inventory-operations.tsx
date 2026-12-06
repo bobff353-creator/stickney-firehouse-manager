@@ -1,5 +1,5 @@
 "use client";
-import { rigQueue, otherRigChecks, rigCheckLabels, type CheckType, type RigJob } from "./inventory-rig-queue";
+import { rigQueue, otherRigChecks, rigCheckLabels, rigReportsSavedToday, type CheckType, type RigJob } from "./inventory-rig-queue";
 import { InventoryWorkIcon } from "./inventory-work-icon";
 import ScenarioHelp from './scenario-help';
 import EquipmentContinuity from './equipment-continuity';
@@ -1283,6 +1283,10 @@ export default function InventoryOperations({
   const todayDay = weekDays.indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", weekday: "long" }).format(today));
   const dueRig = view === "due" ? data.apparatus.find(rig => value(rig, "id") === dueRigId) : undefined;
   const rigWork = view === "due" ? rigQueue(data, dueRigId, today) : null;
+  const todayReports = dueRig && !showAllChecks ? rigReportsSavedToday(data.checks, dueRigId, today) : [];
+  const nextRigJob = !showAllChecks && canCheck && rigWork
+    ? [...rigWork.due, ...rigWork.unfinished].find(job => job.activeId || job.configured)
+    : undefined;
   function pickRig(id: string) {
     setDueRigId(id);
     onRigSelected?.(id);
@@ -1296,18 +1300,21 @@ export default function InventoryOperations({
   }
 
   function renderRigJobs(jobs: RigJob[]) {
-    return <div className="rig-check-jobs">{jobs.map((job) => {
+    // Put the next available action first when a different checklist needs setup.
+    const ordered = nextRigJob && jobs.includes(nextRigJob) ? [nextRigJob, ...jobs.filter(job => job !== nextRigJob)] : jobs;
+    return <div className="rig-check-jobs">{ordered.map((job) => {
       const title = rigCheckLabels[job.type];
       const nextAction = checkNextAction(Boolean(job.activeId), job.total, job.pending);
       const dueTime = job.dueTime && new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" })
         .format(new Date(`1970-01-01T${job.dueTime}:00Z`));
-      return <article key={job.activeId || job.type}>
+      return <article key={job.activeId || job.type} className={job === nextRigJob ? "rig-check-next" : undefined}>
         <span className="rig-check-symbol"><InventoryWorkIcon name="check" /></span>
         <div>
+          {job === nextRigJob && <small className="rig-check-next-label">Next check</small>}
           <h3>{title}</h3>
-          <p>{job.activeId ? job.total ? `${job.total - job.pending} of ${job.total} saved` : "Saved check in progress"
-            : job.configured ? dueTime ? `Due by ${dueTime}` : `${job.configured} items` : "Checklist setup needed"}</p>
-          {job.activeId && dueTime && <small>Due by {dueTime}</small>}
+          <p>{job.activeId ? job.total ? `${job.total - job.pending} of ${job.total} items saved` : "Saved check · item count unavailable"
+            : job.configured ? "Not started" : "Checklist setup needed"}</p>
+          {dueTime && <small>Due by {dueTime}</small>}
           {job.signOutRequired && <small className="rig-check-required">Required for officer sign-out</small>}
         </div>
         <button className="rig-check-job-action" type="button" aria-label={`${job.activeId && job.pending ? "Continue" : nextAction}: ${title}`} disabled={!canCheck || (!job.activeId && !job.configured)} onClick={() => onOpenUnit?.(dueRigId, job.type, job.activeId || undefined)}>
@@ -1404,9 +1411,17 @@ export default function InventoryOperations({
             {dueRig && rigWork ? <>
               <div className="rig-check-heading">
                 <span className="rig-check-symbol"><InventoryWorkIcon name="rig" /></span>
-                <div><h2 id="rig-check-heading" tabIndex={-1}>{value(dueRig, "name")}</h2><p>{rigSubtitle(dueRig)}</p></div>
-                <button type="button" onClick={() => pickRig("")}>Change vehicle</button>
+                <div><small>Current rig</small><h2 id="rig-check-heading" tabIndex={-1}>{value(dueRig, "name")}</h2><p>{rigSubtitle(dueRig)}</p></div>
+                <button type="button" onClick={() => pickRig("")}>Change rig</button>
               </div>
+              {!showAllChecks && <>
+                <dl className="rig-check-summary" aria-label={refreshError ? "Last received check summary" : "Current rig check summary"}>
+                  <div><dt>Due today</dt><dd>{rigWork.due.length}</dd></div>
+                  <div><dt>In progress</dt><dd>{rigWork.due.filter(job => job.activeId).length + rigWork.unfinished.length}</dd></div>
+                  <div><dt>Reports saved today</dt><dd>{todayReports.length}</dd></div>
+                </dl>
+                {!canCheck && <p>Read-only access. Crew members with check access can start or continue checks.</p>}
+              </>}
               <section aria-labelledby="rig-due-heading">
                 <h3 id="rig-due-heading">Due checks</h3>
                 {rigWork.due.length ? renderRigJobs(rigWork.due) : <p className="rig-check-empty rig-check-caught-up"><InventoryWorkIcon name="done" />{refreshError ? "Due checks could not be confirmed. Refresh to check again." : "No checks due for this vehicle today."}</p>}
@@ -1415,6 +1430,19 @@ export default function InventoryOperations({
               {rigWork.unfinished.length > 0 && <section aria-labelledby="rig-unfinished-heading">
                 <h3 id="rig-unfinished-heading">Unfinished checks</h3>
                 {renderRigJobs(rigWork.unfinished)}
+              </section>}
+              {!showAllChecks && todayReports.length > 0 && <section aria-labelledby="rig-saved-heading">
+                <h3 id="rig-saved-heading">Reports saved today</h3>
+                <div className="rig-check-jobs">{todayReports.map(report => {
+                  const title = rigCheckLabels[report.type];
+                  const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" }).format(report.completed);
+                  const status = report.reviewStatus === "approved" ? "Approved" : report.reviewStatus === "changes_requested" ? "Changes requested" : report.reviewStatus === "pending" ? "Awaiting review" : "Submitted";
+                  return <article key={report.id}>
+                    <span className="rig-check-symbol"><InventoryWorkIcon name="done" /></span>
+                    <div><h4>{title}</h4><p>{status} · {time}</p></div>
+                    {onReports && <button className="rig-check-report-action" type="button" aria-label={`Open report: ${title}, ${time}`} onClick={() => onReports(report.id)}>Open report</button>}
+                  </article>;
+                })}</div>
               </section>}
               {showAllChecks && otherRigChecks(data, dueRigId, today).length > 0 && <section aria-label="Other configured checks"><h3>Other checks</h3>{renderRigJobs(otherRigChecks(data, dueRigId, today))}</section>}
               {!showAllChecks && ![...rigWork.due, ...rigWork.unfinished].some(job => job.type === "inventory") && data.equipment.some(item => item.apparatus_id === dueRigId && Array.isArray(item.check_types) && item.check_types.includes("inventory")) &&

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rigQueue, otherRigChecks } from "../app/inventory-rig-queue.ts";
+import { rigQueue, otherRigChecks, rigReportsSavedToday } from "../app/inventory-rig-queue.ts";
 import { incompleteRequiredFleetChecks, pendingDailyFleetChecks } from "../app/lib/fleet-projections.ts";
 
 const now = new Date("2026-11-21T15:00:00Z");
@@ -71,4 +71,19 @@ test("a scheduled sign-out requirement without a template stays visible", () => 
   const { due } = rigQueue({ ...records, equipment: [], checks: [] }, rig.id, now);
   assert.deepEqual(due.map(job => [job.type, job.configured, job.signOutRequired]), [["daily", 0, true], ["weekly", 0, true]]);
   assert.deepEqual(rigQueue(records, "unknown-unit", now).due, []);
+});
+
+test("saved reports show only the selected rig's submissions today in Chicago, including changes requested", () => {
+  const report = (id, completed_at, overrides = {}) => ({ id, apparatus_id: rig.id, check_type: "daily", status: "completed", completed_at, ...overrides });
+  const rows = [
+    report("previous-day", "2026-11-21T05:59:59Z"),
+    report("midnight", "2026-11-21 06:00:00+00"),
+    report("different-rig", now.toISOString(), { apparatus_id: reserve.id }),
+    report("unfinished", now.toISOString(), { status: "in_progress" }),
+    report("invalid", "not a timestamp"),
+    report("return-for-changes", now.toISOString(), { review_status: "changes_requested" }),
+  ];
+  assert.deepEqual(rigReportsSavedToday(rows, rig.id, now).map(row => [row.id, row.reviewStatus]), [
+    ["return-for-changes", "changes_requested"], ["midnight", ""],
+  ]);
 });

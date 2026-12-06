@@ -17,7 +17,8 @@ const findings = [];
 try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  const fixture = `${origin}/tests/fixtures/inventory-workflow-audit.html?role=member&phone-journey`;
+  const dueOnly = process.argv.includes("--due-only");
+  const fixture = `${origin}/tests/fixtures/inventory-workflow-audit.html?role=member&phone-journey${dueOnly ? "&due-overview" : ""}`;
   const channel = process.env.INVENTORY_PLAYWRIGHT_CHANNEL;
   browser = await chromium.launch(channel ? { channel } : {});
   for (const width of [390, 820, 1388]) {
@@ -50,6 +51,26 @@ try {
         await page.getByRole("button", { name: /TEST ONLY Engine/ }).click();
         await page.getByRole("heading", { name: "Due checks", exact: true }).waitFor();
         await capture("due");
+        if (dueOnly) {
+          const summary = page.getByRole("definition").filter({ visible: true });
+          assert.deepEqual(await summary.allTextContents(), ["1", "1", "1"]);
+          await page.getByText("1 of 2 items saved", { exact: true }).waitFor();
+          await page.getByText("Next check", { exact: true }).waitFor();
+          if (width === 390) assert.ok(await isUnobscured(button("Continue: Daily check")), "Continue must be reachable on the first phone screen");
+          await button("Change rig").click();
+          await page.getByRole("button", { name: /TEST ONLY Ambulance/ }).click();
+          assert.deepEqual(await summary.allTextContents(), ["0", "0", "0"]);
+          await page.getByText("No checks due for this vehicle today.", { exact: true }).waitFor();
+          await button("Change rig").click();
+          await page.getByRole("button", { name: /TEST ONLY Engine/ }).click();
+          await page.getByRole("button", { name: /Open report: Inventory count/ }).click();
+          await page.getByRole("region", { name: "Selected check report" }).getByText("TEST Portable radio", { exact: true }).waitFor();
+          assert.equal(new URL(page.url()).searchParams.get("report"), "fixture-today-report");
+          assert.equal(await page.locator("#audit-writes").textContent(), "Test writes: 0");
+          assert.equal(await page.locator("#audit-errors").textContent(), "");
+          console.log(`${width} ${colorScheme}: selected rig, next check, saved progress and report; zero writes`);
+          continue;
+        }
         await button("Start check: Daily check").click();
         await saved("0 of 3 saved");
         const reading = page.locator(".numeric-reading-entry input").filter({ visible: true });

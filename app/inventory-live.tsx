@@ -757,6 +757,7 @@ export default function Inventory360({
             onRigSelected={id => { setSelectedApparatusId(id); replaceCheckAddress(id); }}
             onOpenUnit={openRigCheck}
             onNavigate={setView}
+            onReports={id => setView("reports", id)}
             onRepairs={() => setView("service")}
             onRecords={receiveOperations}
             onAir={() => setView("air")}

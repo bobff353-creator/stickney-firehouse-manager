@@ -178,9 +178,58 @@
 }
 
 .inventory-crew-flow .rig-check-jobs h3 { font-size: 16px; }
+.inventory-crew-flow .rig-check-jobs h4 { margin: 0; color: var(--crew-ink); font-size: 16px; line-height: 1.3; }
 .inventory-crew-flow .rig-check-jobs article > button { flex-shrink: 0; }
 
-.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow :is(.rig-check-writeup, .rig-check-back, .rig-check-heading button, .crew-due-title button, .crew-refresh-check) {
+.inventory-crew-flow .rig-check-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--crew-line);
+  border-radius: 10px;
+  background: var(--crew-line);
+  overflow: hidden;
+}
+
+.inventory-crew-flow .rig-check-summary > div {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 9px 10px;
+  background: var(--crew-card);
+  overflow-wrap: anywhere;
+}
+
+.inventory-crew-flow .rig-check-summary dt {
+  color: var(--crew-muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.inventory-crew-flow .rig-check-summary dd {
+  grid-row: 1;
+  margin: 0;
+  color: var(--crew-ink);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-crew-flow .rig-check-jobs article.rig-check-next {
+  border-inline-start: 4px solid var(--crew-red);
+}
+
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .rig-check-queue .rig-check-next-label {
+  color: var(--crew-icon);
+  font-weight: 750;
+  margin: 0 0 2px;
+}
+
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow :is(.rig-check-writeup, .rig-check-back, .rig-check-heading button, .crew-due-title button, .crew-refresh-check, .rig-check-report-action) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -320,6 +369,11 @@
 }
 
 @media (max-width: 540px) {
+  .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-ops .rig-check-queue { gap: 12px; }
+  .inventory-crew-flow .rig-check-jobs article > :is(.rig-check-job-action, .rig-check-report-action) {
+    max-width: 44%;
+    white-space: normal;
+  }
   .inventory-crew-flow .rig-check-picks button > svg { display: none; }
   .inventory-crew-flow .rig-check-symbol { width: 29px; height: 29px; }
   .inventory-crew-flow > .topbar .crew-patch { width: 31px; height: 31px; }
