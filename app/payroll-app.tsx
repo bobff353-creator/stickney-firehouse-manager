@@ -994,7 +994,7 @@ export default function PayrollApp({
   }
   function navigateFromRespond(page: "Daily Log" | "Field Preplans" | "Box Cards" | "Command Board", record?: PortalRecord) {
     const params = new URLSearchParams(window.location.search);
-    navigate(page, page === "Command Board" ? record : page === "Field Preplans" ? { preplan: params.get("preplan") || undefined, hydrant: params.get("hydrant") || undefined } : undefined);
+    navigate(page, page === "Command Board" ? record : page === "Field Preplans" ? (record?.preplan ? record : { preplan: params.get("preplan") || undefined, hydrant: params.get("hydrant") || undefined }) : undefined);
   }
   function changeTestMember(member: { id: string; name: string; rank: string; effectivePermissions: string[] } | null) {
     if (member && !access.canTestMember) return;

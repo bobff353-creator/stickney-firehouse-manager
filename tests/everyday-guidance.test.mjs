@@ -49,8 +49,19 @@ test('save feedback never treats an unconfirmed save as saved and preserves the 
 });
 test('Today task buttons only navigate to granted tools and never write records',()=>{
  const react={useState:initial=>[initial,()=>{}],useRef:initial=>({current:initial}),useCallback:fn=>fn,useEffect:()=>{}};
- const today=load('app/today-dashboard.tsx',{react,'./portal-status':{readPortalJson:()=>{throw Error('No reads during navigation render');}},'./visible-poller':{},'./employee-names':{},'./workflow-status':{},'./shift-overview':{shiftPacketStale:()=>true}}).default;
+ const today=load('app/today-dashboard.tsx',{react,'./portal-status':{readPortalJson:()=>{throw Error('No reads during navigation render');}},'./visible-poller':{},'./employee-names':{},'./workflow-status':{},'./scheduler-member-view':{},'./scheduler-workspace-model':{},'./shift-overview':{shiftPacketStale:()=>true}}).default;
  const actions=[];const tree=today({departmentName:'Fictional department',allowedPages:['Inventory','My Timesheet','Scheduling'],onNavigate:page=>actions.push(page)});
  const nav=walk(tree).find(n=>n.props?.className==='today-actions');const buttons=walk(nav).filter(n=>n.type==='button');assert.equal(buttons.length,3);buttons.forEach(b=>b.props.onClick());assert.deepEqual(actions,['Inventory','Scheduling','My Timesheet']);
  assert.doesNotMatch(renderToStaticMarkup(tree),/Open shift log|Open a call|See station duties/);
+});
+
+test('Today puts the personal shift in the permitted schedule shortcut and labels stale data',()=>{
+ const packet={staffingSource:'department_schedule',onDuty:[],activeCalls:[],nextShift:{workDate:'2026-12-06',startTime:'18:00',endTime:'06:00',role:'Fixture role'},date:'2026-12-06',currentShift:'afternoon',asOf:'2026-12-06T12:00:00Z'};
+ const react={useState:initial=>[initial===null?packet:initial,()=>{}],useRef:initial=>({current:initial}),useCallback:fn=>fn,useEffect:()=>{}};
+ const today=load('app/today-dashboard.tsx',{react,'./portal-status':{},'./visible-poller':{},'./employee-names':{},'./workflow-status':{savedTimeLabel:()=> '6:00 AM'},'./scheduler-member-view':{shiftTimeLabel:()=> '18:00–06:00 (ends next day)'},'./scheduler-workspace-model':{scheduleDayLabel:()=> 'Sun, Dec 6'},'./shift-overview':{shiftPacketStale:()=>true,shiftOverview:()=>({items:[],parts:[]})}}).default;
+ const props={departmentName:'Fictional department',allowedPages:['Scheduling'],onNavigate:()=>{}};
+ const schedule=tree=>walk(tree).find(node=>node.props?.className==='today-actions');
+ assert.match(renderToStaticMarkup(schedule(today(props))),/Last received · Sun, Dec 6 · 18:00–06:00 \(ends next day\) · Fixture role/);
+ assert.doesNotMatch(renderToStaticMarkup(today({...props,showPersonalShift:false})),/Fixture role/);
+ assert.doesNotMatch(renderToStaticMarkup(today({...props,allowedPages:[]})),/Fixture role|See my schedule/);
 });

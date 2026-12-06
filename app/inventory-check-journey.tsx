@@ -8,7 +8,7 @@ export default function InventoryCheckJourney({ sections, current, onChange, bus
 }) {
   const index = sections.findIndex(section => section.id === current);
   const previous = current === "review" ? sections.at(-1) : sections[index - 1];
-  const next = index < 0 ? sections.find(section => section.pending > 0) : sections[index + 1];
+  const next = [...sections.slice(index + 1), ...sections.slice(0, Math.max(0, index))].find(section => section.pending > 0);
 
   if (!footer) {
     return <details className="crew-check-jump">
@@ -26,7 +26,7 @@ export default function InventoryCheckJourney({ sections, current, onChange, bus
     <div className="check-journey-actions">
       {previous && <button type="button" disabled={busy} onClick={() => onChange(previous.id)}>← Previous section</button>}
       {index >= 0 && <span>Section {index + 1} of {sections.length}</span>}
-      {current !== "review" && <button className="ops-primary" type="button" disabled={busy} onClick={() => onChange(next?.id || "review")}>{next ? "Next section" : "Review check"} →</button>}
+      {current !== "review" && <button className="ops-primary" type="button" disabled={busy} onClick={() => onChange(next?.id || "review")}>{next ? `Next section · ${next.label}` : "Review check"} →</button>}
       {current === "review" && next && <button className="ops-primary" type="button" disabled={busy} onClick={() => onChange(next.id)}>Go to unfinished items →</button>}
     </div>
   </nav>;

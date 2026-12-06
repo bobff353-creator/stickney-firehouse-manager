@@ -78,6 +78,7 @@ function mockGoogleMaps(satelliteLoads) {
   window.__stickneyGoogleMapsReady();
 }
 let browser;
+const readOnly = process.argv.includes("--read-only");
 try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
@@ -88,6 +89,7 @@ try {
     page.setDefaultTimeout(8500);
     try {
       await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      if (!readOnly) {
       await page.goto(fixture + "?outline-exit");
       if (theme === "dark") await page.getByRole("button", { name: "Toggle theme" }).click();
       await page.getByText("Device draft saved", { exact: true }).waitFor();
@@ -146,6 +148,7 @@ try {
       assert.equal(await page.locator(".quick-card").getByRole("button", { name: /side photo Edit/ }).count(), 0);
       assert.ok(await page.locator(".quick-card").getByText("C-side photo", { exact: true }).isVisible());
       console.log(`${width} ${theme}: exact fields, photo slots, draft save retry, and attachment permissions`);
+      }
 
       await page.goto(`${origin}/tests/fixtures/preplan-usability.html?phone-overview&theme=${theme}`);
       const search = page.getByRole("searchbox", { name: "Search map and list" });
@@ -159,10 +162,20 @@ try {
         assert.equal(await guide.count(), 1);
         await help.click();
       }
+      const filters = page.getByRole("combobox", { name: "Filter map and list" });
+      await filters.selectOption("draft");
+      await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+      assert.equal(await filters.inputValue(), "all");
+      assert.ok(await search.evaluate(input => input === document.activeElement));
       await search.fill("Fictional review building");
       const list = page.getByRole("button", { name: "List", exact: true });
       if (width === 390) assert.equal(await list.getAttribute("aria-pressed"), "true");
       else await list.click();
+      await filters.selectOption("review");
+      await page.getByRole("button", { name: "Map", exact: true }).click();
+      assert.equal(await search.inputValue(), "Fictional review building");
+      assert.equal(await filters.inputValue(), "review");
+      await list.click();
       await page.getByRole("button", { name: /^Fictional review building/ }).click();
       const selection = page.getByRole("complementary", { name: "Selected record" });
       const open = selection.getByRole("button", { name: "Open preplan" });
@@ -180,6 +193,11 @@ try {
       }
       await open.click();
       await page.locator(".record-page").getByRole("heading", { name: "Fictional review building" }).waitFor();
+      await page.getByRole("button", { name: "Back to overview", exact: true }).click();
+      assert.equal(await search.inputValue(), "Fictional review building");
+      assert.equal(await filters.inputValue(), "review");
+      assert.equal(await list.getAttribute("aria-pressed"), "true");
+      await open.click();
       if (width === 390) {
         const tabs = page.getByRole("navigation", { name: "Preplan views" });
         assert.ok(await tabs.evaluate(nav => [...nav.querySelectorAll("button")].every(button => {

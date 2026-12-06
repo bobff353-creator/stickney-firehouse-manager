@@ -93,7 +93,7 @@ export async function GET(request: Request) {
         .order("name"),
       supabase
         .from("department_apparatus")
-        .select("id,status")
+        .select("id,status,station")
         .eq("department_id", departmentId),
       supabase
         .from("inventory_compartments")
@@ -188,12 +188,13 @@ export async function GET(request: Request) {
     ].find((result) => result.error)?.error;
     if (firstError) throw firstError;
 
-    const fleetStatuses = new Map(
-      (fleetResult.data || []).map((item) => [item.id, item.status]),
+    const fleetById = new Map(
+      (fleetResult.data || []).map((item) => [item.id, item]),
     );
     const apparatus = (apparatusResult.data || []).map((item) => ({
       ...item,
-      status: fleetStatuses.get(item.id) || "not_recorded",
+      status: fleetById.get(item.id)?.status || "not_recorded",
+      station: fleetById.get(item.id)?.station || null,
     }));
     const compartments = compartmentsResult.data || [];
     const compartmentById = new Map(compartments.map((item) => [item.id, item]));

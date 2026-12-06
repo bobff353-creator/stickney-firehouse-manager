@@ -84,6 +84,8 @@ export default function SchedulerWorkspace({
   const readGeneration = useRef(0);
   const initial = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
+  const availabilityHeading = useRef<HTMLHeadingElement>(null);
+  const focusAvailability = useRef(false);
   const load = useCallback(async () => {
     const generation = ++readGeneration.current;
     setLoading(true);
@@ -150,6 +152,12 @@ export default function SchedulerWorkspace({
       clearInterval(timer);
     };
   }, [load]);
+  useEffect(() => {
+    if (tab === "myAvailability" && focusAvailability.current) {
+      focusAvailability.current = false;
+      availabilityHeading.current?.focus();
+    }
+  }, [tab]);
   const act: Action = async (body) => {
     if (writing.current || loading) return false;
     if (testMember || stale) {
@@ -256,14 +264,15 @@ export default function SchedulerWorkspace({
       </section>
     );
   const employeeId = testMember?.id || data.viewer.employeeId || "";
-  const viewerName = testMember?.name || data.viewer.name;
   const isAdmin = data.viewer.isAdmin && !testMember;
   const view = isAdmin ? mode : "member";
   const readOnly = Boolean(testMember) || loading || busy || stale;
   const shifts = upcomingAssignments(data, employeeId, now);
-  const nextTour = shifts[0];
-  const tourStarted = Boolean(nextTour && !shiftHasNotStarted(nextTour.entryDate, nextTour.startTime, now));
-  const tradeSlot = tourStarted ? shifts.find(slot => shiftHasNotStarted(slot.entryDate, slot.startTime, now)) : nextTour;
+  const currentShift = shifts[0] && !shiftHasNotStarted(shifts[0].entryDate, shifts[0].startTime, now) ? shifts[0] : undefined;
+  const nextShift = shifts.find(slot => shiftHasNotStarted(slot.entryDate, slot.startTime, now));
+  const shiftCrew = nextShift && data.shiftTypes.find(type => type.id === nextShift.shiftTypeId)?.name;
+  const currentCrew = currentShift && data.shiftTypes.find(type => type.id === currentShift.shiftTypeId)?.name;
+  const showMemberStart = view === "member" && (tab === "shifts" || !memberTabs.some(([id]) => id === tab));
   const offers = incomingTradeOffers(data, employeeId, now);
   const myRequests = workspaceRequests(data, employeeId);
   const review = workspaceRequests(data, employeeId, true).filter(
@@ -336,8 +345,8 @@ export default function SchedulerWorkspace({
         </div>
       </div>
       {!advanced && <p className="sf-sync">
-        {loading ? "Refreshing…" : `Firehouse Manager · updated ${loadedAt} CT`}{" "}
-        {testMember ? "· Read-only member preview" : ""}
+        {loading ? "Refreshing…" : stale ? `Last loaded ${loadedAt} CT · refresh required` : `Updated ${loadedAt} CT`}{" "}
+        {testMember ? `· Read-only member preview for ${testMember.name}` : ""}
       </p>}
       {error && !dialog && (
         <div className="sf-message sf-error" role="alert">
@@ -358,6 +367,31 @@ export default function SchedulerWorkspace({
           }}>{stale ? 'Refresh saved schedule' : savedNext.label} →</button>}
         </div>
       )}
+      {showMemberStart && <section className="sf-next" aria-labelledby="sf-next-shift-heading">
+        <div className="sf-next-summary">
+          <p className="sf-eyebrow">My next shift</p>
+          <h3 id="sf-next-shift-heading">{nextShift ? scheduleDayLabel(nextShift.entryDate, true) : stale ? "Schedule needs a refresh" : employeeId ? "No upcoming shifts" : "Employee link needed"}</h3>
+          {nextShift ? <>
+            <p className="sf-next-time">{scheduleSpan(nextShift)} <span>CT</span></p>
+            <p>{[nextShift.role, shiftCrew].filter(Boolean).join(" · ")}</p>
+            {nextShift.staffingReason && <p>{nextShift.staffingReason}</p>}
+          </> : !stale && !employeeId && <p>Ask an administrator to link this login to your employee record.</p>}
+          {currentShift && <div className="sf-current-shift">
+            <p><strong>Current shift</strong> · {scheduleDayLabel(currentShift.entryDate)} · {scheduleSpan(currentShift)} CT</p>
+            <p>{[currentShift.role, currentCrew].filter(Boolean).join(" · ")}</p>
+            {currentShift.staffingReason && <p>{currentShift.staffingReason}</p>}
+            <p>Trades close when a shift starts.</p>
+          </div>}
+        </div>
+        <div className="sf-next-actions">
+          <button type="button" className="sf-secondary" disabled={!employeeId || busy} onClick={() => {
+            if (navigate("myAvailability")) focusAvailability.current = true;
+          }}>{stale || testMember ? "View availability" : "Edit availability"}</button>
+          {nextShift && <button type="button" className="sf-offer-trade" disabled={readOnly}
+            aria-label={`Offer a trade for ${scheduleDayLabel(nextShift.entryDate)} · ${scheduleSpan(nextShift)}`}
+            onClick={() => openSlot(nextShift)}>Offer a trade</button>}
+        </div>
+      </section>}
       <>
         <nav
           className="sf-tabs"
@@ -389,60 +423,8 @@ export default function SchedulerWorkspace({
           <div className="sf-section-heading"><button className="sf-secondary" onClick={() => navigate("staffing")}>Back to staffing</button></div>
           <ManagementTools embedded initialTask={advanced === "calendarDetail" ? "calendar" : advanced} initialDate={date.slice(0, 7) === month ? date : month + "-01"} initialMonth={month} onDateChange={setDate} onMonthChange={setMonth} onNavigate={navigate} refreshToken={toolsRefresh} onSaved={() => { void load(); }} />
         </div> : <>
-        {view === "member" &&
-          (tab === "shifts" || !memberTabs.some(([id]) => id === tab)) && (
+        {showMemberStart && (
             <>
-              <div className="sf-section-heading">
-                <div>
-                  <p className="sf-eyebrow">{tourStarted ? "YOUR CURRENT TOUR" : "YOUR NEXT TOUR"}</p>
-                  <h3>{viewerName || "Your schedule"}</h3>
-                </div>
-                <button
-                  className="sf-secondary"
-                  disabled={readOnly || !employeeId}
-                  onClick={() => navigate("myAvailability")}
-                >
-                  View or edit availability
-                </button>
-              </div>
-              {nextTour ? (
-                <div className="sf-next">
-                  <div>
-                    <p className="sf-eyebrow">
-                      {scheduleDayLabel(nextTour.entryDate, true)}
-                    </p>
-                    <h3>{scheduleSpan(nextTour)}</h3>
-                    <p>
-                      {nextTour.role} <span aria-hidden>·</span>{" "}
-                      {
-                        data.shiftTypes.find(
-                          (t) => t.id === nextTour.shiftTypeId,
-                        )?.name
-                      }
-                    </p>
-                    {nextTour.staffingReason && (
-                      <p>{nextTour.staffingReason}</p>
-                    )}
-                  </div>
-                  <div className="sf-next-trade">
-                    {tourStarted && <p>Trades close when a shift starts.</p>}
-                    {tradeSlot ? (
-                      <button type="button" disabled={readOnly} onClick={() => openSlot(tradeSlot)}>
-                        {tourStarted ? `Offer a trade for ${scheduleDayLabel(tradeSlot.entryDate)} · ${scheduleSpan(tradeSlot)}` : "Offer a trade"} <span aria-hidden>↗</span>
-                      </button>
-                    ) : <p>No upcoming shifts to trade.</p>}
-                  </div>
-                </div>
-              ) : (
-                <Empty
-                  title="No upcoming assignments"
-                  text={
-                    employeeId
-                      ? "Your saved shifts will appear here when assigned."
-                      : "This login is not linked to a scheduling employee. An administrator can update the employee record."
-                  }
-                />
-              )}
               <div className="sf-section-heading">
                 <h3>{calendar ? "Your calendar" : "Coming up"}</h3>
                 <div className="sf-segment">
@@ -552,7 +534,7 @@ export default function SchedulerWorkspace({
           <>
             <div className="sf-section-heading">
               <div>
-                <h3>Your availability</h3>
+                <h3 ref={availabilityHeading} tabIndex={-1}>Your availability</h3>
                 <p>
                   Add days you can work, or edit a saved date below.
                 </p>

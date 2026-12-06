@@ -79,6 +79,11 @@ if (phoneJourney) {
  data.stock.forEach((lot:any) => { lot.expires_at='2099-01-01'; });
 }
 if (new URLSearchParams(location.search).has('due-overview')) {
+ data.apparatus.find((item: any) => item.id === rig.id).station = 'Fictional Station';
+ data.workOrders.push(
+  {id:'fixture-open-rig-repair',apparatus_id:rig.id,summary:'Fictional open engine repair',status:'in_progress'},
+  {id:'fixture-closed-rig-repair',apparatus_id:rig.id,summary:'Fictional closed engine repair',status:'closed'},
+ );
  data.checks.push(
   {id:'fixture-partial-check',apparatus_id:rig.id,check_type:'daily',status:'in_progress',started_at:new Date().toISOString()},
   {id:'fixture-today-report',apparatus_id:rig.id,apparatus_name:rig.name,check_type:'inventory',status:'completed',review_status:'pending',completed_at:new Date().toISOString()},
@@ -182,7 +187,9 @@ window.fetch=async(input,init)=>{
     const item=items[0];
     if(!phoneJourney || b.evidencePhotoId!==`fixture-photo-${item.id}` || !b.notes)return bad('Issue needs notes and a confirmed evidence photo.');
     const repairId=`fixture-repair-${item.id}`;
-    if(!data.workOrders.some((repair:any)=>repair.id===repairId))data.workOrders.push({id:repairId,apparatus_id:rig.id,equipment_id:item.equipment_id,summary:b.notes,status:'open'});
+    const noticeId=`fixture-notice-${item.id}`;
+    if(!data.exceptions.some((notice:any)=>notice.id===noticeId))data.exceptions.push({id:noticeId,check_item_id:item.id});
+    if(!data.workOrders.some((repair:any)=>repair.id===repairId))data.workOrders.push({id:repairId,apparatus_id:rig.id,equipment_id:item.equipment_id,summary:b.notes,status:'open',linked_exception_id:noticeId});
    }
    items.forEach((i:any)=>Object.assign(i,{result:b.result||'pass',numeric_reading:b.numericReading,notes:b.notes||null,checked_at:stamp(),checked_by:'Fictional crew'}));
    return ok({saved:true,checkItems:items});

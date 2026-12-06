@@ -113,6 +113,15 @@
   gap: 9px;
 }
 
+.inventory-crew-flow .rig-check-search { display: grid; gap: 4px; color: var(--crew-ink); }
+.inventory-crew-flow .rig-check-search input { min-width: 0; width: 100%; min-height: 44px; }
+.inventory-crew-flow .rig-check-return { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.inventory-crew-flow .rig-check-return > button { min-height: 44px; }
+.inventory-crew-flow .check-issue-receipt { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+.inventory-crew-flow .check-issue-receipt p { flex-basis:100%; margin:0; color:inherit; }
+.inventory-crew-flow .check-issue-receipt a { display:inline-flex; align-items:center; min-height:44px; color:inherit; text-decoration:underline; }
+.inventory-crew-flow .check-issue-receipt button { min-height:44px; }
+
 .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-ops .rig-check-picks button,
 .inventory-crew-flow .rig-check-heading,
 .inventory-crew-flow .rig-check-jobs article {

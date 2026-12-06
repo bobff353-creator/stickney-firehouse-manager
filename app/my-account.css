@@ -41,6 +41,8 @@
   color: #fff;
 }
 
+#portal-workspace .my-account-nav button { transition-property: border-color; }
+
 #portal-workspace .my-account button:focus-visible { outline: 3px solid #67a9ed; outline-offset: 2px; }
 
 .my-account-panel {

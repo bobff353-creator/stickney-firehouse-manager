@@ -366,7 +366,7 @@
   background: var(--sf-navy);
   color: #fff;
   border-radius: 18px;
-  padding: 30px 32px;
+  padding: 20px 24px;
   border: 1px solid #284a69;
   box-shadow: 0 8px 24px #10283d12;
 }
@@ -377,28 +377,34 @@
   text-transform: uppercase;
 }
 :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next h3 {
-  font-size: 32px;
+  font-size: clamp(21px, 3vw, 30px);
   color: #fff;
-  margin: 10px 0 6px;
-  letter-spacing: -0.8px;
+  margin: 3px 0;
 }
 :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next p {
   color: #dce5ed;
 }
-:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next-trade {
+:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next .sf-next-time {
+  color: #fff;
+  font-size: 19px;
+  font-weight: 750;
+}
+:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next-time span { font-size: 12px; }
+:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-current-shift {
+  border-top: 1px solid #6d8198;
+  margin-top: 9px;
+  padding-top: 8px;
+}
+:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-current-shift p { font-size: 13px; }
+:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next-actions {
   display: grid;
-  min-width: 0;
+  flex: 0 0 auto;
   gap: 8px;
 }
-:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next-trade p {
-  margin: 0;
-}
-:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next button {
+:is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next .sf-offer-trade {
   background: var(--sf-gold);
   border-color: var(--sf-gold);
   color: #10283d;
-  flex: none;
-  padding: 12px 20px;
 }
 :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-panel {
   background: var(--sf-surface);
@@ -1091,9 +1097,12 @@
   }
   :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-heading-actions {
     gap: 6px;
-    flex: 0 0 100%;
+    margin-inline-start: auto;
     justify-content: space-between;
     flex-wrap: wrap;
+  }
+  :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-heading-actions:has(.sf-segment) {
+    flex-basis: 100%;
   }
   :is(#portal-workspace .sf-schedule, .sf-schedule)
     .sf-heading-actions
@@ -1138,17 +1147,18 @@
     font-size: 13px;
   }
   :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next {
-    padding: 24px 20px;
+    padding: 14px;
     flex-direction: column;
     align-items: stretch;
-    gap: 20px;
+    gap: 12px;
     border-radius: 14px;
   }
-  :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next h3 {
-    font-size: 27px;
+  :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next-actions {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
   }
   :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-next button {
     width: 100%;
+    padding-inline: 8px;
   }
   :is(#portal-workspace .sf-schedule, .sf-schedule) .sf-slot {
     padding: 16px 14px;

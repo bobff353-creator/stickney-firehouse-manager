@@ -24,7 +24,7 @@ const text=node=>Array.isArray(node)?node.map(text).join(''):node&&typeof node==
 function fixture({critical=true,loading=false,unavailable=false,equipmentRows,canLeave=true,selected=true}={}){
   let state=0,data;
   const navigations=[],opened=[];
-  const react={useState(initial){const slot=state++;return[slot===0?data:slot===1?loading:slot===15&&unavailable?'Preview source unavailable':typeof initial==='function'?initial():initial,()=>{}];},useRef:initial=>({current:initial}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn(),useDeferredValue:value=>value};
+  const react={useState(initial){const slot=state++;return[slot===0?data:slot===1?loading:slot===16&&unavailable?'Preview source unavailable':typeof initial==='function'?initial():initial,()=>{}];},useRef:initial=>({current:initial}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn(),useDeferredValue:value=>value};
   const mods={react,'react/jsx-runtime':jsx,'./inventory-index':indices,'./inventory-check-flow':workflow,'./workflow-status':statuses,'./inventory-service-schedule':services,'./inventory-workspace-filters':filters,'./inventory-asset-attention':attention,'./inventory-air-checks':air,'./inventory-rig-queue':rigQueue,
     './workspace-view-state':{useWorkspaceViewState:(_key,initial)=>[initial,()=>{}]},'./use-unsaved-work':{useUnsavedWork(){},confirmLeavingWork:()=>canLeave},'./inventory-save-reference':{createInventorySaveReferences:()=>({})},'./conditional-json-reader':{createConditionalJsonReader:()=>({})},
   };
@@ -44,7 +44,7 @@ function fixture({critical=true,loading=false,unavailable=false,equipmentRows,ca
 
 test('Due Now picks a rig before showing due work and resumes the exact saved check',()=>{
   const unselected = fixture({selected:false});
-  assert.match(text(unselected.tree), /Pick your vehicle/);
+  assert.match(text(unselected.tree), /Choose a rig/);
   assert.ok(!unselected.items.some(({node})=>node.props?.id==='rig-due-heading'));
   const f=fixture();
   const card=f.items.find(({node})=>node.props?.className==='ops-card due-now-card rig-check-queue');

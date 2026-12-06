@@ -88,6 +88,7 @@ export default function RespondOverviewMap({
   onNavigate?: (page: "Daily Log" | "Field Preplans" | "Box Cards") => void;
 }) {
   const mapElement = useRef<HTMLDivElement>(null);
+  const recentTab = useRef<HTMLButtonElement>(null);
   const [locationNow,setLocationNow]=useState(Date.now);
   const [onlyCallUnits,setOnlyCallUnits]=useState(false);
   const hasLocationModel=Boolean(locationModel);
@@ -293,6 +294,11 @@ export default function RespondOverviewMap({
     setZoom(initialView.zoom);
   }
 
+  function openRecentCalls() {
+    setRail("recent");
+    recentTab.current?.focus();
+  }
+
   return (
     <section className={`respond-map-shell${apparatusOnly?' apparatus-only-map':''}`} aria-label="Stickney response map">
       {locationModel && <div className="location-toolbar"><label>Choose apparatus<select aria-label="Choose map apparatus" value={selectedUnit} onChange={event => onUnitChange?.(event.target.value)}><option value="">Stickney · department view</option>{locationModel.units.map(unit => <option key={unit.apparatusId} value={unit.unit}>{unit.unit} · {unit.name}</option>)}</select></label><p role="status">{selectedUnit ? `Unit ${selectedUnit} · ${hasFocusedLocation && focusedUnit ? locationAgeLabel(focusedUnit,locationNow,locationModel.connected) : 'Location unavailable'}${fullScreen && !hasFocusedLocation ? ' · Map centered on Stickney' : ''}` : 'Map centered on Stickney, IL 60402'}</p></div>}
@@ -309,7 +315,7 @@ export default function RespondOverviewMap({
               <button
                 type="button"
                 className="primary"
-                onClick={() => setRail("recent")}
+                onClick={openRecentCalls}
                 disabled={!recentCalls.length}
               >
                 Review recent calls ({recentCalls.length})
@@ -563,6 +569,7 @@ export default function RespondOverviewMap({
               role="tab"
               aria-selected={rail === "recent"}
               className={rail === "recent" ? "active" : ""}
+              ref={recentTab}
               onClick={() => {
                 showAllRecentCalls();
                 setRail("recent");
@@ -578,7 +585,7 @@ export default function RespondOverviewMap({
                 {updatesAvailable ? "This screen is ready. A new CAD call will open automatically." : "Updates are interrupted. Previously loaded records remain available below."}
               </span>
               <div>
-                <button type="button" onClick={() => setRail("recent")}>
+                <button type="button" onClick={openRecentCalls}>
                   Review recent calls
                 </button>
                 <button

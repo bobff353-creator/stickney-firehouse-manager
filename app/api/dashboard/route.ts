@@ -92,6 +92,8 @@ export async function GET(request: Request) {
     let checksDue: number | null = null;
     let fleetIssuesAvailable = false;
     let fleet: Array<{ id: string; name: string; status: string }> | null = null;
+    let unfinishedChecks: { id: string; apparatusId: string; type: string; startedAt: string }[] | null = null;
+    let openRepairs: { id: string; apparatusId: string; summary: string; status: string; openedAt: string }[] | null = null;
     if (departmentId && (!today || todayPermissions?.has("inventory.view"))) {
       try {
         fleetIssues = await openFleetEquipmentIssues(
@@ -106,10 +108,14 @@ export async function GET(request: Request) {
       if (today) {
         try {
           const client = await createInventorySupabaseClient();
-          const [profiles, statuses] = await Promise.all([
+          const [profiles, statuses, checks, repairs] = await Promise.all([
             client.from("inventory_apparatus_profiles").select("id,name").eq("department_id", departmentId).order("name"),
             client.from("department_apparatus").select("id,status").eq("department_id", departmentId),
+            client.from("inventory_checks").select("id,apparatus_id,check_type,started_at").eq("department_id", departmentId).eq("status", "in_progress").in("check_type", ["daily", "weekly", "inventory", "air_pack", "drug"]).order("started_at", { ascending: false }).order("id").limit(5),
+            client.from("inventory_work_orders").select("id,apparatus_id,summary,status,opened_at").eq("department_id", departmentId).not("status", "in", "(closed,cancelled,completed)").order("opened_at", { ascending: false }).order("id").limit(5),
           ]);
+          if (!checks.error) unfinishedChecks = (checks.data || []).map(row => ({ id: row.id, apparatusId: row.apparatus_id, type: row.check_type, startedAt: row.started_at }));
+          if (!repairs.error) openRepairs = (repairs.data || []).map(row => ({ id: row.id, apparatusId: row.apparatus_id, summary: row.summary, status: row.status, openedAt: row.opened_at }));
           if (profiles.error || statuses.error) throw new Error("Fleet status unavailable");
           const byId = new Map((statuses.data || []).map(unit => [unit.id, unit.status]));
           fleet = (profiles.data || []).map(unit => ({ id: String(unit.id), name: String(unit.name), status: String(byId.get(unit.id) || "unknown") }));
@@ -146,10 +152,11 @@ export async function GET(request: Request) {
         equipmentIssues: canInventory ? [...fleetIssues, ...(canLog ? issues.map((issue, index) => ({ id: `handoff-${index}-${issue.item}`, ...issue })) : [])] : [],
         fleetIssuesAvailable: canInventory && fleetIssuesAvailable, fleet: canInventory ? fleet : null,
         checksDue: canInventory ? checksDue : null,
+        unfinishedChecks, openRepairs,
         activeCalls: todayPermissions!.has("field_preplans.view") ? activeCalls.map(call => ({ reportNumber: String(call.reportNumber || ""), callType: String(call.callType || "Call type not reported"), address: String(call.address || "") })) : null,
         nextShift: todayPermissions!.has("scheduling.view") ? nextShift : null,
         approvals: { logs: canLog ? openLogApprovals : null, payroll: todayPermissions!.has("payroll.manage") ? Number(payrollWaiting?.count || 0) : null },
-        previousShift: canLog ? { officer: priorApproval?.officerName || null, note: priorApproval?.signOutNote || priorApproval?.signInNote || (log as { shiftNotes?: string } | null)?.shiftNotes || "No handoff note was entered." } : null,
+        previousShift: canLog ? { officer: priorApproval?.officerName || null, note: priorApproval?.signOutNote || priorApproval?.signInNote || "No handoff note was entered for this period.", date: now.date, shift: priorShift, recordedAt: priorApproval?.signOutNote ? priorApproval.signOutAt : priorApproval?.signInNote ? priorApproval.signInAt : null } : null,
       }, { headers: { "Cache-Control": "private, no-store" } });
     }
     return Response.json({

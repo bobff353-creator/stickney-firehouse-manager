@@ -7,6 +7,21 @@
 .respond-page .respond-callbar h1 { color:#fff; letter-spacing:-.035em; }
 .respond-page .respond-callbar > div > span { color:#b4ceff; }
 .respond-page .respond-callbar p { color:#e2edff; line-height:1.5; }
+.respond-page .respond-quick-brief { display:grid; grid-template-columns:minmax(0,150px) minmax(0,1fr); gap:14px; padding:14px; background:#172237; color:#eef5ff; border:1px solid #3b5680; border-radius:14px; }
+.respond-page .respond-quick-brief :is(h2,p,dl,dd,ul) { margin:0; color:inherit; overflow-wrap:anywhere; }
+.respond-page .respond-quick-brief dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:8px; margin-block:8px; }
+.respond-page .respond-quick-brief dt { font-weight:750; color:#b4ceff; }
+.respond-page .respond-quick-brief img { width:100%; max-height:132px; aspect-ratio:4/3; object-fit:cover; border-radius:8px; }
+.respond-page .respond-quick-brief button { min-height:44px; }
+@media(max-width:540px) { .respond-page .respond-quick-brief { grid-template-columns:minmax(0,1fr); } .respond-page .respond-quick-brief img { width:min(100%,172px); } }
+.respond-page .respond-recent-history { border:1px solid var(--respond-border); border-radius:12px; padding:0 14px; background:var(--respond-surface); color:#f8fafc; }
+.respond-page .respond-recent-history summary { min-height:44px; align-content:center; cursor:pointer; font-weight:750; }
+.respond-page .respond-recent-history p { margin:0 0 12px; color:var(--respond-muted); font-size:13px; }
+.respond-page .respond-recent-history-list { max-height:min(40dvh, 280px); overflow:auto; margin-bottom:12px; }
+.respond-page .respond-recent-history ul { list-style:none; padding:0; margin:0; }
+.respond-page .respond-recent-history li { display:grid; gap:2px; border-top:1px solid var(--respond-border); padding:9px 0; overflow-wrap:anywhere; }
+.respond-page .respond-recent-history li :is(span,small) { color:var(--respond-muted); }
+.respond-page .respond-call-rail { scroll-margin-block:90px 80px; }
 .respond-page .respond-nav,.respond-page .respond-monitor,.respond-page .respond-title-actions button { background:#2563eb; border:1px solid #4986ff; color:#fff; border-radius:10px; min-height:44px; }
 .respond-page .respond-context-line,.respond-page .respond-monitor-status,.respond-page .apparatus-location-panel { background:#172237; border-color:var(--respond-border); color:#dbeafe; border-radius:14px; }
 .respond-page .respond-context-line.stale,.respond-page .respond-update-warning,.respond-page .respond-empty.danger { background:#451c25; border:1px solid #ff7a80; color:#ffe4e6; }

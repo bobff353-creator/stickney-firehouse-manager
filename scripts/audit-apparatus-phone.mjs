@@ -48,6 +48,15 @@ try {
       };
       try {
         await page.goto(fixture);
+        if (dueOnly) {
+          await page.getByRole("heading", { name: "Choose a rig", exact: true }).waitFor();
+          await capture("choose-rig");
+          const search = page.getByRole("searchbox", { name: "Find a rig" });
+          await search.fill("no-such-rig");
+          await page.getByText("No rigs match your search.", { exact: true }).waitFor();
+          await search.fill("fictional station");
+          assert.equal(await page.getByRole("button", { name: /TEST ONLY Ambulance/ }).count(), 0);
+        }
         await page.getByRole("button", { name: /TEST ONLY Engine/ }).click();
         await page.getByRole("heading", { name: "Due checks", exact: true }).waitFor();
         await capture("due");
@@ -56,10 +65,16 @@ try {
           assert.deepEqual(await summary.allTextContents(), ["1", "1", "1"]);
           await page.getByText("1 of 2 items saved", { exact: true }).waitFor();
           await page.getByText("Next check", { exact: true }).waitFor();
+          await page.getByText("1 open work order", { exact: true }).waitFor();
+          await page.getByText("Engine · In Service · Fictional Station", { exact: true }).waitFor();
           if (width === 390) assert.ok(await isUnobscured(button("Continue: Daily check")), "Continue must be reachable on the first phone screen");
+          await button("Change rig").click();
+          await button("Back to that rig").click();
+          await page.getByText("1 open work order", { exact: true }).waitFor();
           await button("Change rig").click();
           await page.getByRole("button", { name: /TEST ONLY Ambulance/ }).click();
           assert.deepEqual(await summary.allTextContents(), ["0", "0", "0"]);
+          await page.getByText("0 open work orders", { exact: true }).waitFor();
           await page.getByText("No checks due for this vehicle today.", { exact: true }).waitFor();
           await button("Change rig").click();
           await page.getByRole("button", { name: /TEST ONLY Engine/ }).click();
@@ -104,10 +119,16 @@ try {
         if (width === 390) assert.ok(await isUnobscured(saveIssue), "The issue form must keep Save visible on a phone");
         await capture("issue");
         await saveIssue.click();
-        await page.getByText("Issue saved. Follow the repair in Repairs.", { exact: true }).waitFor();
+        const savedIssue = page.getByRole("region", { name: "Saved item issue" });
+        const repair = savedIssue.getByRole("link", { name: "View open repair" });
+        await repair.waitFor();
+        assert.match(await repair.getAttribute("href"), /^\/inventory\?workOrder=fixture-repair-/);
+        await savedIssue.getByRole("button", { name: "Continue check", exact: true }).click();
+        assert.equal(await savedIssue.count(), 0);
         await saved("3 of 3 saved");
         await button("Review check").click();
         await page.getByRole("heading", { name: "Review this inspection" }).waitFor();
+        await page.getByRole("link", { name: /View open repair · TEST lamp does not turn on/ }).waitFor();
         await capture("review");
         await page.locator("#fail-save").check();
         await button("Submit Daily check").click();

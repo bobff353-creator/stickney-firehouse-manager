@@ -6,10 +6,13 @@ import { readPortalJson } from "./portal-status";
 import { startVisiblePolling } from "./visible-poller";
 import { formatEmployeeName } from "./employee-names";
 import { savedTimeLabel } from "./workflow-status";
+import { shiftTimeLabel } from "./scheduler-member-view";
+import { scheduleDayLabel } from "./scheduler-workspace-model";
 import { shiftOverview, shiftPacketStale, type ShiftPacket } from "./shift-overview";
 import "./today-dashboard.css";
 
 const periodLabels: Record<string, string> = { morning: "0600–1200", afternoon: "1200–1800", overnight: "1800–0600" };
+const checkLabels: Record<string, string> = { daily: "Daily check", weekly: "Weekly mechanical check", inventory: "Inventory check", air_pack: "Air packs & bottles", drug: "Drug inventory" };
 
 export default function TodayDashboard({ departmentName, allowedPages, onNavigate, showPersonalShift = true }: {
   departmentName: string; allowedPages: readonly PortalPage[];
@@ -61,25 +64,49 @@ export default function TodayDashboard({ departmentName, allowedPages, onNavigat
   const stale = !online || shiftPacketStale(packet, clock, Boolean(error));
   const attention = overview?.items.filter(item => severity === "all" || item.severity === severity) ?? [];
   const partial = overview?.parts.some(part => part.state === "unknown") || !can("Inventory") || !can("Daily Log");
+  const nextShift = showPersonalShift ? packet?.nextShift : null;
+  const scheduleDetail = nextShift
+    ? `${stale ? "Last received" : "Next shift"} · ${scheduleDayLabel(nextShift.workDate)} · ${shiftTimeLabel(nextShift.startTime, nextShift.endTime)} · ${nextShift.role}`
+    : "My shifts, availability and trades";
 
   return <section className="today-workspace" data-test-safe aria-labelledby="today-title">
     <header className="today-heading"><div><p className="eyebrow">{departmentName}</p><h1 id="today-title">Today</h1><p>{packet ? `${packet.date} · Daily Log period ${periodLabels[packet.currentShift] || packet.currentShift}` : "Your crew, current work and what needs attention."}</p></div><div className="today-received" role="status"><strong>{!online ? "Offline · last received records" : error || (packet && stale) ? "Update unavailable" : packet ? refreshing ? "Refreshing" : "Latest shift briefing" : "Loading shift"}</strong><span>{packet ? `Last received ${savedTimeLabel(packet.asOf)}` : "Status not yet verified"}</span><button type="button" disabled={refreshing || !online} onClick={() => void load(new AbortController().signal)}>{refreshing ? "Refreshing…" : "Refresh"}</button></div></header>
     {error && <div className="error-banner" role="alert">{error}{packet ? " Showing the last received briefing." : ""}</div>}
-    <section className="today-start" aria-labelledby="today-task-title"><h2 id="today-task-title">What do you need to do?</h2><p>Choose a task. Check the save message inside that tool.</p><nav className="today-actions" aria-label="Start shift work">{([
+    <section className="today-start" aria-labelledby="today-task-title"><h2 id="today-task-title">Start shift work</h2><nav className="today-actions" aria-label="Start shift work">{([
       ["Daily Log", "Open shift log", "Check the crew, calls and handoff"],
       ["Inventory", "Check a vehicle", "Pick your vehicle, then open its check"],
       ["Respond", "Open a call", "See the call, maps and preplans"],
       ["Daily Duties", "See station duties", "Read today’s jobs around the station"],
-      ["Scheduling", "See my schedule", "Find shifts, open spots and requests"],
+      ["Scheduling", "See my schedule", scheduleDetail],
       ["My Timesheet", "Check my hours", "Read recorded hours or ask for a correction"],
     ] as Array<[PortalPage, string, string]>).filter(([page]) => allowedPages.includes(page)).map(([page, label, detail]) => <button type="button" key={page} onClick={() => onNavigate(page)}><strong>{label} <span aria-hidden="true">→</span></strong><small>{detail}</small></button>)}</nav></section>
     {!packet ? <div className="today-empty" role="status">{error ? "The shift briefing is unavailable. Use the task buttons to open your permitted tools." : "Loading the saved crew, checks and issues…"} No readiness all-clear is shown until records arrive.</div> : <>
+      {(can("Inventory") || can("Daily Log")) && <section className="today-panel today-handoff" aria-labelledby="today-handoff-title">
+        <h2 id="today-handoff-title">Shift handoff</h2>
+        <p className="today-source">{stale ? "Current status unverified · last received" : "Last confirmed"} {savedTimeLabel(packet.asOf)}</p>
+        <div className="today-handoff-grid">
+          {can("Inventory") && <>
+            <section><h3>Unfinished checks</h3>{packet.unfinishedChecks?.length ? <ul>{packet.unfinishedChecks.map(check => <li key={check.id}>
+              <a href={`/inventory?${new URLSearchParams({ apparatus: check.apparatusId, check: check.type, resume: check.id })}`}>{packet.fleet?.find(unit => unit.id === check.apparatusId)?.name || "Apparatus"} · {checkLabels[check.type] || "Inspection"}</a>
+              <small>Started {savedTimeLabel(check.startedAt)}</small>
+            </li>)}</ul> : <p>{packet.unfinishedChecks == null ? "Unfinished checks could not be verified." : "No unfinished checks in the received records."}</p>}{packet.unfinishedChecks?.length === 5 && <a href="/inventory">See all apparatus checks</a>}</section>
+            <section><h3>Open rig repairs</h3>{packet.openRepairs?.length ? <ul>{packet.openRepairs.map(repair => <li key={repair.id}>
+              <a href={`/inventory?workOrder=${encodeURIComponent(repair.id)}`}>{packet.fleet?.find(unit => unit.id === repair.apparatusId)?.name || "Apparatus"} · {repair.summary || "Repair record"}</a>
+              <small>{repair.status.replaceAll("_", " ")} · opened {savedTimeLabel(repair.openedAt)}</small>
+            </li>)}</ul> : <p>{packet.openRepairs == null ? "Open repairs could not be verified." : "No open repairs in the received records."}</p>}{packet.openRepairs?.length === 5 && <a href="/inventory?view=service">See all repairs</a>}</section>
+          </>}
+          {packet.previousShift && can("Daily Log") && <section><h3>Previous shift note</h3>
+            {packet.previousShift.officer && <small>{formatEmployeeName(packet.previousShift.officer)}{packet.previousShift.recordedAt ? ` · ${savedTimeLabel(packet.previousShift.recordedAt)}` : ""}</small>}
+            <p>{packet.previousShift.note}</p>
+            {packet.previousShift.date && packet.previousShift.shift ? <a href={`/?${new URLSearchParams({ display: "portal", page: "daily-log", logDate: packet.previousShift.date, logShift: packet.previousShift.shift })}`}>Open previous shift log</a> : <button type="button" onClick={() => onNavigate("Daily Log")}>Open Daily Log</button>}
+          </section>}
+        </div>
+      </section>}
       <div className="today-main-grid">
         <article className="today-panel today-crew"><header><div><p className="eyebrow">Who is working</p><h2>Current crew <span>{packet.onDuty.length}</span></h2></div>{can("Scheduling") && <button type="button" onClick={() => onNavigate("Scheduling")}>Schedule →</button>}</header><p className="today-source">{packet.staffingSource === "department_schedule" ? "From the department schedule" : "From saved Daily Log staffing"}{stale ? " · Last received records" : ""}</p>
           {packet.onDuty.length ? <ul>{packet.onDuty.map(person => <li key={person.employeeId}><span className="today-person-mark" aria-hidden="true">{formatEmployeeName(person.name).split(/\s+/).slice(0, 2).map(word => word[0]).join("")}</span><div><strong>{formatEmployeeName(person.name)}</strong><small>{person.rank}{person.actingOfficer ? " · Acting officer" : ""}</small></div><span>{person.timeIn || "—"}–{person.timeOut || "—"}</span></li>)}</ul> : <p className="today-empty">No crew recorded for this Daily Log period. Review the schedule or staffing log.</p>}
           <p className="today-source">Apparatus assignments are not included in this briefing.</p>
           {can("Daily Log") && <div className="today-officer"><span>Officer in charge</span><strong>{packet.officerInCharge ? formatEmployeeName(packet.officerInCharge) : "Not signed in"}</strong><button type="button" onClick={() => onNavigate("Daily Log")}>Open shift log →</button></div>}
-          {showPersonalShift && can("Scheduling") && packet.nextShift && <p className="today-next-shift"><strong>Your next scheduled shift</strong><span>{packet.nextShift.workDate} · {packet.nextShift.startTime}–{packet.nextShift.endTime} · {packet.nextShift.role}</span></p>}
         </article>
         <article className="today-panel today-readiness"><header><div><p className="eyebrow">Operational readiness</p><h2>{stale ? "Current status unverified" : overview?.state === "attention" ? "Needs attention" : overview?.state === "unknown" ? "Verification incomplete" : "Loaded checks clear"}</h2></div></header><p className="today-source">Based on the saved records below. Training, certifications and supply expiration are not assessed here.</p>
           <ul>{overview?.parts.map(part => <li key={part.id}><span className={`today-status ${stale ? "unknown" : part.state}`}>{stale ? "Unverified" : part.state === "ready" ? "✓ Recorded" : part.state === "attention" ? "! Attention" : "? Unknown"}</span><div><strong>{part.label}{!stale && part.percent !== undefined ? ` · ${part.percent}%` : ""}</strong><small>{part.detail}</small></div>{part.page && <button type="button" aria-label={`Review ${part.label}`} onClick={() => onNavigate(part.page!)}>View →</button>}</li>)}</ul>
@@ -90,7 +117,6 @@ export default function TodayDashboard({ departmentName, allowedPages, onNavigat
         {attention.length ? <ul>{attention.map(item => <li key={item.id}><span className={`today-priority ${item.severity}`}>{item.severity}</span><div><small>{item.category}</small><strong>{item.title}</strong><p>{item.detail}</p></div><button type="button" aria-label={`Open ${item.title}`} onClick={() => onNavigate(item.page, item.record)}>Open →</button></li>)}</ul> : <p className="today-empty">{stale ? "Current attention items could not be verified." : severity !== "all" ? "No loaded items match this priority." : partial ? "No attention items in the available records. Some readiness sources are unverified." : "No attention items in the loaded shift briefing."}</p>}
       </section>
       {can("Respond") && packet.activeCalls && <section className={`today-panel today-calls${packet.activeCalls.length ? " has-calls" : ""}`}><header><div><p className="eyebrow">Response</p><h2>{packet.activeCalls.length} saved open call{packet.activeCalls.length === 1 ? "" : "s"}{stale ? " · last received" : ""}</h2></div><button type="button" onClick={() => onNavigate("Respond")}>Open Response →</button></header><p className="today-source">Saved call records; upstream CAD delivery is not independently verified. Open Response for the last incident receipt time.</p>{packet.activeCalls.slice(0, 3).map((call, index) => <p key={`${call.reportNumber}-${index}`}><strong>{call.callType}</strong> · {call.address || "Address not reported"}</p>)}</section>}
-      {packet.previousShift && can("Daily Log") && <details className="today-panel today-handoff"><summary>Previous shift handoff{packet.previousShift.officer ? ` · ${formatEmployeeName(packet.previousShift.officer)}` : ""}</summary><p>{packet.previousShift.note}</p><button type="button" onClick={() => onNavigate("Daily Log")}>Review Daily Log →</button></details>}
     </>}
   </section>;
 }

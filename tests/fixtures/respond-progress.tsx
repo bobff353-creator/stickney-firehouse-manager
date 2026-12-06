@@ -7,11 +7,13 @@ import '../../app/globals.css';
 import '../../app/mobile-usability.css';
 import '../../app/portal-usability.css';
 import '../../app/workflow-usability.css';
+import '../../app/respond-bento.css';
 
 const params = new URLSearchParams(location.search);
 const compactPreview = params.has('compact');
 const multiCallPreview = params.has('calls');
 const monitorPreview = params.has('monitor');
+const recentCalls = params.has('history') ? [{reportNumber:'FIXTURE-COMPLETE',callType:'Fictional completed call',address:'Fictional address',respondingUnits:'1204',timeOut:'0830',timeIn:'0900',logDate:'2026-12-04'}] : [];
 let clearedPreviewCall = false, addedPreviewCall = false;
 const previewNotes = Array.from({ length: 12 }, (_, index) => `Preview dispatch note ${index + 1}: Fictional layout verification only. This longer line checks that all notes remain readable without being clipped.`).join('\n\n') + '\n\nEND OF PREVIEW DISPATCH NOTES';
 const previewPhoto = params.get('photo');
@@ -73,7 +75,7 @@ window.fetch = async (input, init) => {
   return Response.json({
     departmentId: audit.departmentId, apparatusFilter: url.searchParams.get('apparatus'), generatedAt: new Date().toISOString(),
     activeCall: audit.noCall ? null : { reportNumber: audit.reportNumber, callType: 'FICTIONAL TEST CALL', category: 'Test', address: 'Preview only — not an incident', city: 'Stickney', narrative: compactPreview ? previewNotes : '', respondingUnits: audit.assigned, longitude: null, latitude: null, dispatchedAt: new Date().toISOString(), timeOut: '1200', source: 'Fixture', receivedAt: new Date().toISOString() },
-    preplan: previewPreplan, match: null, cadUpdates: compactPreview ? [{ eventType: 'Preview dispatch', status: 'test', receivedAt: new Date().toISOString(), narrative: previewNotes, respondingUnits: audit.assigned }] : [], recentCalls: [], boxCard: compactPreview ? { id: 'fixture-box', title: 'Preview structure fire — East of Sample Avenue', boxNumber: 'PREVIEW-E', address: 'Preview only', accessNotes: 'Full preview instructions stay on the box card. '.repeat(12) } : null, nearestHydrants: audit.hydrants, operational: previewOperational,
+    preplan: previewPreplan, match: null, cadUpdates: compactPreview ? [{ eventType: 'Preview dispatch', status: 'test', receivedAt: new Date().toISOString(), narrative: previewNotes, respondingUnits: audit.assigned }] : [], recentCalls: recentCalls.filter(call => respondingUnitsIncludeUnit(call.respondingUnits,url.searchParams.get('apparatus')||'')), boxCard: compactPreview ? { id: 'fixture-box', title: 'Preview structure fire — East of Sample Avenue', boxNumber: 'PREVIEW-E', address: 'Preview only', accessNotes: 'Full preview instructions stay on the box card. '.repeat(12) } : null, nearestHydrants: audit.hydrants, operational: previewOperational,
     overview: { apparatus: null, preplans: [], hydrants: [], roadClosures: [] },
   });
 };
@@ -99,7 +101,7 @@ function Fixture() {
       </>}
       {destination && <output>Preview navigation: {destination}</output>}
     </div>
-    {mounted && <section className="workspace" style={{ margin: 0, padding: 12 }}><Respond apparatus={unit} onNavigate={page => { audit.navigations.push(page); setDestination(page); }} /></section>}
+    {mounted && <section className="workspace" style={{ margin: 0, padding: 12 }}><Respond apparatus={unit} onNavigate={(page, record) => { audit.navigations.push(page); setDestination(record?.preplan ? `${page} · ${record.preplan}` : page); }} /></section>}
   </main>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture />);

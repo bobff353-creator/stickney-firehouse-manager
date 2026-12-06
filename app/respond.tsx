@@ -1,5 +1,5 @@
 "use client";
-import { hydrantLocationLabel, responseFreshness, savedTimeLabel } from "./workflow-status";
+import { hydrantLocationLabel, parseSavedTime, responseFreshness, savedTimeLabel } from "./workflow-status";
 import { onOperationalPush } from './operational-push-refresh';
 import { useOperationalUpdates } from './use-operational-updates';
 /* eslint-disable @next/next/no-img-element -- preplan photos are protected runtime records. */
@@ -688,7 +688,7 @@ export default function Respond({
   apparatus?: string;
   initialReportNumber?: string;
   canOpenCommandBoard?: boolean;
-  onNavigate?: (page: "Daily Log" | "Field Preplans" | "Box Cards" | "Command Board", record?: { incident?: string }) => void;
+  onNavigate?: (page: "Daily Log" | "Field Preplans" | "Box Cards" | "Command Board", record?: { incident?: string; preplan?: string }) => void;
 }) {
   const [data, setData] = useState<RespondData | null>(null),
     [error, setError] = useState(""),
@@ -1173,6 +1173,7 @@ export default function Respond({
     {freshness.warning && <button type="button" onClick={() => void load()}>Retry updates</button>}
   </aside>;
   const monitorExit = monitorMode ? <RespondMonitorExit onExit={() => void toggleMonitor()} /> : null;
+  const recentCalls = data?.recentCalls ?? [];
   if (!data && !error)
     return (
       <section ref={pageRef} className={`respond-page${monitorMode ? " monitor-view" : ""}`} aria-busy="true">
@@ -1278,7 +1279,7 @@ export default function Respond({
           selectedUnit={mapApparatus} onUnitChange={chooseMapApparatus} fullScreen={monitorMode}
           locationModel={locations}
           overview={overview}
-          recentCalls={data?.recentCalls ?? []}
+          recentCalls={recentCalls}
           updatesAvailable={updatesAvailable}
           onNavigate={onNavigate}
         />
@@ -1365,6 +1366,15 @@ export default function Respond({
       </header>
       {selectionNotice && <p className="respond-selection-notice" role="status">{selectionNotice}</p>}
       {error && <p className="respond-update-warning" role="alert">{error}</p>}
+      {!monitorMode && <details className="respond-recent-history">
+        <summary>Recent completed calls</summary>
+        <p>{freshness.warning ? "Last received call history. Updates may be incomplete." : "Recently completed calls from the saved Daily Log."}</p>
+        {recentCalls.length ? <div className="respond-recent-history-list" tabIndex={recentCalls.length > 5 ? 0 : undefined} role="region" aria-label="Completed call records"><ul>{recentCalls.map(recent => <li key={`${recent.reportNumber}-${recent.logDate}-${recent.timeOut}-${recent.address}`}>
+          <strong>{recent.callType || "Call type not reported"}</strong>
+          <span>{recent.address || "Address not reported"}</span>
+          <small>{[recent.logDate, recent.timeOut && formatRespondMilitaryTime(recent.timeOut), recent.reportNumber && `#${recent.reportNumber}`].filter(Boolean).join(" · ")}</small>
+        </li>)}</ul></div> : <p>No completed calls in the loaded records for this view.</p>}
+      </details>}
       <details className="apparatus-map-only" onToggle={event=>setVehicleMapOpen(event.currentTarget.open)}>
         <summary>Apparatus locations · all units / units on this call</summary>
         {vehicleMapOpen&&<RespondOverviewMap selectedUnit={mapApparatus} onUnitChange={chooseMapApparatus} fullScreen={monitorMode} locationModel={locations} apparatusOnly respondingUnits={call.respondingUnits} overview={{apparatus:null,preplans:[],hydrants:[],roadClosures:[]}} recentCalls={[]}/>}
@@ -1402,6 +1412,18 @@ export default function Respond({
           <small className="respond-progress-note">
             Saved for this unit and call on this browser only · does not change CAD status or other devices
           </small>
+        </div>
+      </section>}
+      {!monitorMode && <section className="respond-quick-brief" aria-labelledby="respond-quick-brief-title">
+        {alpha ? <img src={alpha.url} alt={`A side of ${plan?.businessName || call.address}`} /> : <p className="respond-brief-no-photo">No saved A-side photo</p>}
+        <div>
+          <h2 id="respond-quick-brief-title">{plan?.businessName || "Preplan at a glance"}</h2>
+          <p>{plan?.address || [call.address, call.city].filter(Boolean).join(", ") || "Address not reported"}</p>
+          {plan && <p>{freshness.warning ? "Last received preplan" : "Saved preplan"} · {parseSavedTime(plan.updatedAt)?.toLocaleDateString("en-US", { timeZone: "America/Chicago", dateStyle: "medium" }) || "Update date unavailable"}</p>}
+          <dl><div><dt>Access notes</dt><dd>{plan?.accessInfo?.trim() || "No access notes on record"}</dd></div>
+          <div><dt>Saved alerts</dt><dd>{visibleAlerts.length ? <ul>{visibleAlerts.slice(0, 3).map(alert => <li key={alert.id}>{alert.title}{alert.expiredUnverified ? " · needs verification" : ""}</li>)}{visibleAlerts.length > 3 && <li>{visibleAlerts.length - 3} more in the preplan</li>}</ul> : "No alerts shown for this view"}</dd></div>
+          <div><dt>Recorded hazardous materials</dt><dd>{visibleHazmat.length ? <ul>{visibleHazmat.slice(0, 3).map(material => <li key={material.id}>{material.materialName}</li>)}{visibleHazmat.length > 3 && <li>{visibleHazmat.length - 3} more in the preplan</li>}</ul> : "No material records shown for this view"}</dd></div></dl>
+          {plan?.id && onNavigate ? <button type="button" onClick={() => onNavigate("Field Preplans", { preplan: plan.id })}>Open full preplan</button> : !plan && <p>No matching saved preplan in the received records.</p>}
         </div>
       </section>}
       {respondSource === "offline" && (

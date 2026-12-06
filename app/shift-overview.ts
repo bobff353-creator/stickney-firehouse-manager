@@ -14,7 +14,9 @@ export type ShiftPacket = {
   fleetIssuesAvailable: boolean;
   activeCalls: Array<{ reportNumber?: string; callType: string; address: string }> | null;
   approvals: { logs: number | null; payroll: number | null };
-  previousShift: { officer: string | null; note: string } | null;
+  unfinishedChecks?: { id: string; apparatusId: string; type: string; startedAt: string }[] | null;
+  openRepairs?: { id: string; apparatusId: string; summary: string; status: string; openedAt: string }[] | null;
+  previousShift: { officer: string | null; note: string; date?: string; shift?: string; recordedAt?: string | null } | null;
   nextShift: { employeeId: string; workDate: string; startTime: string; endTime: string; role: string } | null;
 };
 export type AttentionItem = {

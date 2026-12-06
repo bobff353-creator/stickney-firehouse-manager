@@ -78,13 +78,13 @@ function slot(id: string, n: number, employeeId: string | null) {
     hasTimeOverride: 0,
   };
 }
+const params = new URLSearchParams(location.search);
 const slots = [
-  slot("own", 1, "fixture-member"),
+  ...(params.has("no-upcoming-shift") ? [] : [slot("own", 1, "fixture-member")]),
   slot("offered", 2, "fixture-partner"),
   slot("return", 3, "fixture-partner"),
   ...Array.from({ length: 60 }, (_, i) => slot("open-" + i, i + 4, null)),
 ];
-const params = new URLSearchParams(location.search);
 if (params.has("current-tour")) {
   slots.unshift({ ...slot("current", 0, "fixture-member"), startTime: "00:00", endTime: "00:00" });
 }

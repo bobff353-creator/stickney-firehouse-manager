@@ -145,6 +145,14 @@ if (params.has("workflow-audit")) {
   Object.assign(briefing, { checksDue: 2, nextShift: {employeeId:employee.id, workDate:"2026-09-25", startTime:"06:00", endTime:"12:00", role:"FF/Attendant"}, equipmentIssues:[{item:"Fictional apparatus",status:"out_of_service",detail:"Preview only"}] });
   (payloads["/api/daily-log"] as {log:{updatedAt:string}}).log.updatedAt = "2026-09-17 15:04:06.89538+00";
 }
+if (params.has("shift-handoff-audit")) {
+  Object.assign(briefing, {
+    fleet: [{ id: "fixture-rig", name: "Fictional Engine", status: "in_service" }],
+    previousShift: { officer: null, note: "Fictional handoff note", date, shift: "afternoon", recordedAt: now },
+    unfinishedChecks: [{ id: "fixture-in-progress", apparatusId: "fixture-rig", type: "daily", startedAt: now }],
+    openRepairs: [{ id: "fixture-open-repair", apparatusId: "fixture-rig", summary: "Fictional repair", status: "in_repair", openedAt: now }],
+  });
+}
 if (params.has('seven-ux')) {
   const nextDay = new Date(`${date}T12:00:00Z`); nextDay.setUTCDate(nextDay.getUTCDate()+1);
   const day = nextDay.toISOString().slice(0,10);
