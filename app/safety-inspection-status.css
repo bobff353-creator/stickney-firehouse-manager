@@ -41,6 +41,9 @@
 .safety-saved-drafts article div { display: grid; gap: 3px; }
 .safety-saved-drafts article button { min-height: 44px; }
 .safety-template-card .safety-period-status { font-size: 14px; }
+.safety-record-page { grid-template-columns: minmax(0, 1fr); }
+.safety-record-identity > label { grid-template-columns: minmax(0, 1fr); }
+.safety-record-identity :is(input, select) { min-width: 0; max-width: 100%; }
 .safety-next-step { margin: 0; }
 #safety-saved-drafts, #safety-forms, #safety-report-controls-title, #safety-next-checkpoint, #safety-next-deficiency, #safety-facility { scroll-margin-top: 125px; }
 
