@@ -1218,8 +1218,7 @@ export default function Respond({
             <span>FIELD · RESPOND</span>
             <h1>Incident map</h1>
             <p>
-              Open a call or field record from one clear map. New CAD calls
-              open here automatically.
+              Open a recent call, preplan, hydrant, or road closure from the map.
             </p>
             {apparatus && (
               <b className="respond-apparatus-badge">
@@ -1239,9 +1238,9 @@ export default function Respond({
           aria-label="Respond device status"
         >
           <div className="primary">
-            <span>CURRENT STATUS</span>
-            <strong>{updatesAvailable ? "Ready — no active incident" : "Current status unavailable"}</strong>
-            <small>{updatesAvailable ? "CAD will open a new incident automatically." : "Reconnect to verify current incidents."}</small>
+            <span>RESPONSE STATUS</span>
+            <strong>{updatesAvailable ? "No active incident shown" : "Current app status unavailable"}</strong>
+            <small>CAD feed unverified. Follow normal dispatch and radio procedures.</small>
           </div>
           <div>
             <span>MAP VIEW</span>

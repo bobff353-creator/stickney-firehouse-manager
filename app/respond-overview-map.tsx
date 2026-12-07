@@ -257,7 +257,7 @@ export default function RespondOverviewMap({
       : {
           step: 1,
           title: "Choose what you need",
-          text: "Review a recent call or enter a manual call. New CAD calls open automatically.",
+          text: "Review a recent call or enter a manual call in Daily Log.",
         };
 
   function toggleLayer(layer: keyof typeof layers) {
@@ -580,9 +580,9 @@ export default function RespondOverviewMap({
           </div>
           {rail === "active" ? (
             <div className="respond-call-rail-empty" role="tabpanel">
-              <strong>{updatesAvailable ? "No active calls" : "Current call status unavailable"}</strong>
+              <strong>{updatesAvailable ? "No active calls in this view" : "Current call status unavailable"}</strong>
               <span>
-                {updatesAvailable ? "This screen is ready. A new CAD call will open automatically." : "Updates are interrupted. Previously loaded records remain available below."}
+                {updatesAvailable ? "This list shows calls the app has received for this view." : "Updates are interrupted. Previously loaded records remain available below."}
               </span>
               <div>
                 <button type="button" onClick={openRecentCalls}>

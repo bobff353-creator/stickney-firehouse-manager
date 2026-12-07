@@ -42,3 +42,33 @@ The parser also supports common aliases and flat form/XML/labeled-text packets. 
 ## Verification
 
 Local PostgreSQL/API tests cover authentication, admin gates, disabled/shadow/live isolation, strict scope/mappings, partial updates, unit clear, history, incident closure, email handoff, concurrent duplicates, stale events, rollback/retry, and active query behavior. All test records are fictional and no production incidents are sent. Vendor-side authentication, network delivery, actual payload mapping, live board display, acknowledgments/retries and real device delivery remain required before commissioning.
+
+## Stickney and Cicero commissioning checklist
+
+### Before connecting anything
+
+- Have Stickney designate an approving officer and have Cicero Consolidated Dispatch designate a CAD owner and network contact. Confirm who can pause delivery, who reconciles incidents during an outage, and who supports the pilot after hours.
+- Ask the CAD owner and CIS to confirm the installed version, supported outbound interface, available test environment, delivery authentication, acknowledgment and retry rules, and whether the feed provides a heartbeat or an official way to reconcile active incidents.
+- Ask dispatch IT to confirm the approved server-to-server route and which side initiates the connection. Describe the Cisco VPN on department PCs to IT. Keep workstation VPN access separate from the hosted receiver design. If the delivery path requires a private network, ask IT and CIS about an approved managed relay or equivalent service.
+- Agree on Stickney agency identifiers, exact CAD-to-Fleet unit aliases, fire and EMS scope, mutual aid handling, and which incident fields devices need. Agree on who can see CAD data, which fields can be retained in receipts and offline device storage, and how those records expire. Use sanitized sample packets and an approved private exchange.
+
+### Witness a shadow test
+
+Use a designated test environment and dispatch-approved exercise packets. Keep the existing dispatch and radio procedures in service. Direct CAD stays out of live mode. Keep automatic texts and emails off and confirm the shadow test creates zero notification jobs, including push.
+
+| Exercise | Evidence to record |
+| --- | --- |
+| New fire and EMS calls, two calls at once, and two Stickney rigs on one call | Match incident IDs, timestamps, routing, and exact rig aliases against the dispatcher’s test log. Include an out-of-scope agency and an unknown unit. |
+| Partial notes update, rig reassignment or release, and explicit incident close | Verify omitted fields are preserved, a unit release keeps the other rigs assigned, and only an explicit close clears the incident. |
+| Duplicate, out-of-order, late after close, and retried delivery | Verify each event has the expected receipt outcome. Confirm that replay neither duplicates nor reopens a call. |
+| Connection loss and missing clear | Measure when operators see loss of freshness and record how dispatch and Stickney reconcile the active incident list. Rehearse who pauses and resumes the feed. |
+| Current email bridge and direct CAD see the same incident | Prove how the two sources will be matched before cutover. Confirm how ownership and closure will work once direct CAD is enabled. |
+| Shadow isolation and response-device rehearsal | Confirm zero live Response incidents, Daily Log entries, and notification jobs from shadow packets. Use a separate test environment to exercise assigned-rig routing and the Response preplan brief on a phone, tablet, and computer, including missing photos and access notes. |
+
+### Decide whether to activate
+
+Record the test date, approvers, tested CAD version and interface, incident and receipt IDs, observed results, and any open issues. Keep live writes disabled until there is an approved connection, confirmed delivery and persistence, verified device routing, agreed data handling, and a rehearsed rollback. Until those gates pass, treat an empty Response screen as the app’s view and use normal dispatch procedures.
+
+### Note for the department to forward
+
+> Stickney Fire is preparing a CAD shadow test for Firehouse Manager. Could you connect us with the Cicero Consolidated Dispatch CAD administrator and the CIS interface contact? We need to confirm the supported outbound interface and test environment, get sanitized examples of new calls, updates, unit releases and incident closes, and review approved network access and data handling. We’d also like to agree on what to do if the feed stops or a close event is missed. The test would leave the existing dispatch process in service.

@@ -43,15 +43,15 @@ test("idle Respond map controls are operable and activity is explicit", async ()
   ]);
 
   assert.match(respond, /Open full screen/);
-  assert.match(respond, /Ready — no active incident/);
-  assert.match(respond, /New CAD calls\s+open here automatically/);
+  assert.match(respond, /No active incident shown/);
+  assert.match(respond, /CAD feed unverified\. Follow normal dispatch and radio procedures\./);
   assert.match(respond, /ACTIVE ROAD CLOSURE/);
   assert.match(overview, /aria-pressed=\{layers\.preplans\}/);
   assert.match(overview, /aria-pressed=\{layers\.hydrants\}/);
   assert.match(overview, /aria-pressed=\{layers\.closures\}/);
   assert.match(overview, /aria-pressed=\{layers\.calls\}/);
   assert.match(overview, /role="tablist"/);
-  assert.match(overview, /No active calls/);
+  assert.match(overview, /No active calls in this view/);
   assert.match(overview, /Step \{guide\.step\}/);
   assert.match(overview, /Choose what you need/);
   assert.match(overview, /Choose a recent call/);

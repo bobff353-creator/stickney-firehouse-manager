@@ -33,11 +33,12 @@ try {
     };
     for (let pass = 0; pass < 3; pass++) {
       await navigate('Response');
-      await page.getByText('Ready — no active incident', { exact: true }).waitFor();
+      await page.getByText('No active incident shown', { exact: true }).waitFor();
+      await page.getByText('CAD feed unverified. Follow normal dispatch and radio procedures.', { exact: true }).waitFor();
       assert.equal(await page.locator('.scheduler').count(), 0, 'Response removes Schedule');
       await navigate('Schedule');
       await page.getByRole('button', { name: 'Refresh schedule', exact: true }).waitFor();
-      assert.equal(await page.getByText('Ready — no active incident', { exact: true }).count(), 0, 'Schedule removes Response');
+      assert.equal(await page.getByText('No active incident shown', { exact: true }).count(), 0, 'Schedule removes Response');
     }
     await page.getByRole('navigation', { name: 'Scheduling tasks' }).getByRole('button', { name: 'Calendar', exact: true }).click();
     const scope = page.getByRole('group', { name: 'Show on calendar', exact: true });
@@ -49,7 +50,7 @@ try {
       assert.equal(await times.getByRole('button', { name, exact: name === 'All times' }).getAttribute('aria-pressed'), 'true');
     }
     await navigate('Response');
-    await page.getByText('Ready — no active incident', { exact: true }).waitFor();
+    await page.getByText('No active incident shown', { exact: true }).waitFor();
     await navigate('Schedule');
     await page.getByRole('button', { name: 'Refresh schedule', exact: true }).waitFor();
     assert.equal(await times.getByRole('button', { name: 'Night' }).getAttribute('aria-pressed'), 'true', 'Time choice survives navigation');

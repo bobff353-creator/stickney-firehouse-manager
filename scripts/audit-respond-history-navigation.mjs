@@ -36,6 +36,11 @@ try {
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth + 1),false);
       const audit = await new AxeBuilder({page}).include('.respond-recent-history').include('.respond-quick-brief').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
       assert.deepEqual(audit.violations.map(v=>v.id),[]);
+      await page.goto(`${origin}/tests/fixtures/respond-progress.html?monitor`);
+      await page.getByText('No active incident shown', { exact: true }).waitFor();
+      await page.getByText('CAD feed unverified. Follow normal dispatch and radio procedures.', { exact: true }).waitFor();
+      await page.getByText('No active calls in this view', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth + 1),false);
       await page.goto(`${origin}/tests/fixtures/respond-recent.html`);
       await page.getByRole('button',{name:'Review recent calls (1)',exact:true}).click();
       const recentTab = page.getByRole('tab',{name:'Recent calls 1'});
