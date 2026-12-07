@@ -18,7 +18,8 @@ import { submittedPayrollReference, withApprovedAdjustments, submittedExportRows
 import TaskQueueReturn from './task-queue-return';
 import {validQueueDate} from './task-queue-model';
 import { portalPageFromSearch, portalPageLabel, portalPageUrl, type PortalPage, type PortalRecord } from "./portal-navigation";
-import { featuredNavItems, featuredNavPages, adminNavGroups, portalNavigationForPermissions } from "./portal-menu-items";
+import { featuredNavItems, portalToolGroups, portalNavigationForPermissions } from "./portal-menu-items";
+import PortalToolDirectory from "./components/PortalToolDirectory";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import { WorkspaceViewMemory, restoreWorkspaceScroll } from "./workspace-view-state";
 import { portalParentPage } from "./portal-navigation";
@@ -285,7 +286,8 @@ export default function PayrollApp({
   const [navigationVersion, setNavigationVersion] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
-  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
+  const mobileMenuTrigger = useRef<HTMLButtonElement | null>(null);
+  const mobileMenuClose = useRef<HTMLButtonElement>(null);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState("");
   const [searchCategory, setSearchCategory] = useState("All");
@@ -843,18 +845,8 @@ export default function PayrollApp({
   const canEditTimesheet = activeNav === "Timesheets" && isPayrollManagerView && data?.period.status !== "finalized";
   const visibleNav = useMemo(() => testMember ? adminNavItems.filter((item) => portalNavigationForPermissions(testMember.effectivePermissions).includes(item)) : navigationForViewer(data?.viewer, viewerPermissions, access.canTestMember), [access.canTestMember, data?.viewer, testMember, viewerPermissions]);
   const visibleFeaturedNav = useMemo(() => featuredNavItems.filter((item) => visibleNav.includes(item.page)), [visibleNav]);
-  const visibleMoreNavGroups = useMemo(() => {
-    const groupedPages = new Set<NavItem>();
-    const groups = adminNavGroups.map((group) => {
-      const items = group.items.filter((item) => visibleNav.includes(item.page) && !featuredNavPages.has(item.page));
-      items.forEach((item) => groupedPages.add(item.page));
-      return { ...group, items };
-    }).filter((group) => group.items.length);
-    const ungrouped = visibleNav.filter((page) => !featuredNavPages.has(page) && !groupedPages.has(page));
-    if (ungrouped.length) groups.unshift({ label: "Personal", icon: "users", items: ungrouped.map((page) => ({ label: page, page })) });
-    return groups;
-  }, [visibleNav]);
-  const mobileMoreNavGroups = visibleMoreNavGroups.map(group => ({ ...group, items: group.items.filter(item => item.page !== "My Account") })).filter(group => group.items.length);
+  const toolGroups = useMemo(() => portalToolGroups(visibleNav), [visibleNav]);
+  const canOpenAccount = visibleNav.includes("My Account");
   const homePage = visibleFeaturedNav[0]?.page ?? visibleNav[0] ?? "My Timesheet";
   const parentPage = portalParentPage(activeNav, homePage, visibleNav);
   useEffect(() => () => restoreScrollRef.current?.(), []);
@@ -916,8 +908,17 @@ export default function PayrollApp({
     }
   }, [activeNav, access.verified, routeReady, homePage, testMember, viewerPermissions, visibleNav]);
   useEffect(() => {
-    if (visibleMoreNavGroups.some((group) => group.items.some((item) => item.page === activeNav))) setMoreToolsOpen(true);
-  }, [activeNav, visibleMoreNavGroups]);
+    if (mobileMenuOpen) mobileMenuClose.current?.focus({ preventScroll: true });
+  }, [mobileMenuOpen]);
+  function closeMobileMenu() {
+    setMobileMenuOpen(false);
+    mobileMenuTrigger.current?.focus({ preventScroll: true });
+  }
+  function toggleMobileMenu(trigger: HTMLButtonElement) {
+    if (mobileMenuOpen) { closeMobileMenu(); return; }
+    mobileMenuTrigger.current = trigger;
+    setMobileMenuOpen(true);
+  }
   function setDesktopMenuHidden(hidden: boolean) {
     setSidebarCollapsed(hidden);
     if (hidden && document.activeElement?.closest("#desktop-navigation")) {
@@ -955,6 +956,7 @@ export default function PayrollApp({
     if (!visibleNav.includes(page)) { setNavigationNotice("This account does not have access to that tool. Choose a tool from Home or contact your administrator."); return; }
     if (!confirmLeavingWork()) return;
     setDesktopMenuHidden(true);
+    if (mobileMenuOpen) closeMobileMenu();
     setNavigationNotice("");
     setAdminSaveNotice("");
     if (record?.adminTask === "rank-access" || record?.adminTask === "member-access") setPermissionSelection(current => ({ ...current, editor: record.adminTask === "member-access" ? "member" : "rank", search: "", group: "" }));
@@ -1038,13 +1040,12 @@ export default function PayrollApp({
       <aside id="desktop-navigation" className="desktop-sidebar" aria-hidden={sidebarCollapsed} inert={sidebarCollapsed}>
         <button className="sidebar-brand" onClick={() => navigate(homePage)} aria-label={`${departmentName} Operations Portal home`} title="Dashboard">{department?.isolated ? <b className="department-brand-mark">FD</b> : <img className="brand-patch" src="/stickney-fd-patch.png?v=3" alt="Stickney Fire Department patch" width="64" height="64" />}<span><strong>{departmentName}</strong><small>Operations Portal</small></span></button>
         <nav className="sidebar-nav" aria-label="Primary navigation">
+          <h2 className="portal-menu-shift-title">On shift</h2>
           <div className="sidebar-core-nav">
             {visibleFeaturedNav.map((item) => <button key={item.page} title={item.label} aria-current={activeNav === item.page ? "page" : undefined} className={`nav-featured nav-featured-${item.tone}${activeNav === item.page ? " current" : ""}`} onClick={() => navigate(item.page)}><span className={`sidebar-feature-icon ${item.tone}`}><Icon name={navIcons[item.page]}/></span><span>{item.label}</span></button>)}
           </div>
-          {visibleMoreNavGroups.length ? <details className="desktop-more-nav" open={moreToolsOpen} onToggle={(event) => setMoreToolsOpen(event.currentTarget.open)}>
-            <summary><Icon name="menu" size={17}/><span>More tools</span><Icon name="chevron" size={14}/></summary>
-            <div className="desktop-more-nav-groups">{visibleMoreNavGroups.map((group) => <section key={group.label}><h2>{group.label}</h2>{group.items.map((item) => <button key={item.page} aria-current={activeNav === item.page ? "page" : undefined} className={activeNav === item.page ? "current" : ""} onClick={() => navigate(item.page)}><Icon name={navIcons[item.page]}/><span>{item.label}</span></button>)}</section>)}</div>
-          </details> : null}
+          {canOpenAccount && <button type="button" className={activeNav === "My Account" ? "current" : ""} aria-current={activeNav === "My Account" ? "page" : undefined} onClick={() => navigate("My Account")}><Icon name="users"/><span>My Account</span></button>}
+          {!sidebarCollapsed && <PortalToolDirectory groups={toolGroups} shortcuts={visibleFeaturedNav} currentPage={activeNav} onNavigate={navigate} renderIcon={page => <Icon name={navIcons[page]}/>}/>}
           <div className="account-session-bar">
             <span><b>Verified account</b>{accountEmail}</span>
             <button type="button" onClick={onSignOut}>Sign out</button>
@@ -1056,12 +1057,13 @@ export default function PayrollApp({
         <button className="desktop-sidebar-toggle" type="button" aria-expanded={!sidebarCollapsed} aria-controls="desktop-navigation" aria-label={sidebarCollapsed ? "Show navigation menu" : "Hide navigation menu"} title={sidebarCollapsed ? "Show menu" : "Hide menu"} onClick={() => setDesktopMenuHidden(!sidebarCollapsed)}><Icon name="menu" size={19}/><span>{sidebarCollapsed ? "Show menu" : "Hide menu"}</span></button>
         <button className="mobile-brand" onClick={() => navigate(homePage)} aria-label={`${departmentName} Operations Portal home`}>{department?.isolated ? <b className="department-brand-mark">FD</b> : <img src="/stickney-fd-patch.png?v=3" alt="Stickney Fire Department patch" width="44" height="44" />}<strong>{departmentName} Operations Portal</strong></button>
         <div className="topbar-context"><span>{departmentName}</span><strong>{portalPageLabel(activeNav)}</strong></div>
-        <div className="topbar-utilities"><div className={`sync-indicator ${connection.tone}`} role="status" aria-label={`${connection.label}. ${connection.detail}`} title={connection.detail}><Icon name={connection.tone === "offline" ? "warning" : "save"} size={16}/><span><strong>{connection.label}</strong><small>Connection only</small></span></div><button className="global-search-trigger" aria-label="Search the portal" onClick={() => void openGlobalSearch()}><Icon name="search"/><span>Search</span><kbd>Ctrl / ⌘ K</kbd></button>{!tvMode && <SmartAlerts pushSettingsRef={pushSettingsButton} icon={<Icon name="bell"/>} onNavigate={(page) => navigate(page as NavItem)} onReminderSettings={viewerPermissions.includes("scheduling.manage") ? () => navigate("Scheduling", { adminTask: "reminders" }) : undefined} />}<div className="profile"><span className="avatar">{(testMember?.name ?? data?.viewer.displayName ?? "").split(/[ ,]/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "FD"}</span><span className="profile-copy"><strong>{testMember ? displayName(testMember.name) : data ? displayName(data.viewer.displayName) : accountEmail}</strong><small>{testMember ? `Test view · ${testMember.rank}` : data ? (data.viewer.isAdmin ? "Administrator" : "Employee") : "Verified account"}</small></span></div><button className="mobile-menu-toggle" aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" onClick={() => setMobileMenuOpen((current) => !current)} aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}><Icon name={mobileMenuOpen ? "close" : "menu"}/></button></div>
+        <div className="topbar-utilities"><div className={`sync-indicator ${connection.tone}`} role="status" aria-label={`${connection.label}. ${connection.detail}`} title={connection.detail}><Icon name={connection.tone === "offline" ? "warning" : "save"} size={16}/><span><strong>{connection.label}</strong><small>Connection only</small></span></div><button className="global-search-trigger" aria-label="Search the portal" onClick={() => void openGlobalSearch()}><Icon name="search"/><span>Search</span><kbd>Ctrl / ⌘ K</kbd></button>{!tvMode && <SmartAlerts pushSettingsRef={pushSettingsButton} icon={<Icon name="bell"/>} onNavigate={(page) => navigate(page as NavItem)} onReminderSettings={viewerPermissions.includes("scheduling.manage") ? () => navigate("Scheduling", { adminTask: "reminders" }) : undefined} />}<div className="profile"><span className="avatar">{(testMember?.name ?? data?.viewer.displayName ?? "").split(/[ ,]/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "FD"}</span><span className="profile-copy"><strong>{testMember ? displayName(testMember.name) : data ? displayName(data.viewer.displayName) : accountEmail}</strong><small>{testMember ? `Test view · ${testMember.rank}` : data ? (data.viewer.isAdmin ? "Administrator" : "Employee") : "Verified account"}</small></span></div><button className="mobile-menu-toggle" aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" onClick={event => toggleMobileMenu(event.currentTarget)} aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}><Icon name={mobileMenuOpen ? "close" : "menu"}/></button></div>
       </header>
-      {mobileMenuOpen && <nav id="mobile-navigation" className="mobile-nav-panel" aria-label="Mobile navigation">
-          {visibleNav.includes("My Account") && <section className="mobile-core-nav"><button type="button" aria-current={activeNav === "My Account" ? "page" : undefined} onClick={() => navigate("My Account")}><Icon name="users" />My Account</button></section>}
-          <section className="mobile-core-nav"><h2>Core navigation</h2>{visibleFeaturedNav.map((item) => <button key={item.page} aria-current={activeNav === item.page ? "page" : undefined} className={activeNav === item.page ? "current" : ""} onClick={() => navigate(item.page)}><span className={`sidebar-feature-icon ${item.tone}`}><Icon name={navIcons[item.page]}/></span>{item.label}</button>)}</section>
-          {mobileMoreNavGroups.length ? <details className="mobile-more-nav" open={moreToolsOpen} onToggle={(event) => setMoreToolsOpen(event.currentTarget.open)}><summary><Icon name="menu" size={18}/><span>More tools</span><Icon name="chevron" size={14}/></summary><div>{mobileMoreNavGroups.map((group) => <section key={group.label}><h2>{group.label}</h2>{group.items.map((item) => <button key={item.page} aria-current={activeNav === item.page ? "page" : undefined} className={activeNav === item.page ? "current" : ""} onClick={() => navigate(item.page)}><Icon name={navIcons[item.page]}/>{item.label}</button>)}</section>)}</div></details> : null}
+      {mobileMenuOpen && <nav id="mobile-navigation" className="mobile-nav-panel" aria-label="Mobile navigation" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); closeMobileMenu(); } }}>
+          <div className="portal-mobile-menu-heading"><strong>Menu</strong><button ref={mobileMenuClose} type="button" aria-label="Close menu" onClick={closeMobileMenu}><Icon name="close"/></button></div>
+          <section className="mobile-core-nav"><h2>On shift</h2>{visibleFeaturedNav.map((item) => <button key={item.page} aria-current={activeNav === item.page ? "page" : undefined} className={activeNav === item.page ? "current" : ""} onClick={() => navigate(item.page)}><span className={`sidebar-feature-icon ${item.tone}`}><Icon name={navIcons[item.page]}/></span>{item.label}</button>)}</section>
+          {canOpenAccount && <button type="button" className={activeNav === "My Account" ? "current" : ""} aria-current={activeNav === "My Account" ? "page" : undefined} onClick={() => navigate("My Account")}><Icon name="users"/><span>My Account</span></button>}
+          <PortalToolDirectory groups={toolGroups} shortcuts={visibleFeaturedNav} currentPage={activeNav} onNavigate={navigate} renderIcon={page => <Icon name={navIcons[page]}/>}/>
           <div className="account-session-bar mobile-account-session">
             <span><b>Verified account</b>{accountEmail}</span>
             <button type="button" onClick={onSignOut}>Sign out</button>
@@ -1075,7 +1077,7 @@ export default function PayrollApp({
           ["Inventory", "Apparatus & checks", "box"],
           ["Scheduling", "Schedule", "clock"],
         ] as Array<[NavItem, string, IconName]>).filter(([page]) => visibleNav.includes(page)).map(([page,label,icon]) => <button key={page} className={activeNav===page?"current":""} onClick={() => navigate(page)}><Icon name={icon}/><span>{label}</span></button>)}
-        <button className={mobileMenuOpen?"current":""} aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" onClick={() => setMobileMenuOpen((current) => !current)}><Icon name="menu"/><span>More</span></button>
+        <button className={mobileMenuOpen?"current":""} aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" onClick={event => toggleMobileMenu(event.currentTarget)}><Icon name="menu"/><span>More</span></button>
       </nav>
 
       {globalSearchOpen && <div className="global-search-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) setGlobalSearchOpen(false); }}><section ref={searchDialogRef} className="global-search-dialog" role="dialog" aria-modal="true" aria-labelledby="global-search-title"><div className="global-search-head"><div><p className="eyebrow">Department-wide search</p><h2 id="global-search-title">Find anything</h2></div><button aria-label="Close search" onClick={() => setGlobalSearchOpen(false)}><Icon name="close"/></button></div><label className="global-search-input"><Icon name="search"/><input autoFocus maxLength={80} value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} aria-label="Search department records" onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();searchDialogRef.current?.querySelector<HTMLButtonElement>('[data-search-result]')?.focus();}}} placeholder="Name, address, serial number, topic, or tool…" /></label><div className="search-category-choices" role="group" aria-label="Filter search results">{['All','People','Equipment','Properties','Reports','Policies & numbers','Tools'].map(category=><button type="button" key={category} aria-pressed={searchCategory===category} onClick={()=>setSearchCategory(category)}>{category}</button>)}</div><p className="search-result-summary" role="status">{globalSearch.trim() ? `Showing ${globalSearchResults.length===30?'the top 30':globalSearchResults.length} matching results.` : 'Choose a tool or type at least two characters to search saved records.'}</p><div className="global-search-results">{operationalSearchLimited&&<p role="status">Some sources have more matches. Add a name, address or serial number to narrow your search.</p>}{globalSearchError && <div className="global-search-notice" role="status">{globalSearchError}<button onClick={() => void openGlobalSearch()} disabled={globalSearchLoading}>Retry records</button></div>}{operationalSearchBusy&&<p role="status">Searching operational records…</p>}{operationalSearchError&&<p role="status">{operationalSearchError} <button type="button" onClick={()=>setOperationalSearchRetry(n=>n+1)}>Retry search</button></p>}{globalSearchLoading && <p className="global-search-notice" role="status">Loading record results… Screen shortcuts are available now.</p>}{globalSearchResults.length ? <SearchResultButtons items={globalSearchResults} query={globalSearch} onNavigate={navigate} /> : !operationalSearchBusy && !globalSearchLoading ? <div className="global-search-empty">{globalSearch.trim() ? `No matching results in ${searchCategory}. Try fewer words, another category, or a serial number.` : 'Type a search above to find saved records.'}</div> : null}</div></section></div>}
@@ -1084,7 +1086,7 @@ export default function PayrollApp({
 
       <a className="portal-skip-link" href="#portal-workspace">Skip to workspace</a>
       <section key={`${access.identity}:${access.revision}:${access.permissions.join(",")}:${activeNav}`} id="portal-workspace" data-page={activeNav} tabIndex={-1} className={`workspace${!["Dashboard", "Operations Board", "Respond", "Daily Log", "Scheduling", "Field Preplans", "Road Closures", "Command Board"].includes(activeNav) ? " bento-rest" : ""}${testMember ? " testing-member-view" : ""}`} onClickCapture={(event) => { if (testMember && (event.target as HTMLElement).closest("button,input,select,textarea") && !(event.target as HTMLElement).closest(".test-view-banner,[data-test-safe],[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }} onSubmitCapture={(event) => { if (testMember && !(event.target as HTMLElement).closest("[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }} onChangeCapture={(event) => { if (testMember && !(event.target as HTMLElement).closest(".test-view-banner,[data-test-safe],[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }}>
-        {!tvMode && <nav className="crew-primary-nav" aria-label="Primary crew navigation" data-test-safe>{visibleFeaturedNav.map(item => <button key={item.page} type="button" aria-current={activeNav === item.page ? "page" : undefined} onClick={() => navigate(item.page)}>{item.label}</button>)}<button type="button" onClick={() => { setDesktopMenuHidden(false); setMoreToolsOpen(true); }}>More</button></nav>}
+        {!tvMode && <nav className="crew-primary-nav" aria-label="Primary crew navigation" data-test-safe>{visibleFeaturedNav.map(item => <button key={item.page} type="button" aria-current={activeNav === item.page ? "page" : undefined} onClick={() => navigate(item.page)}>{item.label}</button>)}<button type="button" onClick={() => setDesktopMenuHidden(false)}>More</button></nav>}
         {!tvMode && <WorkspaceGuide page={activeNav} home={homePage} allowedPages={visibleNav} permissions={testMember ? [] : viewerPermissions} backLabel={activeNav !== homePage ? portalPageLabel(parentPage) : undefined} onBack={() => { const prior = workspaceTrail[workspaceTrail.length - 1]; navigate(parentPage, undefined, prior?.page === parentPage); }} returnLabel={workspaceTrail.length && workspaceTrail[workspaceTrail.length - 1].page !== parentPage && workspaceTrail[workspaceTrail.length - 1].page !== activeNav ? portalPageLabel(workspaceTrail[workspaceTrail.length - 1].page) : undefined} onReturn={() => { const prior = workspaceTrail[workspaceTrail.length - 1]; if (prior) navigate(prior.page, prior.record, true); }} onNavigate={navigate} setupTools={!tvMode && !testMember && activeNav !== "Respond" && activeNav !== "Command Board" && <AdminTools page={activeNav} permissions={viewerPermissions} allowedPages={visibleNav} onNavigate={navigate} />} />}
 
         {navigationNotice && <div className="error-banner" role="alert">{navigationNotice}</div>}

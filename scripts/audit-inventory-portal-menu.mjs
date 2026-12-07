@@ -39,7 +39,7 @@ try{
     const before=evaluate(`({requests:window.inventoryAudit.requests.filter(u=>!u.startsWith('/api/permissions')).length,writes:document.querySelector('#audit-writes').textContent,progress:document.querySelector('.check-progress-summary').textContent})`);
     openMenu();capture('open',width,height);
     run('press','Tab');check(`document.querySelector('.portal-module-menu').contains(document.activeElement)`,'Focus escaped menu');
-    run('click','.portal-module-more summary');
+    run('find','text','click','Station Duties','--exact');
     check(`[...document.querySelectorAll('.portal-module-menu a')].some(e=>e.textContent.includes('Daily Duties'))`,'Station Duties link missing');
     capture('more-tools',width,height);
     check(`[...document.querySelectorAll('.portal-module-menu a')].every(e=>!/[?&](apparatus|check)=/.test(e.getAttribute('href')))`,'Apparatus state leaked into other module URL');
@@ -66,6 +66,8 @@ try{
   check(`!document.querySelector('.portal-module-menu a[href*="operations-board"]')`,'Member was granted unapproved Live Operations');
   const grants=['inventory.view','inventory.check','dashboard.view','operations_board.view'];
   evaluate(`(window.inventoryAudit.permissions=${JSON.stringify(grants)},window.dispatchEvent(new Event('firehouse:permissions-changed')),true)`);
+  run('wait','--fn',`!!document.querySelector('.portal-module-menu a[href*="operations-board"]')`);
+  run('fill','.portal-tool-filter input','Live Operations');
   run('wait','.portal-module-menu a[href*="operations-board"]');capture('individual-grant',390,844);
   evaluate(`(window.inventoryAudit.permissions=['inventory.view','inventory.check','dashboard.view'],window.dispatchEvent(new Event('firehouse:permissions-changed')),true)`);
   run('wait','--fn',`!document.querySelector('.portal-module-menu a[href*="operations-board"]')`);

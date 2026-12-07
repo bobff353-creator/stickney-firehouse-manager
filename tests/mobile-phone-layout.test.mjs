@@ -43,13 +43,12 @@ test("desktop navigation starts hidden and closes when no longer in use", async 
   assert.ok(menu.match(/const featuredNavItems[\s\S]+?\];/));
   assert.doesNotMatch(menu.match(/const featuredNavItems[\s\S]+?\];/)?.[0], /Command Center|Station Board/);
   assert.match(menu, /label: "Operations"[\s\S]+label: "Command Center", page: "Command Center"/);
-  assert.match(shell, /className="desktop-more-nav"[\s\S]+<span>More tools<\/span>/);
-  assert.match(shell, /visibleMoreNavGroups\.some[\s\S]+setMoreToolsOpen\(true\)/);
+  assert.match(shell, /const toolGroups = useMemo\(\(\) => portalToolGroups\(visibleNav\)/);
+  assert.match(shell, /!sidebarCollapsed && <PortalToolDirectory/);
   assert.doesNotMatch(shell, /navigate\(item\.page\); setSidebarCollapsed\(true\)/);
   assert.doesNotMatch(shell, /openNavGroups|sidebar-group-toggle/);
   assert.doesNotMatch(shell, /sidebar-collapse-toggle/);
   assert.match(styles, /\.sidebar-feature-icon\.apparatus\{background:#c92e4d\}/);
-  assert.match(styles, /\.desktop-more-nav\{margin-top:9px/);
   assert.match(styles, /\.app-shell\.sidebar-collapsed \{ grid-template-columns: 0 minmax\(0, 1fr\)/);
   assert.match(styles, /\.sidebar-collapsed \.desktop-sidebar \{ opacity: 0; pointer-events: none; transform: translateX\(-100%\)/);
   assert.match(styles, /\.desktop-sidebar-toggle \{ display: none; \}/);

@@ -3,9 +3,10 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- explicit full-page module navigation; never prefetch other operational workspaces. */
 
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
-import { adminNavGroups, featuredNavItems, featuredNavPages, portalNavigationForPermissions } from "../portal-menu-items";
+import { featuredNavItems, portalToolGroups, portalNavigationForPermissions } from "../portal-menu-items";
 import { portalPageLabel, portalPageUrl, type PortalPage } from "../portal-navigation";
 import { confirmLeavingWork } from "../use-unsaved-work";
+import PortalToolDirectory from "./PortalToolDirectory";
 import "./portal-module-menu.css";
 
 const marks: Partial<Record<PortalPage, string>> = { Dashboard: "⌂", Respond: "!", "Operations Board": "▤", "Field Preplans": "⌖", "Daily Log": "▤", Scheduling: "◷", Inventory: "□" };
@@ -23,9 +24,8 @@ export default function PortalModuleMenu({ permissions, currentPage, departmentN
   const id = useId();
   const pages = portalNavigationForPermissions(permissions, canTestMember);
   const featured = featuredNavItems.filter(item => pages.includes(item.page));
-  const groups = adminNavGroups.map(group => ({ ...group, items: group.items.filter(item => pages.includes(item.page) && !featuredNavPages.has(item.page)) })).filter(group => group.items.length);
-  const grouped = new Set(groups.flatMap(group => group.items.map(item => item.page)));
-  const personal = pages.filter(page => !featuredNavPages.has(page) && !grouped.has(page));
+  const groups = portalToolGroups(pages);
+  const hasAccount = pages.includes("My Account");
 
   useEffect(() => {
     if (!open || !dialog.current) return;
@@ -49,7 +49,7 @@ export default function PortalModuleMenu({ permissions, currentPage, departmentN
   function link(page: PortalPage, label: string, tone?: string) {
     return <a key={page} href={href(page)} aria-current={page === currentPage ? "page" : undefined} onClick={event => follow(event, page)}>
       <span aria-hidden="true" className={`portal-module-mark ${tone || "tool"}`}>{marks[page] || "›"}</span>
-      <span>{label}</span>{page === currentPage && <small>Current</small>}
+      <span className="portal-module-label">{label}</span>{page === currentPage && <span className="portal-module-current" aria-hidden="true">Current</span>}
     </a>;
   }
 
@@ -57,25 +57,27 @@ export default function PortalModuleMenu({ permissions, currentPage, departmentN
     <button ref={trigger} type="button" className="portal-module-menu-trigger" aria-label={open ? "Hide menu" : "Show menu"} aria-controls={id} aria-expanded={open} onClick={() => setOpen(value => !value)}>
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>{open ? "Hide menu" : "Show menu"}</span>
     </button>
-    <dialog ref={dialog} id={id} className="portal-module-menu" aria-labelledby={`${id}-title`} onClose={() => setOpen(false)} onCancel={event => { event.preventDefault(); setOpen(false); }} onClick={event => {
+    <dialog ref={dialog} id={id} className="portal-module-menu" aria-labelledby={`${id}-title`} onClose={() => setOpen(false)} onCancel={event => { event.preventDefault(); setOpen(false); }} onKeyDown={event => {
+      if (event.key === "Escape" && event.target instanceof HTMLInputElement && event.target.type === "search") {
+        event.preventDefault();
+        setOpen(false);
+      }
+    }} onClick={event => {
       if (event.target !== event.currentTarget) return;
       const box = event.currentTarget.getBoundingClientRect();
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) setOpen(false);
     }}>
       <header className="portal-module-menu-heading">
-        <img src="/stickney-fd-patch.png?v=3" alt="Fire Department patch" width={48} height={48}/>
+        <img src="/stickney-fd-patch.png?v=3" alt="" width={48} height={48}/>
         <div><strong id={`${id}-title`}>{departmentName}</strong><span>Operations Portal</span></div>
         <button type="button" aria-label="Close navigation" onClick={() => setOpen(false)}>×</button>
       </header>
-      <p className="portal-module-menu-context">You’re in {portalPageLabel(currentPage)}. Choose another portal tool below.</p>
       <nav aria-label="Portal navigation" className="portal-module-menu-links">
+        <h2 className="portal-module-core-title">On shift</h2>
         <div className="portal-module-core">{featured.map(item => link(item.page, item.label, item.tone))}</div>
-        {groups.length > 0 || personal.length > 0 ? <details className="portal-module-more"><summary>More tools</summary>
-          {personal.length > 0 && <section><h2>Personal</h2>{personal.map(page => link(page, portalPageLabel(page)))}</section>}
-          {groups.map(group => <section key={group.label}><h2>{group.label}</h2>{group.items.map(item => link(item.page, item.label))}</section>)}
-        </details> : null}
+        {open && (groups.length > 0 || featured.length > 0) && <PortalToolDirectory groups={groups} shortcuts={featured} currentPage={currentPage} renderLink={item => link(item.page, item.label)}/>}
       </nav>
-      <footer className="portal-module-menu-footer"><a href="/?display=portal" onClick={event => { if (!confirmLeavingWork()) { event.preventDefault(); return; } setOpen(false); }}>Portal home & account</a><span>Only tools allowed for your account are shown.</span></footer>
+      <footer className="portal-module-menu-footer">{hasAccount ? link("My Account", portalPageLabel("My Account")) : <a href="/?display=portal" onClick={event => { if (!confirmLeavingWork()) { event.preventDefault(); return; } setOpen(false); }}>Portal home</a>}</footer>
     </dialog>
   </>;
 }
