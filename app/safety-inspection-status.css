@@ -1,0 +1,49 @@
+.safety-work-links, .safety-saved-drafts header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.safety-work-links a, .safety-saved-drafts > a, .safety-next-step a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.safety-saved-drafts {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border, #bacbd7);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--ink, #132b43);
+}
+
+.safety-saved-drafts header { justify-content: space-between; }
+.safety-saved-drafts :is(h2, p) { margin: 0; }
+
+.safety-saved-drafts article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #bacbd7);
+}
+
+.safety-saved-drafts article div { display: grid; gap: 3px; }
+.safety-saved-drafts article button { min-height: 44px; }
+.safety-template-card .safety-period-status { font-size: 14px; }
+.safety-next-step { margin: 0; }
+#safety-saved-drafts, #safety-forms, #safety-report-controls-title, #safety-next-checkpoint, #safety-next-deficiency, #safety-facility { scroll-margin-top: 125px; }
+
+@media (max-width: 560px) {
+  .safety-saved-drafts article button { width: 100%; }
+}

@@ -120,6 +120,17 @@ export function queueLabel(d:InspectionData,today=todayChicago()) {
   if(days<0)return 'Past due'; if(days===0)return 'Due today'; if(days<=7)return 'Due within 1 week'; if(days<=14)return 'Due within 2 weeks';
   return d.scheduledDate?'Scheduled':'Needs scheduling';
 }
+export function matchesInspectionQueue(d: InspectionData, filter: string, today = todayChicago()) {
+  const active = d.status !== "Completed" && d.status !== "Canceled";
+  switch (filter) {
+    case "All": return true;
+    case "Active": return active;
+    case "Saved drafts": return d.status === "Draft" || d.status === "In progress";
+    case "Needs scheduling": return active && !d.scheduledDate;
+    default: return queueLabel(d, today) === filter;
+  }
+}
+
 export function followUpRecord(parent:InspectionRecord,mode:'routine'|'reinspection',date:string):InspectionRecord {
   const p=parent.data,d=emptyInspection();
   for(const k of ['title','address','propertyId','occupancy','owner','contact','phone','email','inspector','occupancyGroup','additionalOccupancyGroups','systems','durationMinutes','codeEdition','localAmendments','test'] as const)(d as unknown as Record<string,unknown>)[k]=p[k];

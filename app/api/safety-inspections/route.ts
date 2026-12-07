@@ -58,8 +58,9 @@ export async function GET(request: Request) {
     let results: unknown[] = [];
     let attachments: unknown[] = [];
     if (selectedId) {
-      inspection = await db.prepare("SELECT id,template_id templateId,inspection_date inspectionDate,inspection_location inspectionLocation,inspector_employee_id inspectorEmployeeId,inspector_name inspectorName,status,overall_notes overallNotes,created_by createdBy,created_at createdAt,updated_by updatedBy,updated_at updatedAt,submitted_by submittedBy,submitted_at submittedAt FROM safety_inspections WHERE id=? LIMIT 1").bind(selectedId).first();
-      if (inspection) {
+      const selected = await db.prepare("SELECT id,template_id templateId,inspection_date inspectionDate,inspection_location inspectionLocation,inspector_employee_id inspectorEmployeeId,inspector_name inspectorName,status,overall_notes overallNotes,created_by createdBy,created_at createdAt,updated_by updatedBy,updated_at updatedAt,submitted_by submittedBy,submitted_at submittedAt FROM safety_inspections WHERE id=? LIMIT 1").bind(selectedId).first<{ createdBy: string; [key: string]: unknown }>();
+      if (selected) {
+        inspection = { ...selected, canEdit: viewer.canComplete && (viewer.canManage || selected.createdBy.toLowerCase() === viewer.email) };
         const [resultRows, attachmentRows] = await Promise.all([
           db.prepare("SELECT r.id,r.inspection_id inspectionId,r.template_item_id templateItemId,r.result_status status,r.deficiency_note deficiencyNote,r.corrected_on_site correctedOnSite,r.snapshot_section_name snapshotSectionName,r.snapshot_label snapshotLabel,r.snapshot_equipment_type snapshotEquipmentType,r.snapshot_required snapshotRequired,r.snapshot_sort_order snapshotSortOrder,r.updated_by updatedBy,r.updated_at updatedAt FROM safety_inspection_results r WHERE r.inspection_id=? ORDER BY r.snapshot_sort_order,r.id").bind(selectedId).all(),
           db.prepare("SELECT id,inspection_id inspectionId,filename,content_type contentType,size_bytes sizeBytes,created_by createdBy,created_at createdAt FROM safety_inspection_attachments WHERE inspection_id=? ORDER BY created_at").bind(selectedId).all(),
@@ -72,7 +73,7 @@ export async function GET(request: Request) {
       viewer: { name: viewer.employee?.name || viewer.email, employeeId: viewer.employee?.id || null, canComplete: viewer.canComplete, canManage: viewer.canManage },
       templates: templateRows.results,
       templateItems: itemRows.results,
-      inspections: inspectionRows.results,
+      inspections: inspectionRows.results.map(item => ({ ...item, canEdit: viewer.canComplete && (viewer.canManage || String(item.createdBy ?? "").toLowerCase() === viewer.email) })),
       inspection,
       results,
       attachments,
@@ -108,10 +109,10 @@ export async function POST(request: Request) {
       const template = await db.prepare("SELECT id FROM safety_inspection_templates WHERE id=? AND active=1 LIMIT 1").bind(templateId).first();
       if (!template) return privateJson({ error: "The inspection checklist is unavailable." }, 404);
       const inspectionId = crypto.randomUUID();
-      await db.prepare("INSERT INTO safety_inspections(id,template_id,inspection_date,inspector_employee_id,inspector_name,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
-        .bind(inspectionId, templateId, inspectionDate, viewer.employee?.id || null, viewer.employee?.name || actor, actor, actor).run();
+      const createInspection = db.prepare("INSERT INTO safety_inspections(id,template_id,inspection_date,inspector_employee_id,inspector_name,created_by,updated_by) VALUES(?,?,?,?,?,?,?)")
+        .bind(inspectionId, templateId, inspectionDate, viewer.employee?.id || null, viewer.employee?.name || actor, actor, actor);
       const items = await db.prepare("SELECT id,section_name sectionName,label,equipment_type equipmentType,required,sort_order sortOrder FROM safety_inspection_template_items WHERE template_id=? AND active=1 ORDER BY sort_order").bind(templateId).all<{ id: string; sectionName: string; label: string; equipmentType: string; required: number; sortOrder: number }>();
-      await db.batch(items.results.map((item) => db.prepare("INSERT INTO safety_inspection_results(id,inspection_id,template_item_id,snapshot_section_name,snapshot_label,snapshot_equipment_type,snapshot_required,snapshot_sort_order,updated_by) VALUES(?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), inspectionId, item.id, item.sectionName, item.label, item.equipmentType, item.required, item.sortOrder, actor)));
+      await db.batch([createInspection, ...items.results.map((item) => db.prepare("INSERT INTO safety_inspection_results(id,inspection_id,template_item_id,snapshot_section_name,snapshot_label,snapshot_equipment_type,snapshot_required,snapshot_sort_order,updated_by) VALUES(?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), inspectionId, item.id, item.sectionName, item.label, item.equipmentType, item.required, item.sortOrder, actor))]);
       return privateJson({ ok: true, inspectionId }, 201);
     }
 
@@ -196,16 +197,12 @@ export async function POST(request: Request) {
       if (incomplete.length) return privateJson({ error: `${incomplete.length} required checkpoint${incomplete.length === 1 ? " is" : "s are"} still not checked.` }, 400);
       if (undocumentedDeficiencies.length) return privateJson({ error: "Add a deficiency note for every deficient checkpoint." }, 400);
     }
-    await db.batch(normalized.map((item) => db.prepare("UPDATE safety_inspection_results SET result_status=?,deficiency_note=?,corrected_on_site=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE inspection_id=? AND template_item_id=?")
-      .bind(item.status, item.deficiencyNote, item.correctedOnSite ? 1 : 0, actor, inspectionId, item.templateItemId)));
     const notes = text(body.overallNotes, 6000);
-    if (action === "submit") {
-      await db.prepare("UPDATE safety_inspections SET inspection_date=?,inspection_location=?,overall_notes=?,status='submitted',submitted_by=?,submitted_at=CURRENT_TIMESTAMP,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-        .bind(inspectionDate, inspectionLocation, notes, actor, actor, inspectionId).run();
-    } else {
-      await db.prepare("UPDATE safety_inspections SET inspection_date=?,inspection_location=?,overall_notes=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-        .bind(inspectionDate, inspectionLocation, notes, actor, inspectionId).run();
-    }
+    const updateInspection = action === "submit"
+      ? db.prepare("UPDATE safety_inspections SET inspection_date=?,inspection_location=?,overall_notes=?,status='submitted',submitted_by=?,submitted_at=CURRENT_TIMESTAMP,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','reopened')").bind(inspectionDate, inspectionLocation, notes, actor, actor, inspectionId)
+      : db.prepare("UPDATE safety_inspections SET inspection_date=?,inspection_location=?,overall_notes=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','reopened')").bind(inspectionDate, inspectionLocation, notes, actor, inspectionId);
+    await db.batch([updateInspection.expectChanges(1), ...normalized.map((item) => db.prepare("UPDATE safety_inspection_results SET result_status=?,deficiency_note=?,corrected_on_site=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE inspection_id=? AND template_item_id=?")
+      .bind(item.status, item.deficiencyNote, item.correctedOnSite ? 1 : 0, actor, inspectionId, item.templateItemId))]);
     return privateJson({ ok: true });
   } catch (error) {
     return privateJson({ error: error instanceof Error ? error.message : "Unable to save the safety inspection." }, 500);

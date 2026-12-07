@@ -90,7 +90,11 @@ test('Visits today metric and list match the Due today queue, including unschedu
  const today=model.todayChicago(),draft=inspection({status:'Draft',title:'Deliberate dated draft',scheduledDate:today,scheduledTime:'08:00'}),scheduled={...inspection({status:'Scheduled',title:'Confirmed appointment',scheduledDate:today,scheduledTime:'09:30'}),id:'confirmed-appointment'},due={...inspection({status:'Needs scheduling',title:'Due today needs appointment',nextDueDate:today}),id:'unscheduled-due'};
  const records=[draft,scheduled,due],opened=[],harness=eventHarness('app/fire-inspections/desk-shell.tsx'),tree=harness.render(harness.module.DeskOverview,{snapshot:{records,properties:[],codes:[]},reminders:[],onTab:(...args)=>opened.push(args),onOpen(){},onStart(){},onSchedule(){},onNew(){}}),metric=findElement(tree,element=>element.type==='button'&&element.props.className?.startsWith('fd-metric')&&findElement(element,child=>child.type==='span'&&child.props.children==='Visits today'));
  assert.ok(metric);const count=findElement(metric,element=>element.type==='strong').props.children,queue=records.filter(record=>!record.archived&&!record.data.test&&model.queueLabel(record.data)==='Due today');assert.equal(count,2);assert.equal(count,queue.length);metric.props.onClick();assert.deepEqual(opened,[['Work queue','Due today']]);
- const html=renderToStaticMarkup(tree);assert.match(html,/Confirmed appointment/);assert.match(html,/Due today needs appointment/);assert.doesNotMatch(html,/Deliberate dated draft/);
+ const dueSection=findElement(tree,element=>element.type==="section"&&findElement(element,child=>child.props.title==="Due today"));
+ const dueHtml=renderToStaticMarkup(dueSection);assert.match(dueHtml,/Confirmed appointment/);assert.match(dueHtml,/Due today needs appointment/);assert.doesNotMatch(dueHtml,/Deliberate dated draft/);
+ const savedSection=findElement(tree,element=>element.type==="section"&&findElement(element,child=>child.props.title==="Continue saved work"));
+ assert.match(renderToStaticMarkup(savedSection),/Deliberate dated draft/);
+ const openDrafts=findElement(savedSection,element=>element.props.title==="Continue saved work").props.action;openDrafts.props.onClick();assert.deepEqual(opened.at(-1),["Work queue","Saved drafts"]);
 });
 
 test('completed report rows show actual visit time or an explicit missing time, never the planned appointment time',()=>{
