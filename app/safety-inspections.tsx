@@ -1,7 +1,7 @@
 "use client";
 import TableViewport from "./table-viewport";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import { preserveEditorDrafts } from "./preserve-editor-drafts";
 import "./safety-inspection-status.css";
@@ -36,6 +36,14 @@ function displayDate(value: string) {
 
 function statusLabel(status: string) {
   return status === "submitted" ? "Submitted" : status === "reopened" ? "Reopened for correction" : "Draft";
+}
+
+function jumpToInspectionStep(event: MouseEvent<HTMLAnchorElement>) {
+  const target = document.getElementById(event.currentTarget.hash.slice(1));
+  if (!target) return;
+  event.preventDefault();
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ behavior: "instant", block: "start" });
 }
 
 function dateDaysEarlier(date: string, days: number) {
@@ -350,10 +358,10 @@ export default function SafetyInspections({ readOnly = false }: { readOnly?: boo
         <div className="safety-progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentComplete} aria-label={`${percentComplete}% complete`}><span style={{ width: `${percentComplete}%` }}/></div>
         <div className="safety-progress" aria-label="Inspection totals"><span><b>{passed}</b> passed</span><span className={deficient ? "danger" : ""}><b>{deficient}</b> deficient</span><span><b>{remaining}</b> remaining</span></div>
       </section>
-      {canCompleteRecord && <p className="safety-next-step no-print">{nextTarget ? <a href={`#${nextTarget}`}>{nextLabel} →</a> : <>Next: review any deficiencies, then submit. {remaining > 0 && `${remaining} optional checkpoint${remaining === 1 ? "" : "s"} still unchecked.`}</>}</p>}
+      {canCompleteRecord && <p className="safety-next-step no-print">{nextTarget ? <a href={`#${nextTarget}`} onClick={jumpToInspectionStep}>{nextLabel} →</a> : <>Next: review any deficiencies, then submit. {remaining > 0 && `${remaining} optional checkpoint${remaining === 1 ? "" : "s"} still unchecked.`}</>}</p>}
       {recordSections.length > 1 && <nav className="safety-section-jump no-print" aria-label="Jump to an inspection section"><strong>Jump to section</strong><div>{recordSections.map((section, sectionIndex) => { const sectionItems = recordItems.filter((item) => item.sectionName === section); const sectionComplete = sectionItems.filter((item) => resultById.get(item.id)?.status !== "not_checked").length; return <a key={section} href={`#safety-section-${sectionIndex}`}><span>{section}</span><b>{sectionComplete}/{sectionItems.length}</b></a>; })}</div></nav>}
       {recordSections.map((section, sectionIndex) => { const sectionItems = recordItems.filter((item) => item.sectionName === section); const sectionComplete = sectionItems.filter((item) => resultById.get(item.id)?.status !== "not_checked").length; return <section className="safety-section" id={`safety-section-${sectionIndex}`} key={section}><header><div><p>Section {sectionIndex + 1} of {recordSections.length}</p><h2>{section}</h2></div><span>{sectionComplete}/{sectionItems.length} complete</span></header><div className="safety-checklist">
-        {sectionItems.map((item, itemIndex) => { const result = resultById.get(item.id); if (!result) return null; return <article className={`safety-check-row ${result.status}`} id={item.id === nextCheckpoint?.id ? "safety-next-checkpoint" : undefined} key={item.id}>
+        {sectionItems.map((item, itemIndex) => { const result = resultById.get(item.id); if (!result) return null; return <article className={`safety-check-row ${result.status}`} id={item.id === nextCheckpoint?.id ? "safety-next-checkpoint" : undefined} tabIndex={item.id === nextCheckpoint?.id ? -1 : undefined} key={item.id}>
           <div className="safety-item-name"><span className="safety-check-number">{itemIndex + 1}</span><div><strong>{item.label}</strong><span>{item.equipmentType || "General condition"}</span></div>{item.required ? <b>Required</b> : <b className="optional">Optional</b>}</div>
           <div className="safety-result-buttons" role="group" aria-label={`Result for ${item.label}`}>{([['pass','Pass'],['deficient','Deficient'],['not_applicable','N/A']] as const).map(([value,label]) => <button type="button" key={value} disabled={!currentEditable} aria-pressed={result.status === value} className={result.status === value ? "selected" : ""} onClick={() => updateResult(item.id,{status:value})}>{label}</button>)}</div>
           {result.status === "deficient" && <div className="safety-deficiency"><label><span>What is deficient and what action is needed? *</span><textarea id={result.id === missingDeficiency?.id ? "safety-next-deficiency" : undefined} readOnly={!currentEditable} value={result.deficiencyNote} onChange={(event) => updateResult(item.id,{deficiencyNote:event.target.value})}/></label><label className="check"><input type="checkbox" disabled={!currentEditable} checked={Boolean(result.correctedOnSite)} onChange={(event) => updateResult(item.id,{correctedOnSite:event.target.checked ? 1 : 0})}/><span>Corrected during this inspection</span></label></div>}
