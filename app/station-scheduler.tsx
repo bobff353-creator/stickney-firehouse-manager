@@ -2,6 +2,7 @@
 import { availabilitySnapshot } from "./availability-snapshot";
 import { distributionConsent } from "./station-distribution";
 import { SaveStatus } from "./save-status";
+import { isScheduleSetupScreen } from "./scheduler-navigation";
 import { ScheduleSetup } from './schedule-setup';
 import { scheduleMonthRange } from './schedule-setup-model';
 import { scheduleSaveFeedback } from './scheduler-save-feedback';
@@ -57,7 +58,7 @@ type Data = {
   scheduleSafety?: SavedScheduleSafety;
   pushConfigured?: boolean;
   requestDeadlines?: { id: string; deadline: string }[];
-  viewer: { employeeId: string | null; isAdmin: boolean; rank: string; roles: string[]; actingOfficerEligible: boolean; name: string };
+  viewer: { employeeId: string | null; isAdmin: boolean; canSetup?: boolean; rank: string; roles: string[]; actingOfficerEligible: boolean; name: string };
   today: string;
   roles: string[];
   dayPositionRoles?: string[];
@@ -152,7 +153,7 @@ export default function StationScheduler({ testMember = null, initialTask = "", 
   const [notice, setNotice] = useState("");
   const embeddedTask = useRef("");
   useEffect(() => {
-    if (!embedded || !data?.viewer.isAdmin || !initialTask || embeddedTask.current === initialTask) return;
+    if (!embedded || !data?.viewer.isAdmin || !initialTask || embeddedTask.current === initialTask || (isScheduleSetupScreen(initialTask) && data.viewer.canSetup !== true)) return;
     embeddedTask.current = initialTask;
     setNotice("");
     setPreviewMember(false);
@@ -162,7 +163,7 @@ export default function StationScheduler({ testMember = null, initialTask = "", 
       setAdminDayMode(false);
       if (initialDate && validQueueDate(initialDate)) setSelectedDate(initialDate);
     }
-  }, [embedded, initialTask, initialDate, data?.viewer.isAdmin, setSchedulerView, setTabState, setSelectedDate, setAdminDayMode]);
+  }, [embedded, initialTask, initialDate, data?.viewer.isAdmin, data?.viewer.canSetup, setSchedulerView, setTabState, setSelectedDate, setAdminDayMode]);
   const adminDestinationApplied = useRef(false);
   useEffect(() => {
     if (!data || embedded || adminDestinationApplied.current) return;
@@ -171,7 +172,7 @@ export default function StationScheduler({ testMember = null, initialTask = "", 
     const requested = initialTask || requestedParams.get("adminTask") || "";
     const reviewDate = requestedParams.get('scheduleDate') || '';
     if(!testMember&&data.viewer.isAdmin&&validQueueDate(reviewDate)){setSelectedDate(reviewDate);setAdminDayMode(true);}
-    if (!testMember && data.viewer.isAdmin && (schedulerAdminTask(requested) || ["availability", "confirmation"].includes(initialTask))) {
+    if (!testMember && data.viewer.isAdmin && (!isScheduleSetupScreen(requested) || data.viewer.canSetup === true) && (schedulerAdminTask(requested) || ["availability", "confirmation", "setupRules"].includes(requested))) {
       setSchedulerView("admin");
       setTab(requested);
     } else if (requested === "calendar") setTab("calendar");
@@ -249,23 +250,24 @@ export default function StationScheduler({ testMember = null, initialTask = "", 
 
   const accountIsAdmin = data?.viewer.isAdmin ?? false;
   const isAdmin = accountIsAdmin && (embedded || schedulerView === "admin") && !previewMember;
+  const canSetup = isAdmin && data?.viewer.canSetup === true;
   const adminTabs = [
     ["setup", "Set up a month"],
     ["overview", "Admin home"], ["openAdmin", "Open positions"], ["safety", "Schedule review"],
     ["calendar", "Calendar"], ["shiftTypes", "Shift Builder"], ["roster", "Roster & Assignments"],
     ["trades", "Trades"], ["requests", "Requests"], ["distribution", "Auto-Distribution"],
-    ["availability", "Availability"], ["reminders", "Reminders"], ["confirmation", "Required confirmation"],
+    ["availability", "Availability"], ["reminders", "Reminders"], ["confirmation", "Required confirmation"], ["setupRules", "Review rules"],
   ] as const;
   const employeeTabs = [
     ["myshifts", "My shifts"], ["open", "Open shifts"], ["trades", "Offer a trade"], ["accepttrades", "Accept a trade"],
     ["availability", "My Availability"],
     ["myrequests", "My Requests"], ["calendar", "Calendar"],
   ] as const;
-  const tabs = isAdmin ? adminTabs : employeeTabs;
+  const tabs = isAdmin ? adminTabs.filter(([id]) => canSetup || !isScheduleSetupScreen(id)) : employeeTabs;
   const taskGroups = [
-    { label: "Daily staffing", ids: ["overview", "openAdmin", "calendar", "availability", "safety"] },
+    { label: "Daily staffing", ids: ["overview", "openAdmin", "calendar", "availability", "safety", "distribution"] },
     { label: "Requests & trades", ids: ["requests", "trades"] },
-    { label: "Schedule setup", ids: ["setup", "shiftTypes", "roster", "distribution", "reminders", "confirmation"] },
+    ...(canSetup ? [{ label: "Schedule setup", ids: ["setup", "shiftTypes", "roster", "reminders", "confirmation", "setupRules"] }] : []),
   ];
   const activeGroup = taskGroups.find(group => group.ids.includes(tab)) ?? taskGroups[0];
   const visibleTabs = isAdmin ? tabs.filter(([id]) => activeGroup.ids.includes(id)) : tabs;
@@ -314,9 +316,9 @@ export default function StationScheduler({ testMember = null, initialTask = "", 
       </details>
       </div>}
       {!embedded && tab !== (isAdmin ? "overview" : "myshifts") && !previewMember && <div className="scheduler-task-context">{!managedReturn && <button type="button" onClick={() => setTab(returnTab)}>← Back to {returnLabel}</button>}<strong>{tabs.find(([id]) => id === tab)?.[1]}{tab === "calendar" ? ` · ${friendlyDate(selectedDate)}` : ""}</strong></div>}
-      {!embedded && isAdmin && !previewMember && tab !== 'setup' && <p><button type="button" className="link" onClick={() => setTab('setup')}>Set up a month →</button></p>}
+      {!embedded && canSetup && !previewMember && tab !== 'setup' && <p><button type="button" className="link" onClick={() => setTab('setup')}>Set up a month →</button></p>}
       <fieldset className="scheduler-workspace-fields" disabled={previewMember || Boolean(testMember) || refreshing || stale || busy}>
-      {isAdmin && tab === 'setup' && <ScheduleSetup data={data} month={setupMonth} onMonth={value => { setSetupMonth(value); onMonthChange?.(value); }} onOpen={screen => {
+      {canSetup && tab === 'setup' && <ScheduleSetup data={data} month={setupMonth} onMonth={value => { setSetupMonth(value); onMonthChange?.(value); }} onOpen={screen => {
         const range = scheduleMonthRange(setupMonth);
         if (!range) return;
         if (embedded && onNavigate) { onNavigate(screen, range.from); return; }
@@ -331,23 +333,23 @@ export default function StationScheduler({ testMember = null, initialTask = "", 
         <h3>What needs attention?</h3>
         <p className="muted">Review staffing → choose a day → save each assignment. Requests and trades change the roster only after approval.</p>
         <div className="scheduler-task-choices">
-          <button onClick={() => setTab('setup')}><strong>Set up a month</strong><span>Keep recurring crews, check availability, fill openings, then review.</span></button>
+          {canSetup && <button onClick={() => setTab('setup')}><strong>Set up a month</strong><span>Keep recurring crews, check availability, fill openings, then review.</span></button>}
           <button onClick={() => openStaffingDay(data.today)}><strong>Staff today</strong><span>See the crew, fill a position, or adjust one day’s schedule.</span></button>
           <button onClick={() => setTab("openAdmin")}><strong>Open positions · next 7 days: {filterOpenPositions(data.slots, data.today, { from: data.today, through: scheduleDateOffset(data.today, 6), role: "", shiftTypeId: "" }).length}</strong><span>Find a position to fill. Filter by date, role, or shift; all loaded future dates remain available.</span></button>
           <button onClick={() => setTab("requests")}><strong>Review shift requests · {data.claims.filter((claim) => claim.status === "pending").length}</strong><span>Approve or deny members asking to work an open position.</span></button>
           <button onClick={() => setTab("trades")}><strong>Review trades · {data.trades.filter((trade) => ["pending", "awaiting_acceptance"].includes(trade.status) && trade.acceptedByEmployeeId).length}</strong><span>Review accepted trades. Offers still waiting on a member stay separate.</span></button>
         </div>
-        <SchedulerCoverage today={data.today} entries={data.entries} slots={data.slots} onDay={openStaffingDay} onBuild={() => setTab("shiftTypes")} />
-        <details className="scheduler-setup-guide"><summary>Set up or change the schedule</summary><ol>
+        <SchedulerCoverage today={data.today} entries={data.entries} slots={data.slots} onDay={openStaffingDay} onBuild={canSetup ? () => setTab("shiftTypes") : undefined} />
+        {canSetup && <details className="scheduler-setup-guide"><summary>Set up or change the schedule</summary><ol>
           <li><button type="button" className="link" onClick={() => setTab("shiftTypes")}>1. Build shifts & required positions</button><span>Set times, repeating days, and minimum seats.</span></li>
           <li><button type="button" className="link" onClick={() => setTab("roster")}>2. Review members & standing assignments</button><span>Check qualifications and recurring assignments.</span></li>
           <li><button type="button" className="link" onClick={() => setTab("availability")}>3. Review availability</button><span>Confirm the dates and hours members submitted.</span></li>
           <li><button type="button" className="link" onClick={() => setTab("distribution")}>4. Fill a date range</button><span>Use Auto-Distribution, then review the resulting calendar.</span></li>
           <li><button type="button" className="link" onClick={() => setTab("calendar")}>5. Review the saved calendar</button><span>Check saved assignments and remaining openings. Setup does not turn on automatic texts or emails.</span></li>
-        </ol></details>
+        </ol></details>}
       </section>}
       {isAdmin && tab === "openAdmin" && <AdminOpenPositions data={data} onDay={openStaffingDay} />}
-      {isAdmin && tab === "safety" && <><ScheduleSafetyPanel slots={data.slots} members={data.employees} saved={data.scheduleSafety} today={data.today} canEdit={!previewMember && !testMember} busy={busy || refreshing || Boolean(error)} onSave={act} onDay={openStaffingDay} />{!previewMember&&!testMember&&<ReadinessReview scope="staffing"/>}</>}
+      {isAdmin && (tab === "safety" || (canSetup && tab === "setupRules")) && <><ScheduleSafetyPanel slots={data.slots} members={data.employees} saved={data.scheduleSafety} today={data.today} canEdit={canSetup && !testMember && (!embedded || tab === "setupRules")} busy={busy || refreshing || Boolean(error)} onSave={act} onDay={openStaffingDay} />{!previewMember&&!testMember&&<ReadinessReview scope="staffing"/>}</>}
 
       {!isAdmin && !data.viewer.employeeId && <p role="status">Your login is not linked to a member record. Ask an administrator to link it before making personal requests. Administrator tools remain available above.</p>}
       {tab === "myshifts" && !isAdmin && <><div className="scheduler-member-shortcuts" aria-label="My scheduling actions"><button type="button" onClick={() => setTab("availability")}>Update my availability →</button><button type="button" onClick={() => setTab("myrequests")}>Track my requests →</button><button type="button" onClick={() => setTab("accepttrades")}>Trade offers · {incomingTradesFor(data).length} →</button></div><MemberShifts data={data} onOpen={() => setTab("open")} onTrade={(id) => { setTradeSlotId(id); setTab("trades"); }} /></>}
@@ -355,16 +357,16 @@ export default function StationScheduler({ testMember = null, initialTask = "", 
       {tab === "accepttrades" && !isAdmin && <MyRequestsScreen data={data} act={act} busy={busy} incomingOnly />}
 
       {tab === "calendar" && <CalendarScreen data={data} isAdmin={isAdmin} adminDayMode={adminDayMode} setAdminDayMode={setAdminDayMode} selectedDate={selectedDate} setSelectedDate={value => { setSelectedDate(value); onDateChange?.(value); onMonthChange?.(value.slice(0, 7)); }} act={act} busy={busy} employeeName={employeeName} shiftTypeName={shiftTypeName} onTrade={(id) => { setTradeSlotId(id); setTab("trades"); }} />}
-      {tab === "shiftTypes" && isAdmin && <ShiftBuilder data={data} act={act} busy={busy} />}
-      {tab === "roster" && isAdmin && <RosterScreen data={data} act={act} busy={busy} shiftTypeName={shiftTypeName} />}
+      {tab === "shiftTypes" && canSetup && <ShiftBuilder data={data} act={act} busy={busy} />}
+      {tab === "roster" && canSetup && <RosterScreen data={data} act={act} busy={busy} shiftTypeName={shiftTypeName} />}
       {tab === "requests" && isAdmin && <RequestsScreen data={data} act={act} busy={busy} employeeName={employeeName} mode="claims" />}
       {tab === "trades" && isAdmin && <RequestsScreen data={data} act={act} busy={busy} employeeName={employeeName} mode="trades" />}
       {tab === "trades" && !isAdmin && <TradeRequestScreen initialSlotId={tradeSlotId} data={data} act={act} busy={busy} />}
       {tab === "timeoff" && isAdmin && <TimeOffScreen data={data} isAdmin={isAdmin} act={act} busy={busy} />}
       {tab === "availability" && <AvailabilityScreen data={data} isAdmin={isAdmin} act={act} busy={busy} initialMonth={isAdmin ? setupMonth : undefined} />}
       {tab === "distribution" && isAdmin && <DistributionScreen data={data} act={act} busy={busy} initialMonth={setupMonth} onReview={date => { if (embedded && onNavigate) { onNavigate('calendar', date); return; } setSelectedDate(date); setAdminDayMode(false); setTab('calendar'); }} />}
-      {tab === "reminders" && isAdmin && <RemindersScreen data={data} act={act} busy={busy} />}
-      {tab === "confirmation" && isAdmin && <RequiredConfirmationAdmin />}
+      {tab === "reminders" && canSetup && <RemindersScreen data={data} act={act} busy={busy} />}
+      {tab === "confirmation" && canSetup && <RequiredConfirmationAdmin />}
       {tab === "myrequests" && !isAdmin && <MyRequestsScreen data={data} act={act} busy={busy} />}
       {tab === "otlist" && !isAdmin && <OtListScreen data={data} act={act} busy={busy} />}
       </fieldset>

@@ -12,7 +12,7 @@ test("Inventory opens on crew work and keeps setup administrator-only", async ()
     read("app/permissions.ts"),
   ]);
 
-  for (const label of ["Due Now", "Fleet", "Inventory", "Equipment", "Meds & Stock", "Repairs", "Admin Configuration"]) {
+  for (const label of ["Due Now", "Fleet", "Inventory", "Equipment", "Meds & Stock", "Repairs", "Setup"]) {
     assert.match(shell, new RegExp(label.replace("&", "&")));
   }
   assert.match(shell, /view === "setup" && canSetup/);

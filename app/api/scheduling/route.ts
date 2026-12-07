@@ -44,6 +44,7 @@ async function viewer(db: Db, request: Request) {
     driverStatus: employee?.driverStatus ?? "",
     singleRole: employee?.singleRole ?? 0,
     isAdmin: await hasPermission(request, db, "scheduling.manage"),
+    canSetup: await hasPermission(request, db, "scheduling.setup.manage"),
   };
 }
 
@@ -299,13 +300,14 @@ export async function POST(request: Request) {
     const current = await viewer(db, request);
     const payload = await request.json() as Record<string,unknown>;
     const action = String(payload.action ?? "");
+    const canSetup = current.isAdmin && current.canSetup;
     if (!current.isAdmin && !current.employeeId) return Response.json({ error: "Your login is not connected to an employee record." }, { status: 403 });
     if (payload.testEmployeeId) return Response.json({ error: "Test as Member is read-only." }, { status: 403 });
     const actingEmployeeId = current.employeeId || "";
     const actingName = current.name;
 
     if (action === "saveScheduleSettings") {
-      if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
+      if (!canSetup) return Response.json({ error: "Administrator access is required." }, { status: 403 });
       const openShiftsVisibleThrough = String(payload.openShiftsVisibleThrough ?? "");
       const days = spanDays(chicagoNow().slice(0, 10), openShiftsVisibleThrough);
       if (!iso.test(openShiftsVisibleThrough) || days < 0 || days > 730) return Response.json({ error: "Choose an open-shift visibility date from today through the next two years." }, { status: 400 });
@@ -315,7 +317,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "saveDistributionOrder") {
-      if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
+      if (!canSetup) return Response.json({ error: "Administrator access is required." }, { status: 403 });
       const allowed = ["Required role / qualification", "Fewest hours worked", "Seniority", "Custom priority"];
       const distributionOrder = Array.isArray(payload.distributionOrder) ? payload.distributionOrder.map(String) : [];
       if (distributionOrder.length !== allowed.length || new Set(distributionOrder).size !== allowed.length || distributionOrder.some((item) => !allowed.includes(item))) return Response.json({ error: "Keep each distribution priority exactly once." }, { status: 400 });
@@ -325,7 +327,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "saveNotificationRules") {
-      if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
+      if (!canSetup) return Response.json({ error: "Administrator access is required." }, { status: 403 });
       const rules = Array.isArray(payload.rules) ? payload.rules : [];
       const allowedTimings = new Set(["immediate", ...Object.keys(timingHours)]);
       if (!rules.length) return Response.json({ error: "Choose at least one notification rule." }, { status: 400 });
@@ -335,7 +337,7 @@ export async function POST(request: Request) {
         const timings = [...new Set(Array.isArray(rule.deliveryTimings) ? rule.deliveryTimings.map(String).filter((timing) => allowedTimings.has(timing)) : [])];
         if (!eventType || !timings.length) throw new Error("Each notification needs at least one delivery time.");
         return db.prepare("UPDATE schedule_notification_rules SET active=?,email_enabled=?,sms_enabled=?,delivery_timings=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE event_type=?")
-          .bind(rule.active ? 1 : 0, rule.emailEnabled ? 1 : 0, rule.smsEnabled ? 1 : 0, JSON.stringify(timings), current.name, eventType);
+          .bind(rule.active ? 1 : 0, 0, 0, JSON.stringify(timings), current.name, eventType);
       });
       await db.batch(writes);
       return Response.json({ ok: true });
@@ -351,7 +353,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "createRotation") {
-      if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
+      if (!canSetup) return Response.json({ error: "Administrator access is required." }, { status: 403 });
       const name = String(payload.name ?? "").trim();
       const coveragePlanId = String(payload.coveragePlanId ?? "").trim();
       const startDate = String(payload.startDate ?? "");
@@ -386,7 +388,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "deactivateRotation") {
-      if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
+      if (!canSetup) return Response.json({ error: "Administrator access is required." }, { status: 403 });
       const id = String(payload.id ?? "");
       const rotation = await db.prepare("SELECT name FROM schedule_rotations WHERE id=? AND active=1").bind(id).first<{name:string}>();
       if (!rotation) return Response.json({ error: "Rotation is already inactive or unavailable." }, { status: 409 });
@@ -401,7 +403,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "createShiftTemplate") {
-      if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
+      if (!canSetup) return Response.json({ error: "Administrator access is required." }, { status: 403 });
       const name = String(payload.name ?? "").trim();
       const shortName = String(payload.shortName ?? "").trim().toUpperCase().slice(0, 3);
       const startTime = normalizeScheduleTime(String(payload.startTime ?? ""));
@@ -423,7 +425,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "saveCoverageRule") {
-      if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
+      if (!canSetup) return Response.json({ error: "Administrator access is required." }, { status: 403 });
       const name = String(payload.name ?? "").trim();
       const startTime = normalizeScheduleTime(String(payload.startTime ?? ""));
       const endTime = normalizeScheduleTime(String(payload.endTime ?? ""));
@@ -449,7 +451,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "deleteCoverageRule") {
-      if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
+      if (!canSetup) return Response.json({ error: "Administrator access is required." }, { status: 403 });
       const ids = [...new Set(Array.isArray(payload.ids) ? payload.ids.map(String).filter(Boolean) : [String(payload.id ?? "")].filter(Boolean))];
       if (!ids.length) return Response.json({ error: "Choose a staffing plan." }, { status: 400 });
       await db.batch(ids.map((id) => db.prepare("UPDATE schedule_coverage_rules SET active=0 WHERE id=?").bind(id)));
@@ -457,7 +459,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "saveShiftPattern") {
-      if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
+      if (!canSetup) return Response.json({ error: "Administrator access is required." }, { status: 403 });
       const name = String(payload.name ?? "").trim();
       const color = String(payload.color ?? "").trim().toLowerCase();
       const startDate = String(payload.startDate ?? "");
@@ -474,7 +476,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "deactivateShiftPattern") {
-      if (!current.isAdmin) return Response.json({ error: "Administrator access is required." }, { status: 403 });
+      if (!canSetup) return Response.json({ error: "Administrator access is required." }, { status: 403 });
       const id = String(payload.id ?? "");
       const today = chicagoNow().slice(0, 10);
       await db.batch([

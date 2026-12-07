@@ -102,6 +102,7 @@ export type LiveSchedule = {
   viewer: {
     employeeId: string | null;
     isAdmin: boolean;
+    canSetup?: boolean;
     rank: string;
     roles: string[];
     actingOfficerEligible: boolean;

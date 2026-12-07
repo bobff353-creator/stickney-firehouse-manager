@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { adminTasks, availableAdminTasks, schedulerAdminTask, inventoryAdminDestination } from '../app/admin-tasks.ts';
+import { adminTasks, availableAdminTasks, availableModuleSetupTasks, schedulerAdminTask, inventoryAdminDestination } from '../app/admin-tasks.ts';
 import { permissionCatalog } from '../app/permissions.ts';
 import { portalPages, portalPageUrl, portalPageFromSearch } from '../app/portal-navigation.ts';
 const source = name => readFileSync(new URL('../app/'+name,import.meta.url),'utf8');
@@ -13,7 +13,7 @@ test('every admin task has a valid destination, current capability, and save/pre
     assert.ok(portalPages.includes(task.page),task.id);
     assert.ok(task.permissions.length && task.permissions.every(key=>keys.includes(key)),task.id);
     assert.ok(task.steps.length>30 && task.preview.length>30,task.id);
-    assert.ok(availableAdminTasks(task.permissions,[task.page]).includes(task),task.id);
+    assert.ok(availableAdminTasks(task.permissions,portalPages).includes(task),task.id);
     for(const key of task.permissions) assert.ok(!availableAdminTasks(task.permissions.filter(item=>item!==key),[task.page]).includes(task),task.id);
     assert.ok(!availableAdminTasks(task.permissions,[]).includes(task),task.id);
   }
@@ -63,7 +63,9 @@ test('saved record preview requires readback and phone preview never impersonate
 });
 
 test('admin launcher remains out of member preview and always-on operational displays', () => {
-  assert.match(source('payroll-app.tsx'), /!tvMode && !testMember && activeNav !== "Respond" && activeNav !== "Command Board" && <AdminTools/);
+  assert.match(source("payroll-app.tsx"), /!tvMode && !testMember && !\[.*"Command Board".*\].*<AdminTools/);
+  assert.deepEqual(availableModuleSetupTasks("Scheduling", ["scheduling.manage"], ["Scheduling"]), []);
+  assert.ok(availableModuleSetupTasks("Scheduling", ["scheduling.manage", "scheduling.setup.manage"], ["Scheduling"]).some(task => task.id === "roster"));
   assert.match(source('admin-tools.tsx'), /dialog.current\?\.showModal/);
   assert.match(source('admin-tools.tsx'), /onNavigate\(task.page, \{ adminTask: task.id \}\)/);
   assert.doesNotMatch(source('admin-tools.tsx'), /fetch\(|localStorage|sessionStorage/);

@@ -81,6 +81,7 @@ async function viewer(db: Db, request: Request) {
     roles,
     actingOfficerEligible,
     isAdmin: await hasPermission(request, db, "scheduling.manage"),
+    canSetup: await hasPermission(request, db, "scheduling.setup.manage"),
   };
 }
 
@@ -260,7 +261,7 @@ export async function GET(request: Request) {
 
     return Response.json({
       scheduleSafety: await readScheduleSafety(db),
-      pushConfigured: current.isAdmin ? webPushPublicConfig().configured : undefined,
+      pushConfigured: current.isAdmin && current.canSetup ? webPushPublicConfig().configured : undefined,
       requestDeadlines: (await db.prepare("SELECT s.id,s.request_deadline deadline FROM station_shift_slots s JOIN station_schedule_entries en ON en.id=s.entry_id JOIN station_shift_types t ON t.id=en.shift_type_id WHERE s.request_deadline<>'' AND en.entry_date>=? AND t.active=1").bind(today).all()).results,
       viewer: current,
       today,
@@ -273,13 +274,13 @@ export async function GET(request: Request) {
       shiftTypeRoles: shiftTypeRoles.results,
       entries: entries.results,
       slots: slots.results,
-      standingAssignments: standing.results,
+      standingAssignments: current.isAdmin && current.canSetup ? standing.results : [],
       trades: current.isAdmin ? trades.results : (trades.results as { fromEmployeeId: string; targetEmployeeId: string | null }[]).filter((t) => t.fromEmployeeId === current.employeeId || t.targetEmployeeId === current.employeeId || t.targetEmployeeId === null),
       claims: current.isAdmin ? claims.results : (claims.results as { employeeId: string }[]).filter((c) => c.employeeId === current.employeeId),
       timeOff: current.isAdmin ? timeOff.results : (timeOff.results as { employeeId: string; approverEmployeeId: string }[]).filter((r) => r.employeeId === current.employeeId || r.approverEmployeeId === current.employeeId),
       timeOffDates: timeOffDates.results,
       availability: current.isAdmin ? availability.results : (availability.results as { employeeId: string }[]).filter((row) => row.employeeId === current.employeeId),
-      reminderRules: current.isAdmin ? reminderRules.results : [],
+      reminderRules: current.isAdmin && current.canSetup ? reminderRules.results : [],
       otSettings: current.isAdmin ? { voluntary, mandatory } : null,
       otTiming,
       distributionWeights: weights ?? { seniorityWeight: 1, hoursWeight: 1, customWeight: 0, customLabel: "Cross-trained" },
@@ -312,10 +313,11 @@ export async function POST(request: Request) {
     const action = String(payload.action ?? "");
     if (!current.isAdmin && !current.employeeId) return Response.json({ error: "Your login is not connected to an employee record." }, { status: 403 });
     const requireAdmin = () => { if (!current.isAdmin) throw new AdminError(); };
+    const requireSetup = () => { requireAdmin(); if (!current.canSetup) throw new AdminError(); };
 
     switch (action) {
       case "saveScheduleSafety": {
-        requireAdmin();
+        requireSetup();
         if (typeof payload.revision !== 'string' || payload.revision.length > 80) return bad('Refresh the saved rules before editing.');
         let rules;
         try { rules = validateScheduleSafetyRules(payload.rules); }
@@ -329,8 +331,8 @@ export async function POST(request: Request) {
         }
         return Response.json({ ok: true, saved, note: 'Schedule review rules saved. Review flags do not change or approve assignments.' });
       }
-      case "saveShiftType": return await saveShiftType(db, current, payload, requireAdmin);
-      case "deactivateShiftType": return await deactivateShiftType(db, payload, requireAdmin);
+      case "saveShiftType": return await saveShiftType(db, current, payload, requireSetup);
+      case "deactivateShiftType": return await deactivateShiftType(db, payload, requireSetup);
       case "createEntry": return await createEntry(db, current, payload, requireAdmin);
       case "deleteEntry": return await deleteEntry(db, payload, requireAdmin);
       case "assignSlot": return await saveSlotAssignment(db, current, payload, requireAdmin, false);
@@ -339,20 +341,20 @@ export async function POST(request: Request) {
       case "updateDaySlot": return await updateDaySlot(db, current, payload, requireAdmin);
       case "deleteDaySlot": return await deleteDaySlot(db, payload, requireAdmin);
       case "updateDaySlotTime": return await updateDaySlotTime(db, payload, requireAdmin);
-      case "saveStandingAssignment": return await saveStandingAssignment(db, current, payload, requireAdmin);
-      case "removeStandingAssignment": return await removeStandingAssignment(db, payload, requireAdmin);
-      case "saveEmployeeScheduler": return await saveEmployeeScheduler(db, payload, requireAdmin);
+      case "saveStandingAssignment": return await saveStandingAssignment(db, current, payload, requireSetup);
+      case "removeStandingAssignment": return await removeStandingAssignment(db, payload, requireSetup);
+      case "saveEmployeeScheduler": return await saveEmployeeScheduler(db, payload, requireSetup);
       case "reviewClaim": return await reviewClaim(db, current, payload, requireAdmin);
       case "reviewTrade": return await reviewTrade(db, current, payload, requireAdmin);
       case "reviewTimeOff": return await reviewTimeOff(db, current, payload);
-      case "saveOtSettings": return await saveOtSettings(db, payload, requireAdmin);
-      case "saveOtTiming": return await saveOtTiming(db, payload, requireAdmin);
-      case "saveDistributionWeights": return await saveDistributionWeights(db, payload, requireAdmin);
+      case "saveOtSettings": return await saveOtSettings(db, payload, requireSetup);
+      case "saveOtTiming": return await saveOtTiming(db, payload, requireSetup);
+      case "saveDistributionWeights": return await saveDistributionWeights(db, payload, requireSetup);
       case "runAutoDistribution": return await runAutoDistribution(db, payload, requireAdmin, current.name);
       case "buildOtCallList": return await buildOtCallList(db, payload, requireAdmin);
       case "awardOtOffer": return await awardOtOffer(db, payload, requireAdmin);
-      case "saveReminderRule": return await saveReminderRule(db, payload, requireAdmin);
-      case "saveRequestDeadline": return await saveRequestDeadline(db, payload, requireAdmin);
+      case "saveReminderRule": return await saveReminderRule(db, payload, requireSetup);
+      case "saveRequestDeadline": return await saveRequestDeadline(db, payload, requireSetup);
       // Employee (or admin acting for a member) actions:
       case "submitClaim": return await submitClaim(db, current, payload);
       case "submitTrade": return await submitTrade(db, current, payload);

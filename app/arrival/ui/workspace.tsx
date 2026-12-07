@@ -76,10 +76,12 @@ const nav = [
   { key: "review", label: "Review queue", icon: ClipboardCheck },
   { key: "offline", label: "Offline library", icon: ArrowDownToLine },
 ];
-export default function Workspace({ user }: { user: User }) {
+export default function Workspace({ user, readOnly = false }: { user: User; readOnly?: boolean }) {
   const access=useArrivalAccess();
+  const canSetup = !readOnly && access.has("field_preplans.manage_settings");
+  const canImport = canSetup && access.has("field_preplans.edit");
   const initialRoute=useRef(false);
-  const [page, setPage] = useState("overview");
+  const [page, setPage] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preplanView") === "setup" ? "setup" : "overview");
   const [overview,setOverview]=useState<OverviewState>(initialOverview);
   const [importBusy,setImportBusy]=useState(false);
   const [records, setRecords] = useState<PlanRecord[]>([]);
@@ -283,8 +285,16 @@ export default function Workspace({ user }: { user: User }) {
     return () => window.removeEventListener("keydown", close);
   }, []);
   function navigate(key: string) {
+    if ((key === "setup" && !canSetup) || (key === "imports" && !canImport)) return;
     if(importBusy){notify("The data import is running. Wait for the result before leaving this screen.");return;}
     if (draft) { notify("Save or keep this draft and exit before opening another workspace section."); setMobileNav(false); return; }
+    const url = new URL(window.location.href);
+    const setupOpen = url.searchParams.get("preplanView") === "setup";
+    if (setupOpen !== (key === "setup")) {
+      if (key === "setup") url.searchParams.set("preplanView", "setup");
+      else url.searchParams.delete("preplanView");
+      window.history.replaceState(window.history.state, "", url);
+    }
     setPage(key);
     setCurrent(null);
     setMobileNav(false);
@@ -471,7 +481,7 @@ export default function Workspace({ user }: { user: User }) {
                   ? "Preplan brief"
                   : page === "settings"
                       ? "Settings"
-                      : page === "imports" ? "Data & imports" : nav.find((n) => n.key === page)?.label}
+                      : page === "setup" ? "Setup" : page === "imports" ? "Data & imports" : nav.find((n) => n.key === page)?.label}
             </b>
           </div>
           <div className="topbar-right">
@@ -515,7 +525,8 @@ export default function Workspace({ user }: { user: User }) {
               {online ? <Wifi size={15} /> : <WifiOff size={15} />}
               <span>{online ? "Online" : "Offline"}</span>
             </span>
-            <button className="icon-button" aria-label="Settings" title="Settings" disabled={!!draft || importBusy} onClick={()=>navigate("settings")}><Settings size={20}/></button>
+            {canSetup && <button type="button" className="btn small" disabled={!!draft || importBusy} onClick={() => navigate("setup")}>Setup</button>}
+            <button className="icon-button" aria-label="Device preferences" title="Device preferences" disabled={!!draft || importBusy} onClick={()=>navigate("settings")}><Settings size={20}/></button>
           </div>
         </header>
         <main id="main" className={draft ? "main editor-main" : "main"}>
@@ -599,7 +610,7 @@ export default function Workspace({ user }: { user: User }) {
                 </div>
               )}
               {page === "hydrants" && user && <HydrantLibrary ownerId={user?.id||""}/>}
-              {page === "imports" && user && <ImportTools onImported={load} onBusyChange={setImportBusy} onOpen={async id=>{try {const r=await request<{plan:PlanRecord}>("/api/arrival/plans/"+id);merge(r.plan);open(r.plan);}catch(e){notify((e as Error).message);}}} onStart={(v,id)=>{const planId="plan-"+id;const found=records.find(r=>r.id===planId);if(found){edit(found);return;}setDraft({id:planId,revision:null,kind:"quick",data:{...blankPlan(),scope:"quick",...v,imported:{recordId:id,sources:["Imported address"],importedAt:new Date().toISOString(),linkedHydrantIds:[]}}});}}/>}
+              {page === "imports" && user && canImport && <ImportTools onImported={load} onBusyChange={setImportBusy} onOpen={async id=>{try {const r=await request<{plan:PlanRecord}>("/api/arrival/plans/"+id);merge(r.plan);open(r.plan);}catch(e){notify((e as Error).message);}}} onStart={(v,id)=>{const planId="plan-"+id;const found=records.find(r=>r.id===planId);if(found){edit(found);return;}setDraft({id:planId,revision:null,kind:"quick",data:{...blankPlan(),scope:"quick",...v,imported:{recordId:id,sources:["Imported address"],importedAt:new Date().toISOString(),linkedHydrantIds:[]}}});}}/>}
               {(page === "observations" || page === "review") && (
                 <section className="panel observations-workspace">
                   <div className="panel-title">
@@ -978,10 +989,18 @@ export default function Workspace({ user }: { user: User }) {
                   )}
                 </>
               )}
+              {page === "setup" && <section className="panel">
+                <h1>{canSetup ? "Preplans setup" : "Setup access is required"}</h1>
+                <div className="action-group">
+                  {canImport && <button className="btn" onClick={() => navigate("imports")}>Data &amp; imports</button>}
+                  {canSetup && <button className="btn" disabled={!records.length} onClick={() => downloadJson({ exportedAt: new Date().toISOString(), plans: records }, "arrival-workspace-export.json")}>Export loaded workspace</button>}
+                  <button className="btn" onClick={() => navigate("overview")}>Back to preplans</button>
+                </div>
+              </section>}
               {page === "settings" && (
                 <>
                   <header className="page-heading"><h1>Settings</h1></header>
-                  <section className="panel"><div className="action-group"><button className="btn" onClick={()=>navigate("imports")}>Data & imports</button><button className="btn" onClick={()=>setDark(!dark)}>{dark?<Sun size={17}/>:<Moon size={17}/>} {dark?"Light appearance":"Dark appearance"}</button></div></section>
+                  <section className="panel"><div className="action-group"><button className="btn" onClick={()=>setDark(!dark)}>{dark?<Sun size={17}/>:<Moon size={17}/>} {dark?"Light appearance":"Dark appearance"}</button></div></section>
                   <div className="detail-grid">
                     <section className="panel">
                       <h2>Device storage</h2>
@@ -991,27 +1010,6 @@ export default function Workspace({ user }: { user: User }) {
                       </p>
                       <button className="btn" onClick={() => void clearLocal()}>
                         Clear device drafts & packets
-                      </button>
-                      <h3 className="mt24">Export cloud records</h3>
-                      <p>
-                        JSON export includes working and published snapshots.
-                        Uploaded file bodies are separate.
-                      </p>
-                      <button
-                        className="btn"
-                        onClick={() =>
-                          downloadJson(
-                            {
-                              exportedAt: new Date().toISOString(),
-                              plans: records,
-                            },
-                            "arrival-workspace-export.json",
-                          )
-                        }
-                        disabled={!records.length}
-                      >
-                        <ArrowDownToLine size={16} />
-                        Export loaded workspace
                       </button>
                     </section>
                     <section className="panel">

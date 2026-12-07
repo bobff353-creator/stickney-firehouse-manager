@@ -41,7 +41,7 @@ export function ScheduleSafetyPanel({ slots, members, saved, today, canEdit, bus
       <ul>{visible.slice(0, 100).map(issue => <li key={issue.id}><div><strong>{issue.employeeName}</strong><span>{issue.date} · {issue.message}</span></div><button type="button" onClick={() => onDay(issue.date)}>Review day →</button></li>)}</ul>
       {visible.length > 100 && <p>{visible.length - 100} more flags. Narrow the dates or flag type to review them.</p>}
     </>}
-    <details><summary>Department fatigue review rules</summary>
+    {canEdit && <details><summary>Department fatigue review rules</summary>
       <p>Advisory flags use saved local clock hours and combine adjoining tours. They do not enforce union rules, calculate elapsed daylight-saving time, measure actual duty, or change paid hours. Overlap and qualification review stays on.</p>
       <div className="schedule-safety-filters">
         <label>Minimum rest between tours (hours, up to 72)<input type="number" min="0.25" max="72" step="0.25" value={rest} disabled={!canEdit || busy} onChange={event => setDraft({ rest: event.target.value, continuous, revision })} placeholder="Not set" /></label>
@@ -52,6 +52,6 @@ export function ScheduleSafetyPanel({ slots, members, saved, today, canEdit, bus
       {error && <p role="alert">{error}</p>}
       {canEdit && <button type="button" disabled={!dirty || busy || !saved} onClick={() => void save()}>{busy ? 'Saving…' : 'Save review rules'}</button>}
       {dirty && <button type="button" disabled={busy} onClick={() => { setDraft(null); setError(''); }}>Discard draft rules</button>}
-    </details>
+    </details>}
   </section>;
 }

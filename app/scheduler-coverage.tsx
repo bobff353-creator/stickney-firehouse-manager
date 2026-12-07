@@ -8,7 +8,7 @@ const dateLabel = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateStr
 
 export function SchedulerCoverage({ today, entries, slots, onDay, onBuild }: {
   today: string; entries: { id: string; entryDate: string }[]; slots: CoverageSlot[];
-  onDay: (date: string) => void; onBuild: () => void;
+  onDay: (date: string) => void; onBuild?: () => void;
 }) {
   const [from, setFrom] = useWorkspaceViewState("scheduler-coverage-from", today);
   const days = useMemo(() => staffingWeek(entries, slots, from), [entries, slots, from]);
@@ -22,6 +22,6 @@ export function SchedulerCoverage({ today, entries, slots, onDay, onBuild }: {
       {day.shifts ? <><span className="scheduler-coverage-count">{day.filled}<small> / {day.required}</small></span><span>required seats filled</span><b>{day.open ? `${day.open} required open` : day.required ? "Loaded seats filled" : "No required seats set"}</b>{(day.extraFilled > 0 || day.extraOpen > 0) && <span>Extra: {day.extraFilled} filled · {day.extraOpen} open</span>}</> : <><span className="scheduler-coverage-count">—</span><span>No shifts loaded</span><b>Review this day</b></>}
       <span className="scheduler-card-next">Open day →</span>
     </button>)}</div>
-    {days.some(day => !day.shifts || !day.required) && <p className="scheduler-coverage-note">Missing a shift or required position? <button type="button" className="link" onClick={onBuild}>Open Shift Builder</button></p>}
+    {onBuild && days.some(day => !day.shifts || !day.required) && <p className="scheduler-coverage-note">Missing a shift or required position? <button type="button" className="link" onClick={onBuild}>Open Shift Builder</button></p>}
   </section>;
 }

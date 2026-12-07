@@ -96,6 +96,7 @@ const data = {
     rank: "Lieutenant",
     roles,
     isAdmin: !params.has("member"),
+    canSetup: !params.has("member") && !params.has("staffing-only"),
     actingOfficerEligible: false,
   },
   roles,

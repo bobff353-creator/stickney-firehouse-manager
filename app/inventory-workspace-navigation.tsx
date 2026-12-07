@@ -28,7 +28,7 @@ export default function InventoryWorkspaceNavigation({ current, canSetup, canMan
         <p>Your shift</p>
         <nav aria-label="Apparatus workspaces">{primary.map(item => <button type="button" key={item.id} aria-current={current === item.id || current === "check" && item.id === "fleet" ? "page" : undefined} onClick={event => go(item.id, event)}><InventoryWorkIcon name={item.icon} /><span>{item.label}</span></button>)}</nav>
         <details className="inventory-workspace-extra"><summary>More tools</summary><nav aria-label="Additional apparatus tools">{extra.map(([id, label]) => <button key={id} type="button" aria-current={current === id ? "page" : undefined} onClick={event => go(id, event)}>{label}</button>)}</nav></details>
-        {canSetup && <button className="inventory-workspace-admin" type="button" aria-current={current === "setup" ? "page" : undefined} onClick={event => go("setup", event)}><InventoryWorkIcon name="equipment" />Administration</button>}
+        {canSetup && <button className="inventory-workspace-admin" type="button" aria-current={current === "setup" ? "page" : undefined} onClick={event => go("setup", event)}><InventoryWorkIcon name="equipment" />Setup</button>}
         <p className="inventory-workspace-record-note">Saved department records</p>
       </div>
     </details>

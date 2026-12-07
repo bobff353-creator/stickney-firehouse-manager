@@ -431,7 +431,7 @@ export default function Inventory360({
   }, []);
   const [toast, setToast] = useState("");
   const [scanRequest, setScanRequest] = useState(0);
-  const [setupWorkspace, setSetupWorkspace] = useState<"apparatus" | "checks">("checks");
+  const [setupWorkspace, setSetupWorkspace] = useState<"apparatus" | "equipment" | "checks">("checks");
   const workspaceHeadingRef = useRef<HTMLElement>(null);
   const previousView = useRef(view);
   useEffect(() => {
@@ -445,11 +445,10 @@ export default function Inventory360({
   useEffect(() => {
     if (!access.verified || adminDestinationApplied.current) return;
     adminDestinationApplied.current = true;
-    if (canSetup && (initialAdminTask === "checks" || initialAdminTask === "apparatus")) {
+    if (canSetup && (initialAdminTask === "checks" || initialAdminTask === "apparatus" || initialAdminTask === "equipment")) {
       setSetupWorkspace(initialAdminTask);
       setView("setup");
-    } else if (canSetup && initialAdminTask === "equipment") setView("equipment");
-    else if (canManageRepairs && initialAdminTask === "service") setView("service");
+    } else if (canManageRepairs && initialAdminTask === "service") setView("service");
     else if (canManageRepairs && initialAdminTask === "maintenance") setView("maintenance");
   }, [access.verified, canSetup, canManageRepairs, initialAdminTask, setView]);
 
@@ -644,7 +643,7 @@ export default function Inventory360({
       <button type="button" onClick={() => setView("fleet")}><strong>{fleetSummaryReady ? checksInProgress : "—"}</strong><span>All unfinished checks</span><small>All dates · includes Inventory counts</small></button>
     </div>
   </details>;
-  const moreInventoryTools = <details className="inventory-more-tools" open={['inventory','air','reports','stock','setup'].includes(view)}><summary>More tools</summary><nav className="inventory-section-nav" aria-label="More inventory tools">{[...inventorySections.filter(([id]) => ['inventory','air','reports','stock'].includes(id) || (view === "due" && ['fleet','equipment','service'].includes(id))), ...(canSetup ? [["setup","Admin Configuration"]] as Array<[View,string]> : [])].map(([id,label])=><button type="button" key={id} className={view===id?'active':''} aria-current={view===id?'page':undefined} onClick={()=>setView(id)}>{label}</button>)}</nav></details>;
+  const moreInventoryTools = <details className="inventory-more-tools" open={['inventory','air','reports','stock','setup'].includes(view)}><summary>More tools</summary><nav className="inventory-section-nav" aria-label="More inventory tools">{[...inventorySections.filter(([id]) => ['inventory','air','reports','stock'].includes(id) || (view === "due" && ['fleet','equipment','service'].includes(id))), ...(canSetup ? [["setup","Setup"]] as Array<[View,string]> : [])].map(([id,label])=><button type="button" key={id} className={view===id?'active':''} aria-current={view===id?'page':undefined} onClick={()=>setView(id)}>{label}</button>)}</nav></details>;
 
   if (!accessAllowed) return (
     <main className="inventory-app-shell inventory-access-shell">
@@ -727,7 +726,7 @@ export default function Inventory360({
         {view === "due" && outOfService.length > 0 && <div className="inventory-priority-notice" role="status"><div><strong>{outOfService.length} apparatus out of service or impaired{suiteState !== "ready" ? " · last received" : ""}</strong><span>{outOfService.map(unit => unit.call_sign || unit.unit_name).join(" · ")}</span></div><button type="button" onClick={() => openFleetFilter("out-impaired")}>Review apparatus status →</button></div>}
         {view === "apparatus" ? departmentSummary : null}
         {!crewFlow && <>
-        <label className="inventory-mobile-destination">What do you need to do?<select aria-label="Inventory workspace" value={view} onChange={event => setView(event.target.value as View)}>{inventorySections.map(([id,label]) => <option key={id} value={id}>{label}</option>)}{view === "readiness" && <option value="readiness">Items needing attention</option>}{canSetup && <option value="setup">Admin: checks &amp; equipment</option>}</select></label>
+        <label className="inventory-mobile-destination">What do you need to do?<select aria-label="Inventory workspace" value={view} onChange={event => setView(event.target.value as View)}>{inventorySections.map(([id,label]) => <option key={id} value={id}>{label}</option>)}{view === "readiness" && <option value="readiness">Items needing attention</option>}{canSetup && <option value="setup">Setup</option>}</select></label>
         <nav className="inventory-section-nav" aria-label="Inventory sections">
           {[
             ...inventorySections.filter(([id]) => ['due','fleet','equipment','service'].includes(id)),
@@ -772,7 +771,7 @@ export default function Inventory360({
                 <a href={portalPageUrl("/", "", "Dashboard")}>Portal home</a>
               </nav>
               {(canSetup || canManageRepairs) && <nav className="inventory-admin-shortcuts" aria-label="Inventory administration">
-                {canSetup && <button type="button" onClick={() => setView("setup")}>Inventory setup</button>}
+                {canSetup && <button type="button" onClick={() => setView("setup")}>Setup</button>}
                 {canManageRepairs && <button type="button" onClick={() => setView("maintenance")}>Maintenance</button>}
               </nav>}
               <div className="inventory-secondary-tools">{departmentSummary}{moreInventoryTools}</div>
@@ -1058,10 +1057,13 @@ export default function Inventory360({
               <button type="button" className={setupWorkspace === "apparatus" ? "active" : ""} aria-current={setupWorkspace === "apparatus" ? "page" : undefined} onClick={() => { if (confirmLeavingWork()) setSetupWorkspace("apparatus"); }}>
                 <b>Apparatus &amp; locations</b><small>Identity, status, VIN, compartments, photos, and hotspots</small>
               </button>
-              <button type="button" className={setupWorkspace === "checks" ? "active" : ""} aria-current={setupWorkspace === "checks" ? "page" : undefined} onClick={() => { if (confirmLeavingWork()) setSetupWorkspace("checks"); }}>
-                <b>Checks &amp; equipment</b><small>Schedules, checklist inclusion, quantities, assets, and approvals</small>
+              <button type="button" className={setupWorkspace === "equipment" ? "active" : ""} aria-current={setupWorkspace === "equipment" ? "page" : undefined} onClick={() => { if (confirmLeavingWork()) setSetupWorkspace("equipment"); }}>
+                <b>Equipment &amp; kits</b><small>Items, toolboxes, bags and location requests</small>
               </button>
-              {canManageRepairs && <button type="button" onClick={() => setView("maintenance")}><b>Maintenance</b><small>History, work orders, and reminders</small></button>}
+              <button type="button" className={setupWorkspace === "checks" ? "active" : ""} aria-current={setupWorkspace === "checks" ? "page" : undefined} onClick={() => { if (confirmLeavingWork()) setSetupWorkspace("checks"); }}>
+                <b>Checklists &amp; schedules</b><small>Due times, air pack setup and member preview</small>
+              </button>
+              {canManageRepairs && <button type="button" onClick={() => setView("maintenance")}><b>Repairs &amp; maintenance</b><small>History, work orders, and reminders</small></button>}
             </nav>
           </header>
           <div className="capture-workspace">
@@ -1085,8 +1087,8 @@ export default function Inventory360({
                 />
               )}
             </div>
-            <div className="setup-workspace-panel" hidden={setupWorkspace !== "checks"}>
-              <InventoryOperations onRecords={receiveOperations} view="builder" onSetup={() => setView("setup")} onAir={() => setView("air")} initialApparatusId={selectedApparatusId} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+            <div className="setup-workspace-panel" hidden={setupWorkspace === "apparatus"}>
+              <InventoryOperations key={setupWorkspace === "equipment" ? "equipment" : "checks"} setupSection={setupWorkspace === "equipment" ? "equipment" : "checks"} onRecords={receiveOperations} view="builder" onSetup={() => setView("setup")} onAir={() => setView("air")} initialApparatusId={selectedApparatusId} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
             </div>
           </div>
         </section>

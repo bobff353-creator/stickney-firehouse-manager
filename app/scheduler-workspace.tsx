@@ -5,7 +5,7 @@ import { availabilitySnapshot } from "./availability-snapshot";
 import dynamic from "next/dynamic";
 import { scheduleSaveFeedback } from "./scheduler-save-feedback";
 import SavedAvailabilityList from './saved-availability-list';
-import { scheduleDestination, isScheduleWorkspaceScreen } from "./scheduler-navigation";
+import { scheduleDestination, isScheduleSetupScreen, isScheduleWorkspaceScreen } from "./scheduler-navigation";
 import { confirmLeavingWork } from "./use-unsaved-work";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { shiftHasNotStarted } from "./scheduler-member-view";
@@ -43,15 +43,15 @@ const memberTabs = [
   ["requests", "Requests"],
 ];
 const adminTabs = [
-  ["setup", "Set up a month"],
   ["availability", "Availability"],
   ["staffing", "Staffing"],
   ["calendarDetail", "Calendar"],
   ["approvals", "Approvals"],
-  ["patterns", "Shift patterns"],
-  ["roster", "Recurring crews"],
   ["people", "People"],
-  ["alerts", "Alerts"],
+];
+const setupTabs = [
+  ["setup", "Set up a month"], ["patterns", "Shift patterns"], ["roster", "Recurring crews"],
+  ["alerts", "Reminders"], ["setupRules", "Review rules"], ["confirmation", "Required confirmation"],
 ];
 type Action = (body: Record<string, unknown>) => Promise<boolean>;
 export default function SchedulerWorkspace({
@@ -120,15 +120,15 @@ export default function SchedulerWorkspace({
           setMonth(reviewDate.slice(0, 7));
           setCalendar(true);
         }
-        if (result.viewer.isAdmin && !testMember && requested) {
+        if (result.viewer.isAdmin && !testMember && requested && (!isScheduleSetupScreen(requested) || result.viewer.canSetup === true)) {
           setMode("admin");
           if (requested === "calendar") setAdvanced("calendarDetail");
           else if (["overview", "openAdmin"].includes(requested)) setTab("staffing");
           else if (["trades", "requests"].includes(requested))
             setTab("approvals");
-          else if (requested === "shiftTypes") setTab("patterns");
+          else if (requested === "shiftTypes" || requested === "patterns") setTab("patterns");
           else if (requested === "roster") setAdvanced("roster");
-          else if (requested === "reminders") setTab("alerts");
+          else if (requested === "reminders" || requested === "alerts") setTab("alerts");
           else setAdvanced(requested);
         }
       }
@@ -220,6 +220,7 @@ export default function SchedulerWorkspace({
     }
   };
   const navigate = (next: string, nextDate?: string) => {
+    if (isScheduleSetupScreen(next) && (!data?.viewer.isAdmin || data.viewer.canSetup !== true || testMember)) return false;
     if (!confirmLeavingWork()) return false;
     const destination = scheduleDestination(next, Boolean(advanced) && mode === "admin");
     const native = isScheduleWorkspaceScreen(destination);
@@ -265,6 +266,7 @@ export default function SchedulerWorkspace({
     );
   const employeeId = testMember?.id || data.viewer.employeeId || "";
   const isAdmin = data.viewer.isAdmin && !testMember;
+  const canSetup = isAdmin && data.viewer.canSetup === true;
   const view = isAdmin ? mode : "member";
   const readOnly = Boolean(testMember) || loading || busy || stale;
   const shifts = upcomingAssignments(data, employeeId, now);
@@ -342,6 +344,7 @@ export default function SchedulerWorkspace({
               </button>
             </div>
           )}
+          {canSetup && <button type="button" className="sf-secondary" aria-pressed={view === "admin" && isScheduleSetupScreen(advanced || tab)} onClick={() => { if (navigate("patterns")) setMode("admin"); }}>Setup</button>}
         </div>
       </div>
       {!advanced && <p className="sf-sync">
@@ -413,13 +416,16 @@ export default function SchedulerWorkspace({
             </button>
           ))}
         </nav>
+        {view === "admin" && canSetup && isScheduleSetupScreen(advanced || tab) && <nav className="sf-tabs" aria-label="Schedule setup">
+          {setupTabs.map(([id, label]) => <button type="button" key={id} aria-current={(advanced || tab) === id ? "page" : undefined} onClick={() => navigate(id)}>{label}</button>)}
+        </nav>}
         {view === "admin" && <div className="sf-tools-navigation">
           <label>All scheduling tools<select aria-label="All scheduling tools" value={advanced || tab} onChange={event => navigate(event.target.value)}>
-            {[...adminTabs, ["shiftTypes", "Add shift patterns"], ["distribution", "Fill open positions"], ["openAdmin", "Find open positions"], ["safety", "Conflicts & rules"], ["reminders", "All reminders & deadlines"], ["confirmation", "Required confirmation"]].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            {[...adminTabs, ["distribution", "Fill open positions"], ["openAdmin", "Find open positions"], ["safety", "Review conflicts"], ...(canSetup ? [...setupTabs, ["shiftTypes", "Add shift patterns"], ["reminders", "All reminders & deadlines"]] : [])].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select></label>
           <p>One saved department schedule. Review changes before saving. Automatic texts and emails remain off.</p>
         </div>}
-        {view === "admin" && advanced ? <div className="sf-integrated-tools">
+        {view === "admin" && advanced && (!isScheduleSetupScreen(advanced) || canSetup) ? <div className="sf-integrated-tools">
           <div className="sf-section-heading"><button className="sf-secondary" onClick={() => navigate("staffing")}>Back to staffing</button></div>
           <ManagementTools embedded initialTask={advanced === "calendarDetail" ? "calendar" : advanced} initialDate={date.slice(0, 7) === month ? date : month + "-01"} initialMonth={month} onDateChange={setDate} onMonthChange={setMonth} onNavigate={navigate} refreshToken={toolsRefresh} onSaved={() => { void load(); }} />
         </div> : <>
@@ -558,7 +564,7 @@ export default function SchedulerWorkspace({
         )}
         {view === "admin" && tab === "staffing" && (
           <>
-            <div className="sf-panel"><h3>Planning a month?</h3><p>Keep recurring crews, check submitted availability, then fill open positions.</p><button className="sf-secondary" onClick={() => setAdvanced('setup')}>Set up a month →</button></div>
+            {canSetup && <div className="sf-panel"><h3>Planning a month?</h3><p>Keep recurring crews, check submitted availability, then fill open positions.</p><button className="sf-secondary" onClick={() => setAdvanced('setup')}>Set up a month →</button></div>}
             <div className="sf-section-heading">
               <div>
                 <h3>Staff the day</h3>
@@ -654,7 +660,7 @@ export default function SchedulerWorkspace({
                   ["safety", "Review rules"],
                   ["distribution", "Overtime distribution"],
                   ["availability", "Crew availability"],
-                  ["confirmation", "Confirmations"],
+                  ...(canSetup ? [["confirmation", "Confirmations"]] : []),
                 ].map(([id, label]) => (
                   <button
                     key={id}
@@ -675,7 +681,7 @@ export default function SchedulerWorkspace({
             open={setDialog}
           />
         )}
-        {view === "admin" && tab === "patterns" && (
+        {view === "admin" && canSetup && tab === "patterns" && (
           <>
             <div className="sf-section-heading">
               <div>
@@ -738,7 +744,7 @@ export default function SchedulerWorkspace({
           </>
         )}
         {view === "admin" && tab === "people" && <People data={data} />}
-        {view === "admin" && tab === "alerts" && (
+        {view === "admin" && canSetup && tab === "alerts" && (
           <>
             <div className="sf-section-heading">
               <div>
@@ -800,7 +806,7 @@ export default function SchedulerWorkspace({
         )}
         </>}
       </>
-      {dialog && (
+      {dialog && (canSetup || (dialog.kind !== "pattern" && dialog.kind !== "reminder")) && (
         <ScheduleDialog
           key={JSON.stringify(dialog)}
           state={dialog}

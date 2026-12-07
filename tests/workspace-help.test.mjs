@@ -41,7 +41,7 @@ test('ordinary connection guidance distinguishes browser online, saved snapshots
 test('help setup links obey both permissions and visible pages', () => {
   assert.deepEqual(availableAdminTasks([], portalPages), []);
   assert.deepEqual(availableAdminTasks(['scheduling.manage'], ['Daily Log']), []);
-  const tasks = availableAdminTasks(['scheduling.manage'], ['Scheduling']);
+  const tasks = availableAdminTasks(['scheduling.manage', 'scheduling.setup.manage'], ['Scheduling']);
   assert.ok(tasks.some(task => task.id === 'reminders'));
   assert.ok(tasks.every(task => task.page === 'Scheduling'));
 });

@@ -12,16 +12,18 @@ const styles = await readFile(new URL("../app/inventory/inventory.css", import.m
 test("crew apparatus navigation is distinct from Live Operations without changing Inventory routes", () => {
   assert.match(layout, /Inventory & Apparatus Checks/);
   assert.match(shell, /Inventory &amp; Apparatus Checks/);
-  assert.match(portal, /import \{ featuredNavItems, featuredNavPages, adminNavGroups,/);
+  assert.match(portal, /import \{ featuredNavItems, portalToolGroups, portalNavigationForPermissions \}/);
   assert.match(menu, /label: "Apparatus & checks", page: "Inventory"/);
-  assert.match(shell, /Admin Configuration/);
+  assert.match(shell, /canSetup.+Setup/);
 });
 
 test("admin configuration exposes vehicle, check, and equipment location controls", () => {
   assert.match(shell, /Apparatus &amp; locations/);
-  assert.match(shell, /Checks &amp; equipment/);
+  assert.match(shell, /Checklists &amp; schedules/);
+  assert.match(shell, /Equipment &amp; kits/);
+  assert.match(shell, /Repairs &amp; maintenance/);
   assert.match(shell, /Identity, status, VIN, compartments, photos, and hotspots/);
-  assert.match(shell, /Schedules, checklist inclusion, quantities, assets, and approvals/);
+  assert.match(shell, /Due times, air pack setup and member preview/);
   assert.match(operations, /Apparatus and compartment/);
   assert.match(operations, /Required check parameters/);
 });
@@ -29,7 +31,7 @@ test("admin configuration exposes vehicle, check, and equipment location control
 test("administrator setup avoids a single scroll-of-death workspace", () => {
   assert.match(shell, /const \[setupWorkspace, setSetupWorkspace\]/);
   assert.match(shell, /hidden=\{setupWorkspace !== "apparatus"\}/);
-  assert.match(shell, /hidden=\{setupWorkspace !== "checks"\}/);
+  assert.match(shell, /hidden=\{setupWorkspace === "apparatus"\}/);
   assert.match(shell, /const \[builderStep, setBuilderStep\]/);
   assert.match(shell, /className="builder-section-nav"/);
   assert.match(shell, /hidden=\{builderStep !== "identity"\}/);

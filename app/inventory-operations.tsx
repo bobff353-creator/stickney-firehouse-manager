@@ -401,6 +401,7 @@ function ScbaEntryEditor({
 export default function InventoryOperations({
   view,
   onSetup,
+  setupSection,
   initialApparatusId = "",
   initialDueRigId = "",
   initialEquipmentId = "",
@@ -430,6 +431,7 @@ export default function InventoryOperations({
 }: {
   view: OperationsView;
   onSetup: () => void;
+  setupSection?: "equipment" | "checks";
   initialApparatusId?: string;
   initialDueRigId?: string;
   initialEquipmentId?: string;
@@ -516,7 +518,7 @@ export default function InventoryOperations({
   const [repairEquipment, setRepairEquipment] = useState<Row | null>(null);
   const [setupSearch, setSetupSearch] = useState("");
   const [setupLocation, setSetupLocation] = useState({rigId:'',locationId:'',containerId:''});
-  const [builderTask, setBuilderTask] = useState("items");
+  const [builderTask, setBuilderTask] = useState(setupSection === "checks" ? "schedules" : "items");
   const [showAllTemplateItems, setShowAllTemplateItems] = useState(false);
   const [scheduleFilter, setScheduleFilter] = useState({rig:'',type:''});
   const [setupLimit, setSetupLimit] = useState(24);
@@ -1805,7 +1807,7 @@ export default function InventoryOperations({
         <section ref={builderTopRef} className="ops-card inventory-builder-toolbar">
           <header><h2>Inventory &amp; checklists</h2></header>
           <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setSelectedApparatusId(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label><label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label></div>
-          <nav className="inventory-task-nav" aria-label="Checklist administration tasks">{[["items","Find or edit items"],["add","Add item"],["schedules","Check schedules"],["scba","Air pack setup"],["approvals",`Location requests (${pendingLocationChanges.length})`],["preview","Member preview"]].map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => changeBuilderTask(id)}>{label}</button>)}</nav>
+          <nav className="inventory-task-nav" aria-label="Checklist administration tasks">{[["items","Find or edit items"],["add","Add item"],["schedules","Check schedules"],["scba","Air pack setup"],["approvals",`Location requests (${pendingLocationChanges.length})`],["preview","Member preview"]].filter(([id]) => !setupSection || (setupSection === "checks" ? ["items", "schedules", "scba", "preview"].includes(id) : ["items", "add", "approvals", "preview"].includes(id))).map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => changeBuilderTask(id)}>{label}</button>)}</nav>
         </section>
         {templateType === "weekly" && builderTask === "items" && selectedEquipment.some(item => meterTemplate(item.meter_template)) && <details className="ops-card"><summary>Gas meter checklist templates</summary>{selectedEquipment.filter(item => meterTemplate(item.meter_template)).map(item => <MeterTemplateEditor key={value(item,"id")} item={item} apparatus={value(selectedApparatus || {},"name")} onSave={saveMeterTemplate} />)}</details>}
         {builderTask === "preview" && !refreshError ? <section className="ops-card inventory-member-preview" aria-label="Read-only member checklist preview"><header><div><span>MEMBER PREVIEW · NO RECORDS CREATED</span><h2>{selectedApparatus ? value(selectedApparatus,"name") : "Apparatus"} · {formatStatus(templateType)}</h2><p>Shows the saved template using the member checklist layout. Unsaved edits are not included. Result controls are disabled; this does not start or complete a check.</p></div><button type="button" onClick={() => changeBuilderTask(templateType === "air_pack" ? "scba" : "items")}>Back to editing</button></header>

@@ -98,8 +98,14 @@ export default function SafetyInspections({ readOnly = false }: { readOnly?: boo
   }, []);
 
   // The first render must synchronize with the protected inspection API.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void load().then(() => {
+        if (!readOnly && new URLSearchParams(window.location.search).get("adminTask") === "inspections") setEditingChecklist(true);
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load, readOnly]);
 
   const template = useMemo(() => data?.templates.find((item) => item.id === (data.inspection?.templateId || selectedTemplateId)) || data?.templates[0], [data, selectedTemplateId]);
   const recordItems = useMemo(() => draft?.results.map((result) => ({
@@ -260,7 +266,7 @@ export default function SafetyInspections({ readOnly = false }: { readOnly?: boo
   if (loading && !data) return <div className="safety-loading" aria-busy="true">Loading safety inspections…</div>;
   if (!data) return <section className="safety-inspections-page"><div className="safety-message error" role="alert">{error || "Safety inspections are unavailable."}<button className="quiet-button" disabled={loading} onClick={() => void load()}>{loading ? "Retrying…" : "Retry inspections"}</button></div></section>;
 
-  if (editingChecklist && data.viewer.canManage) return <section className="safety-inspections-page safety-template-editor">
+  if (editingChecklist && !readOnly && data.viewer.canManage) return <section className="safety-inspections-page safety-template-editor">
     <header className="safety-page-head"><div><p className="eyebrow">Field · Safety inspections</p><h1>Edit inspection forms</h1><p>Choose a form, then update its instructions, locations, and checkpoints. Submitted inspections retain their saved wording and results.</p></div><button className="quiet-button" disabled={saving} onClick={() => { if (confirmLeavingWork()) { setEditingChecklist(false); void load(); } }}>Back to inspections</button></header>
     {editorDirty && <div className="unsaved-work-notice" role="status">Unsaved form edits. Save each changed checkpoint or form setting before leaving. Saving one does not discard edits to another.</div>}
     {message && <div className="safety-message success" role="status">{message}</div>}{error && <div className="safety-message error" role="alert">{error}</div>}
@@ -328,7 +334,7 @@ export default function SafetyInspections({ readOnly = false }: { readOnly?: boo
   }
 
   return <section className="safety-inspections-page safety-report-page">
-    <header className="safety-page-head"><div><p className="eyebrow">Field · Safety inspections</p><h1>Safety Inspections</h1><p>Choose the inspection you need, complete its checkpoints, and print or email general and detailed reports.</p></div><div className="safety-head-actions no-print">{data.viewer.canManage && <button className="quiet-button" onClick={() => setEditingChecklist(true)}>Edit inspection forms</button>}</div></header>
+    <header className="safety-page-head"><div><p className="eyebrow">Field · Safety inspections</p><h1>Safety Inspections</h1><p>Choose the inspection you need, complete its checkpoints, and print or email general and detailed reports.</p></div><div className="safety-head-actions no-print">{!readOnly && data.viewer.canManage && <button className="quiet-button" onClick={() => setEditingChecklist(true)}>Setup</button>}</div></header>
     {readOnly && <div className="safety-message">Test view is read only. Exit test view to start or edit an inspection.</div>}{message && <div className="safety-message success" role="status">{message}</div>}{error && <div className="safety-message error" role="alert">{error}</div>}
     <section className="safety-workflow-guide no-print" aria-labelledby="safety-workflow-title"><div><p className="eyebrow">Simple field workflow</p><h2 id="safety-workflow-title">Start, check, and submit</h2></div><ol><li><b>1</b><span><strong>Choose a form</strong><small>Use the exact facility or safety inspection below.</small></span></li><li><b>2</b><span><strong>Complete checkpoints</strong><small>Mark Pass, Deficient, or N/A and add evidence.</small></span></li><li><b>3</b><span><strong>Submit and report</strong><small>Print, save as PDF, or prepare an email report.</small></span></li></ol></section>
     <header className="safety-library-head"><div><p className="eyebrow">Available inspection forms</p><h2>What are you inspecting?</h2></div><span>{data.templates.length} forms</span></header>

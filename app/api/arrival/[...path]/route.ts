@@ -20,7 +20,7 @@ type RouteContext={params:Promise<{path:string[]}>};
 type FileRecord={id:string;planId:string;name:string;type:string;size:number;key:string};
 type StoredObservation=Observation&{photoKey?:string;requestHash?:string};
 const canWork=(c:Context)=>["field_preplans.edit","field_preplans.review","field_preplans.publish"].some(p=>c.permissions.has(p as "field_preplans.edit"));
-function requirePermission(c:Context,p:"field_preplans.edit"|"field_preplans.review"|"field_preplans.publish"|"field_preplans.manage_attachments"){if(!c.permissions.has(p))throw new HttpError(403,"Your account does not have permission for this action.");}
+function requirePermission(c:Context,p:"field_preplans.manage_settings"|"field_preplans.edit"|"field_preplans.review"|"field_preplans.publish"|"field_preplans.manage_attachments"){if(!c.permissions.has(p))throw new HttpError(403,"Your account does not have permission for this action.");}
 function visiblePlan(c:Context,p:PlanRecord){if(!canWork(c)){if(!p.published)throw new HttpError(404,"Published preplan not found.");return {...p,working:p.published,status:"published" as const};}return p;}
 async function allPlans(request:Request,c:Context){
   const [native,saved]=await Promise.all([nativeData(request,c),savedRows<PlanRecord>(c,"plan")]);
@@ -145,6 +145,7 @@ type StoredImport={source:ImportEntity;complete:boolean;copied:{source_key:strin
 async function importSources(request:Request,c:Context){const native=await nativeData(request,c),sources:ImportEntity[]=native.nativePlans.filter(row=>native.plans.some(plan=>plan.id===row.id)).map(row=>nativeSource(row,native.plans.find(plan=>plan.id===row.id)!,native.assets.filter(asset=>asset.preplanId===row.id)));for(const row of native.imports.filter(row=>!row.linkedPreplanId))sources.push({id:`queue-${row.id}`,kind:row.status==="review_required"?"held":"queue",name:row.businessName,address:row.address,keys:[`queue:${row.id}`],sourcePublished:false,sourcePublishedAt:null,sourceStatus:row.status,warnings:row.geocodeNote?[row.geocodeNote]:[],files:[],raw:row.sourcePayload||{}});return sources;}
 async function imports(request:Request,c:Context,path:string[]):Promise<Response>{
   const id=path[1],method=request.method;
+  if (method === "POST") requirePermission(c, "field_preplans.manage_settings");
   if(id==="file"&&method==="POST"){
     requirePermission(c,"field_preplans.manage_attachments");const form=await request.formData(),recordId=validId(form.get("recordId")),key=validId(form.get("key")),stored=await savedRow<StoredImport>(c,"import",recordId),file=form.get("file"),spec=stored?.source.files.find(item=>item.key===key);
     if(!stored||!spec||!(file instanceof File))throw new HttpError(422,"Choose the original file for this source record.");const bytes=Buffer.from(await file.arrayBuffer());if(file.size>8*1024*1024||!spec.sha256||createHash("sha256").update(bytes).digest("hex")!==spec.sha256)throw new HttpError(422,"The selected file does not match the source package.");

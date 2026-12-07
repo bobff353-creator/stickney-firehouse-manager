@@ -12,7 +12,7 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   try {
     const db=await ensureDatabase();
-    if (!await hasPermission(request,db,'scheduling.manage')) return json({error:'Schedule administrator access is required.'},403);
+    if (!await hasPermission(request,db,'scheduling.manage') || !await hasPermission(request,db,'scheduling.setup.manage')) return json({error:'Schedule administrator access is required.'},403);
     const body=await request.json();
     const title=String(body.title??'').trim(),message=String(body.message??'').trim();
     if (!title || title.length>120 || message.length>4000 || (body.enabled && !message)) return json({error:'Enter a title and a message before enabling confirmation (up to 4,000 characters).'},400);

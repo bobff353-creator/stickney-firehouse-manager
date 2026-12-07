@@ -9,7 +9,7 @@ import { createServer } from "vite";
 const output = "outputs/scheduling-phone";
 await mkdir(output, { recursive: true });
 const server = await createServer({
-  configFile: false, root: resolve("tests/fixtures"), publicDir: resolve("public"), plugins: [react()],
+  cacheDir: resolve("node_modules/.vite-schedule-audit"), configFile: false, root: resolve("tests/fixtures"), publicDir: resolve("public"), plugins: [react()],
   server: { host: "127.0.0.1", port: 0, fs: { allow: [process.cwd()] } },
 });
 let browser;
@@ -25,9 +25,27 @@ try {
       await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
       try {
         const page = await context.newPage();
-        page.setDefaultTimeout(8000);
+        page.setDefaultTimeout(15000);
         if (readOnly) await page.clock.setFixedTime(new Date("2026-12-04T18:00:00Z"));
         const control = (name) => page.getByRole("button", { name, exact: true });
+        for (const task of ["setup", "patterns", "shiftTypes", "roster", "alerts", "reminders", "confirmation", "setupRules"]) {
+          await page.goto(origin + "/scheduler-workspace.html?staffing-only&adminTask=" + task);
+          await control("Manage").waitFor();
+          await control("Manage").click();
+          await page.getByRole("combobox", { name: "All scheduling tools" }).waitFor();
+          assert.equal(await control("Setup").count(), 0, task);
+          assert.equal(await page.getByRole("navigation", { name: "Schedule setup" }).count(), 0, task);
+        }
+        await page.goto(origin + "/scheduler-workspace.html?adminTask=patterns");
+        await page.getByRole("heading", { name: "Recurring schedules" }).waitFor();
+        await control("Setup").waitFor();
+        const setup = page.getByRole("navigation", { name: "Schedule setup" });
+        await setup.getByRole("button", { name: "Shift patterns" }).waitFor();
+        assert.ok(await control("Setup").isVisible());
+        const setupScan = await new AxeBuilder({ page }).include('nav[aria-label="Schedule setup"]').withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+        scans.push({ width, colorScheme, stage: "schedule-setup", violations: setupScan.violations.map(({ id, impact, nodes }) => ({ id, impact, nodes: nodes.map(node => node.target) })) });
+        await setup.getByRole("button", { name: "Recurring crews" }).click();
+        await page.getByRole("heading", { name: "Standing assignments" }).waitFor();
         const capture = async (stage, scope) => {
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${stage} overflows at ${width}`);
           if (width === 390) await page.screenshot({ path: `${output}/${colorScheme}-${stage}.png` });

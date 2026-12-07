@@ -22,6 +22,7 @@ export const permissionCatalog = [
   { key: "safety_inspections.manage", label: "Edit safety inspection checklists and reopen records", group: "Field" },
   { key: "scheduling.view", label: "View scheduling", group: "Scheduling" },
   { key: "scheduling.manage", label: "Manage schedules and requests", group: "Scheduling" },
+  { key: "scheduling.setup.manage", label: "Manage Schedule Setup (requires Manage schedules and requests)", group: "Scheduling", appOnly: true },
   { key: "payroll.view_own", label: "View own timesheet", group: "Payroll", required: true },
   { key: "payroll.manage", label: "Manage payroll, rates, and all timesheets", group: "Payroll" },
   { key: "employees.view", label: "View employee directory", group: "Personnel" },
@@ -53,7 +54,7 @@ const officerPermissions: PermissionKey[] = [...firefighterPermissions, "field_p
 export function defaultPermissionsForRank(rank: string, isAdmin = false): PermissionKey[] {
   const value = rank.trim().toLowerCase();
   if (isAdmin) return [...allPermissions];
-  if (value.includes("chief")) return allPermissions.filter(key => !isIndividualOnlyPermission(key));
+  if (value.includes("chief")) return allPermissions.filter(key => !isIndividualOnlyPermission(key) && key !== "scheduling.setup.manage");
   if (value.includes("captain") || value.includes("lieutenant")) return [...officerPermissions, "command_center.view", "scheduling.manage"];
   if (value.includes("firefighter") || value === "ff") return [...firefighterPermissions];
   return [...memberPermissions];

@@ -38,12 +38,12 @@ async function fixture() {
       return {data:rows[0].result,error:null};
     } catch(error) { return {data:null,error:{message:error.message}}; }
   }}));
-  const permissions={hasAnyPermission:async()=>true,hasPermission:async request=>request.headers.get('x-role')==='admin'};
+  const permissions={hasAnyPermission:async()=>true,hasPermission:async (request,permission)=>request.headers.get('x-role')==='admin'||(request.headers.get('x-role')==='staffing'&&permission==='scheduling.manage')};
   const api = compile('app/api/station-scheduler/route.ts', {
     '../../availability-snapshot': compile('app/availability-snapshot.ts', {}),
     '../../request-security': compile('app/request-security.ts', {}),
     '../../server-permissions': permissions, '../../staffing-eligibility': compile('app/staffing-eligibility.ts',{}),
-    '../../scheduler-reminders':{}, '../../scheduler-push-worker':{scheduleSchedulerPushDelivery:()=>{}}, '../../cad-push':{}, '../../scheduler-member-view':{},
+    '../../scheduler-overview':{}, '../../schedule-readiness':{}, '../../scheduler-reminders':{}, '../../scheduler-push-worker':{scheduleSchedulerPushDelivery:()=>{}}, '../../cad-push':{}, '../../scheduler-member-view':{},
     '../../../db/bootstrap':{ensureDatabase:async()=>db}, '../../schedule-time':{}, '../../station-distribution':{}, '../../station-scheduler-logic':{},
     '../../schedule-safety':model, '../../schedule-safety-store':store,
   });
@@ -65,6 +65,7 @@ test('real settings and audit save together, repeat no-op is stable, and keys st
 test('unauthorized, invalid and stale actions cannot write settings or audit',async()=>{
   const h=await fixture();try{
     assert.equal((await h.request({action:'saveScheduleSafety',revision:'',rules:draft},'member')).status,403);
+    assert.equal((await h.request({action:'saveScheduleSafety',revision:'',rules:draft},'staffing')).status,403);
     for(const rules of [null,{}, {...draft,minimumRestHours:-1}]) assert.equal((await h.request({action:'saveScheduleSafety',revision:'',rules})).status,400);
     const first=await h.store.saveScheduleSafety(h.db,draft,'','Fixture');
     assert.equal((await h.request({action:'saveScheduleSafety',revision:'',rules:{...draft,minimumRestHours:12}})).status,409);

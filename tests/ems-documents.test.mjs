@@ -11,11 +11,13 @@ test("EMS is a permission-gated Documents page for administrators and employees"
   ]);
   const app = portal + component;
   assert.match(menu, /label: "Documents"[\s\S]*label: "EMS", page: "EMS"/);
-  assert.match(app, /portalNavigationForPermissions\(permissions\)/);
-  assert.match(app, /visibleMoreNavGroups[\s\S]+visibleNav\.includes\(item\.page\)/);
-  assert.match(app, /desktop-more-nav-groups[\s\S]+group\.items\.map/);
+  assert.match(app, /portalNavigationForPermissions\(permissions, canTestMember\)/);
+  assert.match(app, /portalToolGroups\(visibleNav\)/);
+  assert.match(app, /PortalToolDirectory groups=\{toolGroups\}/);
   assert.match(menu, /EMS: "documents\.view"/);
   assert.match(app, /activeNav === "EMS"/);
+  assert.match(component, /const canSetup=canAdd&&!readOnly/);
+  assert.match(component, /setupOpen&&canSetup&&deleted.length>0/);
   assert.match(app, /Refusal of Medical Advice/);
   assert.match(app, /href="\/ems\/stickney-refusal-of-medical-advice\.pdf"/);
   assert.doesNotMatch(app, /No EMS documents have been added yet\./);

@@ -7,7 +7,7 @@ import { portalPageLabel, type PortalPage, type PortalRecord } from "./portal-na
 import { portalWorkflows } from "./portal-workflows";
 import { useWorkspaceTaskNavigation } from "./workspace-task-navigation";
 import { matchesWorkspace, workspaceHelp, workspaceConnectionHelp } from "./workspace-help";
-import { availableAdminTasks } from "./admin-tasks";
+import { availableModuleSetupTasks } from "./admin-tasks";
 
 export function WorkspaceGuide({ page, backLabel, onBack, returnLabel, onReturn, allowedPages = [], permissions = [], onNavigate, setupTools }: { page: PortalPage; home: PortalPage; backLabel?: string; onBack: () => void; returnLabel?: string; onReturn?: () => void; allowedPages?: readonly PortalPage[]; permissions?: readonly string[]; onNavigate: (page: PortalPage, record?: PortalRecord) => void; setupTools?: ReactNode }) {
   const guide = portalWorkflows[page];
@@ -16,7 +16,7 @@ export function WorkspaceGuide({ page, backLabel, onBack, returnLabel, onReturn,
   const toolsDialog = useRef<HTMLDialogElement>(null);
   const [helpSection, setHelpSection] = useState("Start & next");
   const related = (help.related ?? []).filter(item => allowedPages.includes(item));
-  const setup = availableAdminTasks(permissions, allowedPages).filter(task => task.page === page);
+  const setup = availableModuleSetupTasks(page, permissions, allowedPages);
   const taskReturn = useWorkspaceTaskNavigation(page);
   const destination = taskReturn?.label || returnLabel || backLabel;
   const guideInPhoneHelp = page === "Scheduling" || page === "Field Preplans";
@@ -33,7 +33,7 @@ export function WorkspaceGuide({ page, backLabel, onBack, returnLabel, onReturn,
     <details className="workspace-guide" key={page} onToggle={event => { if (!event.currentTarget.open) setHelpSection("Start & next"); }}>
       <summary aria-label="Help: next steps, saving and notifications">Help</summary>
       <div className="workspace-help-content"><ScenarioHelp page={page}/><strong>{guide.purpose}</strong>
-        <div className="workspace-help-tabs" role="group" aria-label="Help topics">{["Start & next", "Save & change", "Set up", "Notify", ...(connectionHelp ? ["Connection"] : [])].map(label => <button key={label} type="button" aria-pressed={helpSection === label} onClick={() => setHelpSection(label)}>{label}</button>)}</div>
+        <div className="workspace-help-tabs" role="group" aria-label="Help topics">{["Start & next", "Save & change", ...(setup.length ? ["Set up"] : []), "Notify", ...(connectionHelp ? ["Connection"] : [])].map(label => <button key={label} type="button" aria-pressed={helpSection === label} onClick={() => setHelpSection(label)}>{label}</button>)}</div>
         <div className="workspace-help-answer" aria-live="polite">
           {helpSection === "Start & next" && <>
             {guideInPhoneHelp && <div className="phone-guide-in-help"><EverydayGuide page={page}/></div>}

@@ -43,11 +43,11 @@ function fixture({admin=0,overrides={},linked=true,duplicate=false,email='member
   const deps={'../../fire-inspections/access-context':{requireNativeInspectionAccess:async()=>{throw Error('No native inspection grant in this permission fixture');}},'../../neris/access':load('app/neris/access.ts'),'../../../db/bootstrap':bootstrap,'../../permissions':catalog,'../../server-permissions':shared,'../../required-confirmation-policy':load('app/required-confirmation-policy.ts'),'../../lib/operational-signals':{readOperationalSignal:async()=>null},'../../fire-inspections/access':load('app/fire-inspections/access.ts'),'../../training/access':load('app/training/access.ts')};
   const api=load('app/api/permissions/route.ts',deps);
   const payroll=load('app/api/payroll/route.ts',{...deps,'../../employee-names':load('app/employee-names.ts'),'../../payroll-rounding':{},'../../phone-format':load('app/phone-format.ts'),'../../payroll-calculation':{}},'\nexport {getViewer as testViewer};');
-  const scheduler=load('app/api/station-scheduler/route.ts',{...deps,'../../staffing-eligibility':{staffingRoles:()=>[]},'../../availability-snapshot':load('app/availability-snapshot.ts'),'../../request-security':load('app/request-security.ts'),'../../schedule-time':{},'../../station-scheduler-logic':{},'../../station-distribution':{},'../../scheduler-reminders':{},'../../scheduler-push-worker':{},'../../cad-push':{},'../../scheduler-member-view':{},'../../schedule-safety-store':{},'../../schedule-safety':{}},'\nexport {viewer as testViewer};');
+  const scheduler=load('app/api/station-scheduler/route.ts',{...deps,'../../staffing-eligibility':{staffingRoles:()=>[]},'../../availability-snapshot':load('app/availability-snapshot.ts'),'../../request-security':load('app/request-security.ts'),'../../schedule-time':{},'../../station-scheduler-logic':{},'../../station-distribution':{},'../../scheduler-reminders':{},'../../scheduler-overview':{},'../../schedule-readiness':{},'../../scheduler-push-worker':{},'../../cad-push':{},'../../scheduler-member-view':{},'../../schedule-safety-store':{},'../../schedule-safety':{}},'\nexport {viewer as testViewer};');
   const hydrants=load('app/api/field-hydrants/route.ts',{...deps,'../../hydrant-flow':{},'../../hydrant-lifecycle':{}},'\nexport {access as testAccess};');
   const command=load('app/api/command-center/route.ts',{...deps,'../../command-center-analytics':{buildPayrollDetails:()=>[],buildStaffingDetails:()=>[]},'../../reporting-metrics':load('app/reporting-metrics.ts')});
   const legacySchedule=load('app/api/scheduling/route.ts',{...deps,'../../holidays':{},'../../schedule-eligibility':{},'../../schedule-generator':{},'../../schedule-time':{}});
-  const request=(method='GET',body)=>new Request('https://portal.test/api/permissions',{method,headers:{'oai-authenticated-user-email':employee.email,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  const request=(method='GET',body)=>new Request('https://portal.test/api/permissions',{method,headers:{'oai-authenticated-user-email':employee.email,'content-type':'application/json',origin:'https://portal.test'},...(body?{body:JSON.stringify(body)}:{})});
   return{employee,db,api,payroll,scheduler,hydrants,command,legacySchedule,request,persisted,get revision(){return revision;},get batches(){return batches;}};
 }
 
@@ -138,6 +138,18 @@ test('save, no-op save, clear, stale-editor rejection and required permission ha
 test('unlinked, duplicate-linked and ended employees fail closed consistently',async()=>{
   for(const option of [{linked:false},{duplicate:true}]){const f=fixture(option);assert.equal((await shared.permissionsForEmail(f.employee.email,f.db)).size,0);assert.equal((await f.api.GET(f.request())).status,403);assert.equal((await f.payroll.GET(f.request())).status,403);}
   const f=fixture();f.employee.endDate='2000-01-01';assert.equal((await shared.permissionsForEmail(f.employee.email,f.db)).size,0);assert.equal((await f.payroll.GET(f.request())).status,403);
+});
+
+test('staffing grants cannot write setup and an explicit setup grant reaches existing validation', async () => {
+  const staffing=fixture({overrides:{'scheduling.manage':'allow'}});
+  const setup=fixture({overrides:{'scheduling.manage':'allow','scheduling.setup.manage':'allow'}});
+  for (const action of ['saveShiftType','saveStandingAssignment','saveScheduleSafety','saveReminderRule']) {
+    assert.equal((await staffing.scheduler.POST(staffing.request('POST',{action}))).status,403,action);
+  }
+  assert.equal((await setup.scheduler.POST(setup.request('POST',{action:'saveScheduleSafety'}))).status,400);
+  assert.equal((await staffing.legacySchedule.POST(staffing.request('POST',{action:'saveShiftPattern'}))).status,403);
+  assert.equal(staffing.batches,0);
+  assert.equal(setup.batches,0);
 });
 
 test('removing both schedule permissions denies reads and member writes, including administrators',async()=>{
