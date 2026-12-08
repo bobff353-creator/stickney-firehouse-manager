@@ -9,6 +9,42 @@ const categories = ["shift", "drill", "workDetail", "callback", "actingOfficer",
 const ownerAdminEmails = ["bobff353@gmail.com"];
 async function addRevision(db: Awaited<ReturnType<typeof ensureDatabase>>, id: string, action: string, summary: string, actor: string) { await db.prepare("INSERT INTO record_revisions (id, record_type, record_id, revision_number, action, summary, actor) SELECT ?, 'payroll', ?, COALESCE(MAX(revision_number), 0) + 1, ?, ?, ? FROM record_revisions WHERE record_type = 'payroll' AND record_id = ?").bind(crypto.randomUUID(), id, action, summary, actor, id).run(); }
 
+function openShiftsAfterLastDay(db: Awaited<ReturnType<typeof ensureDatabase>>, employeeId: string, lastDay: string, actor: string) {
+  return db.prepare(`WITH local_clock AS (
+      SELECT to_char(statement_timestamp() AT TIME ZONE 'America/Chicago','YYYY-MM-DD') AS local_day,
+             to_char(statement_timestamp() AT TIME ZONE 'America/Chicago','HH24:MI') AS local_minute
+    ), affected AS (
+      SELECT s.id, s.employee_id FROM station_shift_slots s
+      JOIN station_schedule_entries en ON en.id=s.entry_id
+      JOIN station_shift_types t ON t.id=en.shift_type_id
+      CROSS JOIN local_clock c
+      WHERE s.employee_id=? AND s.status='filled' AND t.active=1 AND en.entry_date>?
+        AND (en.entry_date>c.local_day OR (en.entry_date=c.local_day
+          AND COALESCE(NULLIF(s.start_time,''),t.start_time)~'^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          AND COALESCE(NULLIF(s.start_time,''),t.start_time)>c.local_minute))
+      ORDER BY s.id FOR UPDATE OF s
+    ), cancelled_claims AS (
+      UPDATE station_shift_claims SET status='cancelled',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP
+      WHERE status='pending' AND slot_id IN (SELECT id FROM affected)
+    ), cancelled_trades AS (
+      UPDATE station_trade_requests SET status='cancelled',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP
+      WHERE status IN ('pending','awaiting_acceptance')
+        AND (slot_id IN (SELECT id FROM affected) OR return_slot_id IN (SELECT id FROM affected))
+    ), cancelled_offers AS (
+      UPDATE station_ot_offers SET status='cancelled',responded_at=CURRENT_TIMESTAMP
+      WHERE status='offered' AND slot_id IN (SELECT id FROM affected)
+    ), recorded AS (
+      INSERT INTO record_revisions (id,record_type,record_id,revision_number,action,summary,actor)
+      SELECT gen_random_uuid()::text,'station_slot',a.id,
+        (SELECT COALESCE(MAX(r.revision_number),0)+1 FROM record_revisions r WHERE r.record_type='station_slot' AND r.record_id=a.id),
+        'employment_ended','Employee ' || a.employee_id || ' last day ' || ?,?
+      FROM affected a
+    )
+    UPDATE station_shift_slots s SET employee_id=NULL,status='open'
+    FROM affected a WHERE s.id=a.id AND s.employee_id=a.employee_id`)
+    .bind(employeeId, lastDay, actor, actor, lastDay, actor);
+}
+
 async function getViewer(db: Awaited<ReturnType<typeof ensureDatabase>>, request: Request) {
   const email = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase() ?? "";
   const [employee, permissions] = await Promise.all([
@@ -191,6 +227,12 @@ export async function POST(request: Request) {
       const name = lastName && firstName ? employeeNameFromParts(lastName, firstName) : formatEmployeeName(String(payload.name ?? ""));
       const payScaleId = String(payload.payScaleId ?? "");
       if (!lastName || !firstName || !payScaleId) return Response.json({ error: "Last name, first name, and pay scale are required" }, { status: 400 });
+      const lastDay = String(payload.endDate ?? "").trim();
+      const firstDay = String(payload.startDate ?? "");
+      if (lastDay && (!/^\d{4}-\d{2}-\d{2}$/.test(lastDay) || !Number.isFinite(Date.parse(lastDay))
+        || new Date(lastDay).toISOString().slice(0, 10) !== lastDay || (firstDay && lastDay < firstDay))) {
+        return Response.json({ error: "Choose a valid last day of work on or after the start date." }, { status: 400 });
+      }
       const employeeNumber = String(payload.employeeNumber ?? "").trim();
       const email = String(payload.email ?? "").trim().toLowerCase();
       const hasSecondaryEmail = Object.prototype.hasOwnProperty.call(payload, "secondaryEmail");
@@ -215,11 +257,14 @@ export async function POST(request: Request) {
       }
       const employeeWrite = Number.isInteger(seniorityRank) && seniorityRank > 0 ? db.prepare("INSERT INTO employees (id, name, pay_scale_id, active, sort_order) VALUES (?, ?, ?, 1, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, pay_scale_id = excluded.pay_scale_id, active = 1, sort_order = excluded.sort_order").bind(id, name, payScaleId, seniorityRank)
       : db.prepare("INSERT INTO employees (id, name, pay_scale_id, active, sort_order) VALUES (?, ?, ?, 1, 999) ON CONFLICT(id) DO UPDATE SET name = excluded.name, pay_scale_id = excluded.pay_scale_id, active = 1").bind(id, name, payScaleId);
-      const profileWrite = db.prepare("INSERT INTO employee_profiles (employee_id, employee_number, start_date, end_date, date_of_birth, phone, email, schedule_sms_opt_in, address_line_1, city, state, postal_code, employment_type, is_dpw, driver_status, acting_officer_eligible, single_role, is_admin, emergency_name, emergency_relationship, emergency_phone, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(employee_id) DO UPDATE SET employee_number = excluded.employee_number, start_date = excluded.start_date, end_date = excluded.end_date, date_of_birth = excluded.date_of_birth, phone = excluded.phone, email = excluded.email, schedule_sms_opt_in = excluded.schedule_sms_opt_in, address_line_1 = excluded.address_line_1, city = excluded.city, state = excluded.state, postal_code = excluded.postal_code, employment_type = excluded.employment_type, is_dpw = excluded.is_dpw, driver_status = excluded.driver_status, acting_officer_eligible = excluded.acting_officer_eligible, single_role = excluded.single_role, is_admin = excluded.is_admin, emergency_name = excluded.emergency_name, emergency_relationship = excluded.emergency_relationship, emergency_phone = excluded.emergency_phone, notes = excluded.notes, updated_at = CURRENT_TIMESTAMP").bind(id, employeeNumber || null, String(payload.startDate ?? "") || null, String(payload.endDate ?? "") || null, String(payload.dateOfBirth ?? "") || null, formatPhoneNumber(String(payload.phone ?? "")) || null, email || null, payload.scheduleSmsOptIn ? 1 : 0, String(payload.addressLine1 ?? "").trim() || null, String(payload.city ?? "").trim() || null, String(payload.state ?? "").trim() || null, String(payload.postalCode ?? "").trim() || null, String(payload.employmentType ?? "Part-time"), payload.isDpw ? 1 : 0, String(payload.driverStatus ?? ""), payload.actingOfficerEligible ? 1 : 0, payload.singleRole ? 1 : 0, payload.isAdmin ? 1 : 0, String(payload.emergencyName ?? "").trim() || null, String(payload.emergencyRelationship ?? "").trim() || null, formatPhoneNumber(String(payload.emergencyPhone ?? "")) || null, String(payload.notes ?? "").trim() || null);
+      const profileWrite = db.prepare("INSERT INTO employee_profiles (employee_id, employee_number, start_date, end_date, date_of_birth, phone, email, schedule_sms_opt_in, address_line_1, city, state, postal_code, employment_type, is_dpw, driver_status, acting_officer_eligible, single_role, is_admin, emergency_name, emergency_relationship, emergency_phone, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(employee_id) DO UPDATE SET employee_number = excluded.employee_number, start_date = excluded.start_date, end_date = excluded.end_date, date_of_birth = excluded.date_of_birth, phone = excluded.phone, email = excluded.email, schedule_sms_opt_in = excluded.schedule_sms_opt_in, address_line_1 = excluded.address_line_1, city = excluded.city, state = excluded.state, postal_code = excluded.postal_code, employment_type = excluded.employment_type, is_dpw = excluded.is_dpw, driver_status = excluded.driver_status, acting_officer_eligible = excluded.acting_officer_eligible, single_role = excluded.single_role, is_admin = excluded.is_admin, emergency_name = excluded.emergency_name, emergency_relationship = excluded.emergency_relationship, emergency_phone = excluded.emergency_phone, notes = excluded.notes, updated_at = CURRENT_TIMESTAMP").bind(id, employeeNumber || null, firstDay || null, lastDay || null, String(payload.dateOfBirth ?? "") || null, formatPhoneNumber(String(payload.phone ?? "")) || null, email || null, payload.scheduleSmsOptIn ? 1 : 0, String(payload.addressLine1 ?? "").trim() || null, String(payload.city ?? "").trim() || null, String(payload.state ?? "").trim() || null, String(payload.postalCode ?? "").trim() || null, String(payload.employmentType ?? "Part-time"), payload.isDpw ? 1 : 0, String(payload.driverStatus ?? ""), payload.actingOfficerEligible ? 1 : 0, payload.singleRole ? 1 : 0, payload.isAdmin ? 1 : 0, String(payload.emergencyName ?? "").trim() || null, String(payload.emergencyRelationship ?? "").trim() || null, formatPhoneNumber(String(payload.emergencyPhone ?? "")) || null, String(payload.notes ?? "").trim() || null);
       // Older open editors omit this field; preserve an imported personal address in that case.
       const secondaryWrite = hasSecondaryEmail ? [db.prepare("UPDATE employee_profiles SET secondary_email = ? WHERE employee_id = ?").bind(secondaryEmail || null, id)] : [];
-      await db.batch([employeeWrite, profileWrite, ...secondaryWrite]);
-      return Response.json({ ok: true, id });
+      // Run even when the last day was already saved. A retry only opens seats still held by this employee.
+      const writes = [employeeWrite, profileWrite, ...secondaryWrite];
+      if (lastDay) writes.push(openShiftsAfterLastDay(db, id, lastDay, viewer.displayName));
+      const results = await db.batch(writes);
+      return Response.json({ ok: true, id, ...(lastDay ? { openedShifts: results.at(-1)?.meta.changes ?? 0 } : {}) });
     }
 
     if (action === "deleteEmployee") {

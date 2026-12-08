@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { resolve } from 'node:path';
 import ts from 'typescript';
 import { webcrypto } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
@@ -128,6 +129,68 @@ test('batch rolls back earlier writes when a later statement fails',async()=>{
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM firehouse.daily_logs')).rows[0].n,0);
     assert.deepEqual(calls,['firehouse_sql_batch']);
   } finally {await pg.close();}
+});
+
+test('saving an existing last day reopens only that employee’s upcoming seats and preserves record history', async()=>{
+  const {pg,db}=await setup();
+  try {
+    const bootstrap=fs.readFileSync(new URL('../db/bootstrap.ts',import.meta.url),'utf8');
+    for (const name of ['pay_scales','employees','employee_profiles','record_revisions','station_shift_types','station_schedule_entries','station_shift_slots','station_shift_claims','station_trade_requests','station_ot_offers']) {
+      const line=bootstrap.split('\n').find(row=>row.includes(`CREATE TABLE IF NOT EXISTS ${name} (`));
+      const sql=JSON.parse(line.match(/db\.prepare\((".*")\)/)[1]).replace(`EXISTS ${name}`,`EXISTS firehouse.${name}`).replace(/REFERENCES (\w+)\(/g,'REFERENCES firehouse.$1(')
+        .replaceAll('DEFAULT CURRENT_TIMESTAMP',"DEFAULT ''");
+      await pg.exec(sql);
+    }
+    await pg.exec(`SET search_path TO firehouse,public;
+      ALTER TABLE employee_profiles ADD COLUMN IF NOT EXISTS single_role int DEFAULT 0;
+      ALTER TABLE station_trade_requests ADD COLUMN IF NOT EXISTS return_slot_id text;
+      INSERT INTO pay_scales VALUES('ff','Firefighter',20,30,30,1);
+      INSERT INTO employees(id,name,pay_scale_id,sort_order) VALUES('former','Former member','ff',1),('current','Current member','ff',2);
+      INSERT INTO employee_profiles(employee_id,end_date) VALUES('former','2099-01-02');
+      INSERT INTO station_shift_types(id,name,start_time,end_time,anchor_date,repeat_every_days) VALUES
+        ('crew','Fixture crew','06:00','12:00','2099-01-01',3),('retired','Retired crew','06:00','12:00','2099-01-01',3);
+      UPDATE station_shift_types SET active=0 WHERE id='retired';
+      INSERT INTO station_schedule_entries(id,entry_date,shift_type_id) VALUES
+        ('past','2020-01-01','crew'),('last','2099-01-02','crew'),('future','2099-01-03','crew'),('inactive','2099-01-03','retired');
+      INSERT INTO station_shift_slots(id,entry_id,role,employee_id,status) VALUES
+        ('past','past','FF/Attendant','former','filled'),('last','last','FF/Attendant','former','filled'),
+        ('future','future','FF/Attendant','former','filled'),('other','future','Engine Driver','current','filled'),
+        ('inactive','inactive','FF/Attendant','former','filled');
+      INSERT INTO station_shift_claims(id,slot_id,employee_id,role,status) VALUES
+        ('waiting','future','current','FF/Attendant','pending'),('history','future','former','FF/Attendant','approved');
+      INSERT INTO station_trade_requests(id,slot_id,return_slot_id,role,from_employee_id,status)
+        VALUES('trade','other','future','Engine Driver','current','awaiting_acceptance');
+      INSERT INTO station_ot_offers(id,slot_id,employee_id,mode) VALUES('offer','future','current','voluntary');`);
+    const {POST}=trainingModules({
+      [resolve('db/bootstrap.ts')]:{ensureDatabase:async()=>db},
+      [resolve('app/server-permissions.ts')]:{permissionsForEmail:async email=>new Set(email==='manager@example.invalid'?['employees.manage','permissions.manage']:[])},
+    })('app/api/payroll/route.ts');
+    const body={action:'saveEmployee',id:'former',firstName:'Former',lastName:'Member',payScaleId:'ff',startDate:'2019-01-01',endDate:'2099-01-02'};
+    const post=(fields={}, email='manager@example.invalid')=>POST(new Request('https://fixture.test/api/payroll',{method:'POST',headers:{'oai-authenticated-user-email':email},body:JSON.stringify({...body,...fields})}));
+    const upcoming=async()=>(await pg.query("SELECT id,employee_id,status FROM station_shift_slots WHERE id='future'")).rows[0];
+
+    assert.equal((await post({},'member@example.invalid')).status,403);
+    assert.equal((await post({endDate:'2099-02-30'})).status,400);
+    await pg.exec("ALTER TABLE record_revisions ADD CONSTRAINT simulate_failure CHECK (action<>'employment_ended')");
+    assert.equal((await post({endDate:'2099-01-01'})).status,500);
+    assert.equal((await pg.query("SELECT end_date FROM employee_profiles WHERE employee_id='former'")).rows[0].end_date,body.endDate);
+    assert.equal((await upcoming()).employee_id,'former');
+    assert.equal((await pg.query("SELECT status FROM station_shift_claims WHERE id='waiting'")).rows[0].status,'pending');
+    await pg.exec('ALTER TABLE record_revisions DROP CONSTRAINT simulate_failure');
+
+    const response=await post();
+    assert.equal(response.status,200,await response.clone().text());
+    assert.equal((await response.json()).openedShifts,1);
+    assert.deepEqual(await upcoming(),{id:'future',employee_id:null,status:'open'});
+    assert.deepEqual((await pg.query("SELECT id,employee_id FROM station_shift_slots WHERE id<>'future' ORDER BY id")).rows,[
+      {id:'inactive',employee_id:'former'},{id:'last',employee_id:'former'},{id:'other',employee_id:'current'},{id:'past',employee_id:'former'},
+    ]);
+    assert.deepEqual((await pg.query('SELECT id,status FROM station_shift_claims ORDER BY id')).rows,[{id:'history',status:'approved'},{id:'waiting',status:'cancelled'}]);
+    for(const table of ['station_trade_requests','station_ot_offers']) assert.equal((await pg.query(`SELECT status FROM ${table}`)).rows[0].status,'cancelled');
+    assert.deepEqual((await pg.query('SELECT record_id,action FROM record_revisions')).rows,[{record_id:'future',action:'employment_ended'}]);
+    assert.equal((await (await post()).json()).openedShifts,0);
+    assert.equal((await pg.query('SELECT COUNT(*)::int AS count FROM record_revisions')).rows[0].count,1);
+  }finally{await pg.close();}
 });
 
 test('stale version rejects an entire second save and keeps first editor data',async()=>{

@@ -548,7 +548,7 @@ export default function PayrollApp({
 
   async function post(payload: Record<string, unknown>) {
     const response = await fetch("/api/payroll", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-    const result = await response.json() as { error?: string; id?: string };
+    const result = await response.json() as { error?: string; id?: string; openedShifts?: number };
     if (!response.ok) throw new Error(result.error || "Unable to save");
     return result;
   }
@@ -752,7 +752,9 @@ export default function PayrollApp({
       setRemoveEmployeePhoto(false);
       setProfileOpen(false);
       await loadPayroll(periodStart);
-      setToast(employeeDraft.id ? "Employee information updated" : "Employee added");
+      const savedMessage = employeeDraft.id ? "Employee information updated" : "Employee added";
+      const opened = result.openedShifts;
+      setToast(opened ? `${savedMessage}. ${opened} future ${opened === 1 ? "position is" : "positions are"} now open in Schedule.` : savedMessage);
     } catch (caught) { setEmployeeSaveError(`${recordSaved ? "Employee details saved, but the photo change was not completed. " : "Employee not saved. "}${caught instanceof Error ? caught.message : "Unable to save employee"} Your edits remain here; retry when ready.`); }
     finally { setEmployeeSaving(false); if (recordSaved) void permissionsChanged(); }
   }
@@ -1258,7 +1260,7 @@ export default function PayrollApp({
                 <label className="admin-employee-check"><input disabled={!access.permissions.includes("permissions.manage")} type="checkbox" checked={employeeDraft.isAdmin} onChange={(event) => setEmployeeDraft((current) => ({ ...current, isAdmin: event.target.checked }))} /><span><strong>Portal administrator</strong><small>Controls app access, separately from rank and pay. Starts with access to every timesheet and payroll editing. Use Permissions → Employee exceptions to remove payroll access from a specific administrator.</small></span></label>
                 <EmployeePayScale scales={data.payScales} value={employeeDraft.payScaleId} period={periodLabel(data.period.startDate, data.period.endDate)} canChangeScale={access.permissions.includes("permissions.manage")} canManageRates={isPayrollManagerView} employeeDirty={employeeDirty} onChange={payScaleId => setEmployeeDraft(current => ({ ...current, payScaleId }))} onEditRates={() => { if (employeeDirty || !isPayrollManagerView) return; navigate("Rates & Rules"); setEmployeeRateContext({ name: employeeNameFromParts(employeeDraft.lastName, employeeDraft.firstName), scaleId: employeeDraft.payScaleId }); }} />
                 <label><span>Start date</span><input type="date" value={employeeDraft.startDate} onChange={(event) => setEmployeeDraft((current) => ({ ...current, startDate: event.target.value }))} /></label>
-                <label><span>Last day of work</span><input type="date" value={employeeDraft.endDate} min={employeeDraft.startDate || undefined} onChange={(event) => setEmployeeDraft((current) => ({ ...current, endDate: event.target.value }))} /></label>
+                <label><span>Last day of work</span><input type="date" value={employeeDraft.endDate} min={employeeDraft.startDate || undefined} onChange={(event) => setEmployeeDraft((current) => ({ ...current, endDate: event.target.value }))} /><small>Save to open this employee’s upcoming assignments scheduled after their last day. Past shifts stay in history.</small></label>
               </div><p className="field-help">The employee appears on payroll beginning with their start date. After their last day, they are automatically removed from future payrolls while all history stays saved.</p></fieldset>
               <fieldset id="employee-eligibility" tabIndex={-1} className="acting-officer-profile"><legend>Acting Officer</legend><label className="acting-officer-eligible-check"><input type="checkbox" checked={employeeDraft.actingOfficerEligible} onChange={(event) => setEmployeeDraft((current) => ({ ...current, actingOfficerEligible: event.target.checked }))} /><span><strong>Eligible to work Acting Officer shifts</strong><small>Scheduling will allow this employee to be assigned to, notified about, trade into, or request an Officer/AO shift. Commissioned officer ranks remain eligible by rank.</small></span></label><p className="field-help">This controls scheduling eligibility only. Acting Officer payroll remains a separate manual selection in the Daily Log for the employee and hours actually worked.</p></fieldset>
               <fieldset id="employee-contact" tabIndex={-1}><legend>Contact & personal information</legend><div className="employee-fields three-col">
