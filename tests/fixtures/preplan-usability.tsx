@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import Workspace from '../../app/arrival/ui/workspace';
 import {ArrivalAccess} from '../../app/arrival/access';
 import {blankPlan,systemKeys,type PlanRecord} from '../../app/arrival/lib/preplan';
-import {WorkspaceGuide} from '../../app/portal-wayfinding';
+import {WorkspaceReturn} from '../../app/portal-wayfinding';
 import '../../app/arrival/arrival.css';
 const params=new URL(location.href).searchParams;
 const phoneOverview=params.has('phone-overview');
@@ -63,7 +63,7 @@ createRoot(document.getElementById('root')!).render(<>
  {phoneOverview&&<nav className="mobile-bottom-tabs" aria-label="Primary mobile navigation"><button>Today</button><button>Schedule</button><button>More</button></nav>}
  <main id="portal-workspace">
   <aside style={{padding:10,background:'#fff3c4',color:'#17253a'}}>Fictional local workflow · role: {role} · saved requests: <span id="fixture-writes">0</span><label><input type="checkbox" id="fixture-fail"/>Fail next save</label><label><input type="checkbox" id="fixture-conflict"/>Conflict next save</label></aside>
-  {phoneOverview&&<WorkspaceGuide page="Field Preplans" home="Dashboard" backLabel="Today" onBack={()=>{}} onNavigate={()=>{}}/>}
+  {phoneOverview&&<WorkspaceReturn page="Field Preplans" />}
   <ArrivalAccess.Provider value={new Set(grants)}><div className="arrival-app" data-theme={phoneOverview&&params.get('theme')==='dark'?'dark':'light'}><Workspace user={{id:owner,name:'Fictional reviewer'}}/></div></ArrivalAccess.Provider>
  </main>
 </>);

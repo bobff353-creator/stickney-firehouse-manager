@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import EverydayGuide from "./everyday-guide";
 import Link from "next/link";
 import PortalModuleMenu from "./components/PortalModuleMenu";
 import InventoryOperations from "./inventory-operations";
@@ -704,7 +703,6 @@ export default function Inventory360({
 
       </section>
 
-      {view !== "due" && view !== "check" && <EverydayGuide inventoryView={view}/>}
 
       {view === "due" ? (
         <section className="page due-now-page">
@@ -895,7 +893,6 @@ export default function Inventory360({
           <InventoryOperations onRecords={receiveOperations} key={`${selectedApparatusId}-${selectedCheckType}-${selectedResumeId}`} view="check" onSetup={() => setView("setup")} onRepairs={() => setView("service")} onReports={id => setView("reports", id)} onBackToDue={() => setView("due")} initialApparatusId={selectedApparatusId} initialCheckType={selectedCheckType} initialResumeId={selectedResumeId} onCheckSubmitted={replaceCheckAddress} onCheckOpened={replaceCheckAddress} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
-      {view === "check" && <EverydayGuide inventoryView={view}/>}
 
       {view === "air" ? <section className="page air-equipment-page"><InventoryOperations onRecords={receiveOperations} view="air" onSetup={() => setView("setup")} onRepairs={() => setView("service")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section> : null}
 

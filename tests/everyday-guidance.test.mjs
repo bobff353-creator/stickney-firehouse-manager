@@ -25,12 +25,10 @@ test('everyday guidance gives three visible steps without inventing saves or add
  }
  assert.equal(render(guide.default,{page:'Command Board'}),'');assert.equal(render(guide.default,{page:'Respond'}),'');assert.equal(render(guide.default,{page:'Operations Board'}),'');
 });
-test('record-specific forms retain their own guidance and inventory guide follows the current workspace',()=>{
- assert.match(fs.readFileSync('app/portal-wayfinding.tsx','utf8'),/!taskReturn && page !== "Daily Log" && <EverydayGuide page=\{page\}/);
- const active=render(guide.default,{inventoryView:'check'});assert.match(active,/bag or tool box/);assert.match(active,/saving an item alone does not submit/i);
- assert.match(render(guide.default,{inventoryView:'service'}),/does not mark it repaired/);
- assert.match(render(guide.default,{inventoryView:'reports'}),/Approval or a request for changes is a separate action/);
- assert.equal(render(guide.default,{inventoryView:'setup'}),'');
+test('shared coaching blocks do not mount in any portal or inventory workspace',()=>{
+ for(const file of ['app/portal-wayfinding.tsx','app/payroll-app.tsx','app/inventory-live.tsx','app/inventory-operations.tsx']) {
+  assert.doesNotMatch(fs.readFileSync(file,'utf8'),/<(?:EverydayGuide|ScenarioHelp|WorkspaceGuide)\b|className="workspace-guide"/,file);
+ }
 });
 test('guidance preserves read-only, approval and external delivery boundaries',()=>{
  assert.match(guide.everydaySteps['My Timesheet'].save,/cannot change hours/);

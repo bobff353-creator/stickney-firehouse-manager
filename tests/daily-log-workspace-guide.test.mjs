@@ -3,53 +3,51 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
+import {portalPages} from '../app/portal-navigation.ts';
 
 const require = createRequire(import.meta.url);
 const source = readFileSync(new URL('../app/portal-wayfinding.tsx', import.meta.url), 'utf8');
 const {outputText} = ts.transpileModule(source, {
   compilerOptions: {module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX},
 });
-const noop = () => {};
+let task = null;
 const mocks = {
-  './scenario-help': {default: noop},
-  './everyday-guide': {default: noop},
-  react: {useRef: () => ({current: null}), useState: value => [value, noop]},
+  react: {},
   'react/jsx-runtime': require('react/jsx-runtime'),
   './workspace-view-state': {},
-  './portal-navigation': {portalPageLabel: page => page},
-  './portal-workflows': {portalWorkflows: { 'Daily Log': {group:'Operations'}, Scheduling: {group:'Operations', steps:[]} }},
-  './workspace-task-navigation': {useWorkspaceTaskNavigation: () => null},
-  './workspace-help': {workspaceHelp: {'Daily Log': {}, Scheduling: {}}, workspaceConnectionHelp: () => null},
-  './admin-tasks': {availableModuleSetupTasks: () => []},
+  './portal-navigation': {},
+  './portal-workflows': {},
+  './workspace-task-navigation': {useWorkspaceTaskNavigation: () => task},
+  './workspace-help': {},
 };
 const compiled = {exports: {}};
 new Function('require', 'module', 'exports', outputText)(name => mocks[name], compiled, compiled.exports);
+const {WorkspaceReturn,TaskDirectory} = compiled.exports;
 
-function nodes(node) {
-  if (Array.isArray(node)) return node.flatMap(nodes);
-  if (!node?.props) return [];
-  return [node, ...nodes(node.props.children)];
-}
-
-test('Daily Log omits the workspace guide but keeps workspace navigation and All tools', () => {
-  const tree = nodes(compiled.exports.WorkspaceGuide({page:'Daily Log', home:'Dashboard', backLabel:'Today', onBack:noop, onNavigate:noop}));
-  assert.ok(!tree.some(node => node.props.className === 'workspace-guide'));
-  assert.ok(!tree.some(node => node.type === noop));
-  assert.ok(tree.some(node => node.props['aria-label'] === 'Workspace navigation'));
-  assert.ok(tree.some(node => node.type === 'button' && node.props.children === 'All tools'));
+test('ordinary screens have no duplicate header and the requested tool directory still exists', () => {
+  for (const page of portalPages) assert.equal(WorkspaceReturn({page}),null,page);
+  assert.equal(typeof TaskDirectory,'function');
 });
 
-test('other workspaces keep the help guide', () => {
-  const tree = nodes(compiled.exports.WorkspaceGuide({page:'Scheduling', home:'Dashboard', onBack:noop, onNavigate:noop}));
-  assert.ok(tree.some(node => node.props.className === 'workspace-guide'));
+test('a return from another workspace retains its exact callback', () => {
+  let returned = 0;
+  const back = WorkspaceReturn({page:'Scheduling',returnLabel:'Task queue',onReturn:()=>returned++});
+  assert.equal(back.props['aria-label'],'Return to previous work');
+  const button = back.props.children;
+  assert.deepEqual(button.props.children,['← Back to ','Task queue']);
+  button.props.onClick();
+  assert.equal(returned,1);
 });
 
-test('the phone schedule strip can hide ordinary navigation without hiding a contextual return', () => {
-  const defaults = {page:'Scheduling', home:'Dashboard', backLabel:'Today', onBack:noop, onNavigate:noop};
-  const normal = compiled.exports.WorkspaceGuide(defaults);
-  assert.equal(normal.props['data-schedule-wayfinding'], true);
-  assert.equal(normal.props['data-contextual-return'], undefined);
-  const contextual = compiled.exports.WorkspaceGuide({...defaults,returnLabel:'Task queue',onReturn:noop});
-  assert.equal(contextual.props['data-contextual-return'], true);
-  assert.ok(nodes(contextual).some(node => node.type === 'button' && node.props.children[1] === 'Task queue'));
+test('open task return takes priority and keeps permission to leave controlled by the task', () => {
+  let closed = 0;
+  task = {label:'Preplan list',disabled:true,onBack:()=>closed++};
+  try {
+    const back = WorkspaceReturn({page:'Field Preplans',returnLabel:'Task queue',onReturn:()=>assert.fail('must use task callback')});
+    const button = back.props.children;
+    assert.equal(button.props.disabled,true);
+    assert.deepEqual(button.props.children,['← Back to ','Preplan list']);
+    button.props.onClick();
+    assert.equal(closed,1);
+  } finally { task = null; }
 });

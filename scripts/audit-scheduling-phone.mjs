@@ -56,11 +56,9 @@ try {
         const month = page.getByLabel("Shift month");
         await month.waitFor();
         const guide = page.getByRole("region", { name: "Start, save and next step" });
+        assert.equal(await guide.count(), 0, "Shared guide is removed on all screen sizes");
+        assert.equal(await page.getByLabel("Help: next steps, saving and notifications").count(), 0);
         if (width === 390) {
-          assert.equal(await guide.count(), 0, "The guide must leave space for the member's next shift");
-          await page.getByLabel("Help: next steps, saving and notifications").click();
-          assert.equal(await guide.count(), 1, "The phone guide remains available under Help");
-          await page.getByLabel("Help: next steps, saving and notifications").click();
           const nextShift = page.locator(".sf-next");
           assert.ok(await nextShift.evaluate(el => el.getBoundingClientRect().top < innerHeight), "The next shift starts within the phone viewport");
           for (const action of [control("Edit availability"), nextShift.getByRole("button", { name: /Offer a trade for/ })]) {
@@ -69,8 +67,6 @@ try {
               return top >= 0 && bottom <= innerHeight && height >= 44 && el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
             }), "Both shortcuts must be reachable on the first phone screen");
           }
-        } else {
-          assert.equal(await guide.count(), 1, "The desktop and tablet guide stays in the workspace");
         }
         const laterMonth = await month.locator("option").last().getAttribute("value");
         const before = await page.locator(".sf-slot").first().textContent();

@@ -1,7 +1,6 @@
 "use client";
 import { rigQueue, otherRigChecks, rigCheckLabels, rigReportsSavedToday, type CheckType, type RigJob } from "./inventory-rig-queue";
 import { InventoryWorkIcon } from "./inventory-work-icon";
-import ScenarioHelp from './scenario-help';
 import EquipmentContinuity from './equipment-continuity';
 import InventoryContainerContents from "./inventory-container-contents";
 import { isInventoryContainer } from './inventory-container-picker';
@@ -1494,7 +1493,7 @@ export default function InventoryOperations({
   }
 
   return (
-    <div className="inventory-ops">{view !== "due" && !checkIsOpen && !submittedCheck && !initialRepairNotice && !maintenanceMode && view !== "builder" && <section className="equipment-continuity"><ScenarioHelp page="Inventory"/></section>}
+    <div className="inventory-ops">
       {view !== "due" && !checkIsOpen && !submittedCheck && !initialRepairNotice && !maintenanceMode && view !== "builder" && <p className="ops-refresh-status">Saved snapshot · checks for updates every {inventoryRefreshInterval(view) < 60_000 ? `${inventoryRefreshInterval(view) / 1000} seconds` : `${inventoryRefreshInterval(view) / 60_000} minutes`} while visible.{lastSyncedAt ? ` Last received ${formatDate(lastSyncedAt)}.` : " No successful receipt confirmed yet."}</p>}
       {message && !submittedCheck ? <div className="ops-message" role="status">{message}</div> : null}
       {saveReceipt && !submittedCheck && <div className="ops-save-receipt" role="status">Server confirmed {formatDate(saveReceipt.at)}{saveReceipt.reference && <small>Record: {saveReceipt.reference}</small>}<small>Saved results are not submission, approval, or confirmation that equipment is safe to use.</small></div>}

@@ -153,14 +153,10 @@ try {
       await page.goto(`${origin}/tests/fixtures/preplan-usability.html?phone-overview&theme=${theme}`);
       const search = page.getByRole("searchbox", { name: "Search map and list" });
       await search.waitFor();
+      assert.equal(await page.getByRole("region", { name: "Start, save and next step" }).count(), 0);
+      assert.equal(await page.getByLabel("Help: next steps, saving and notifications").count(), 0);
       if (width === 390) {
-        const guide = page.getByRole("region", { name: "Start, save and next step" });
-        assert.equal(await guide.count(), 0);
         assert.ok(await search.evaluate(input => input.getBoundingClientRect().bottom < document.querySelector(".mobile-bottom-tabs").getBoundingClientRect().top));
-        const help = page.getByLabel("Help: next steps, saving and notifications");
-        await help.click();
-        assert.equal(await guide.count(), 1);
-        await help.click();
       }
       const filters = page.getByRole("combobox", { name: "Filter map and list" });
       await filters.selectOption("draft");

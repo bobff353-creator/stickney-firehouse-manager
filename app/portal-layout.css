@@ -113,9 +113,5 @@
   .app-shell:not(.sidebar-collapsed):not(.tv-shell) .topbar .profile-copy {max-width:96px;min-width:0;white-space:normal;overflow-wrap:anywhere}
 }
 
-/* Phones already have persistent Today, Schedule and More destinations. */
-@media screen and (max-width:700px) {
-  #portal-workspace > .workspace-wayfinding[data-schedule-wayfinding]:not([data-contextual-return]) {display:none}
-  #portal-workspace > .workspace-wayfinding[data-schedule-wayfinding][data-contextual-return] > :not(nav) {display:none}
-  #portal-workspace > .workspace-wayfinding[data-schedule-wayfinding][data-contextual-return] > nav > .workspace-section {display:none}
-}
+.workspace-context-return {margin-bottom:12px}
+.workspace-context-return button {min-height:44px;max-width:100%;white-space:normal}

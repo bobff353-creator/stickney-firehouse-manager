@@ -1,55 +1,25 @@
 "use client";
-import ScenarioHelp from './scenario-help';
-import EverydayGuide from './everyday-guide';
-import { useId, useRef, useState, type ReactNode } from "react";
+
+import { useId } from "react";
 import { useWorkspaceViewState } from "./workspace-view-state";
-import { portalPageLabel, type PortalPage, type PortalRecord } from "./portal-navigation";
+import { portalPageLabel, type PortalPage } from "./portal-navigation";
 import { portalWorkflows } from "./portal-workflows";
 import { useWorkspaceTaskNavigation } from "./workspace-task-navigation";
-import { matchesWorkspace, workspaceHelp, workspaceConnectionHelp } from "./workspace-help";
-import { availableModuleSetupTasks } from "./admin-tasks";
+import { matchesWorkspace } from "./workspace-help";
 
-export function WorkspaceGuide({ page, backLabel, onBack, returnLabel, onReturn, allowedPages = [], permissions = [], onNavigate, setupTools }: { page: PortalPage; home: PortalPage; backLabel?: string; onBack: () => void; returnLabel?: string; onReturn?: () => void; allowedPages?: readonly PortalPage[]; permissions?: readonly string[]; onNavigate: (page: PortalPage, record?: PortalRecord) => void; setupTools?: ReactNode }) {
-  const guide = portalWorkflows[page];
-  const help = workspaceHelp[page];
-  const connectionHelp = workspaceConnectionHelp(page);
-  const toolsDialog = useRef<HTMLDialogElement>(null);
-  const [helpSection, setHelpSection] = useState("Start & next");
-  const related = (help.related ?? []).filter(item => allowedPages.includes(item));
-  const setup = availableModuleSetupTasks(page, permissions, allowedPages);
-  const taskReturn = useWorkspaceTaskNavigation(page);
-  const destination = taskReturn?.label || returnLabel || backLabel;
-  const guideInPhoneHelp = page === "Scheduling" || page === "Field Preplans";
-  return <div className={`workspace-wayfinding no-print${page === "Dashboard" ? " home-wayfinding" : ""}${guideInPhoneHelp ? " compact-phone-wayfinding" : ""}`} data-test-safe data-schedule-wayfinding={page === "Scheduling" || undefined} data-contextual-return={Boolean(taskReturn || returnLabel) || undefined}>
-    {page !== "Dashboard" && <nav aria-label="Workspace navigation">
-      {destination && <button type="button" disabled={taskReturn?.disabled} onClick={taskReturn?.onBack ?? (returnLabel && onReturn ? onReturn : onBack)}>← Back to {destination}</button>}
-      <span className="workspace-section">{guide.group} →</span>
-      <span aria-current={taskReturn ? undefined : "page"}>{portalPageLabel(page)}</span>
-      {taskReturn?.record && <span>→ {taskReturn.record}</span>}
-      {taskReturn && <span aria-current="page">→ {taskReturn.task || "Current task"}</span>}
-    </nav>}
-    <div className="workspace-orientation-actions"><button type="button" onClick={() => toolsDialog.current?.showModal()}>All tools</button></div>
-    {setupTools}
-    {page !== "Daily Log" && <details className="workspace-guide" key={page} onToggle={event => { if (!event.currentTarget.open) setHelpSection("Start & next"); }}>
-      <summary aria-label="Help: next steps, saving and notifications">Help</summary>
-      <div className="workspace-help-content"><ScenarioHelp page={page}/><strong>{guide.purpose}</strong>
-        <div className="workspace-help-tabs" role="group" aria-label="Help topics">{["Start & next", "Save & change", ...(setup.length ? ["Set up"] : []), "Notify", ...(connectionHelp ? ["Connection"] : [])].map(label => <button key={label} type="button" aria-pressed={helpSection === label} onClick={() => setHelpSection(label)}>{label}</button>)}</div>
-        <div className="workspace-help-answer" aria-live="polite">
-          {helpSection === "Start & next" && <>
-            {guideInPhoneHelp && <div className="phone-guide-in-help"><EverydayGuide page={page}/></div>}
-            <ol>{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>
-          </>}
-          {helpSection === "Save & change" && <p>{help.save}</p>}
-          {helpSection === "Notify" && <p>{help.notify}</p>}
-          {helpSection === "Connection" && connectionHelp && <ul>{connectionHelp.map(text => <li key={text}>{text}</li>)}</ul>}
-          {helpSection === "Set up" && (setup.length ? <div className="workspace-setup-actions">{setup.map(task => <button key={task.id} type="button" onClick={() => onNavigate(task.page, { adminTask: task.id })}><strong>{task.title} →</strong><small>{task.steps}</small></button>)}</div> : <p>{permissions.length ? "There are no setup tools for your account on this screen. Use the related tools below, or ask your department administrator to change its configuration." : "Use the screen’s available controls. Your department administrator manages setup and access."}</p>)}
-        </div>
-        {related.length > 0 && <div className="workspace-related"><span>Related work</span>{related.map(item => <button type="button" key={item} onClick={() => onNavigate(item)}>{portalPageLabel(item)} →</button>)}</div>}
-      </div>
-    </details>}
-    {!taskReturn && page !== "Daily Log" && <EverydayGuide page={page}/>}
-    <dialog ref={toolsDialog} className="workspace-tools-dialog" aria-labelledby="workspace-tools-title" onClick={event => { if (event.target === toolsDialog.current) toolsDialog.current?.close(); }}><header><div><h2 id="workspace-tools-title">Where do you want to go?</h2><p>Choose a task. Your current screen stays here until you choose.</p></div><button type="button" autoFocus onClick={() => toolsDialog.current?.close()}>Close tools</button></header><TaskDirectory allowedPages={allowedPages} onNavigate={item => { toolsDialog.current?.close(); onNavigate(item); }} /></dialog>
-  </div>;
+/** The persistent menu handles screen navigation. Preserve only a real return from a task or record. */
+export function WorkspaceReturn({ page, returnLabel, onReturn }: {
+  page: PortalPage;
+  returnLabel?: string;
+  onReturn?: () => void;
+}) {
+  const task = useWorkspaceTaskNavigation(page);
+  const label = task?.label || returnLabel;
+  const action = task?.onBack || onReturn;
+  if (!label || !action) return null;
+  return <nav aria-label="Return to previous work" className="workspace-context-return no-print" data-test-safe>
+    <button type="button" className="quiet-button" disabled={task?.disabled} onClick={action}>← Back to {label}</button>
+  </nav>;
 }
 
 export function TaskDirectory({ allowedPages, onNavigate }: { allowedPages: readonly PortalPage[]; onNavigate: (page: PortalPage) => void }) {
