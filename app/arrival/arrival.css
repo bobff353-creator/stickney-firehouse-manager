@@ -5358,3 +5358,60 @@
   }
 }
 @media(max-width:760px){#portal-workspace .arrival-app .editor-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}#portal-workspace .arrival-app .editor-top>.save-state{grid-column:1/-1;grid-row:2}#portal-workspace .arrival-app .editor-top>.btn{font-size:13px;width:100%;padding:10px}#portal-workspace .arrival-app .page-heading.with-action>.action-group{display:flex;flex-wrap:wrap;gap:8px}}
+
+/* Keep the preplan field ink and its surface paired. The shell's light
+   .field-help background otherwise leaks into the dark editor. */
+@media screen {
+  #portal-workspace .arrival-app {
+    --plan-field-border: #64758a;
+    --plan-field-focus: #235982;
+  }
+  #portal-workspace .arrival-app[data-theme="dark"] {
+    --plan-field-border: #829bb7;
+    --plan-field-focus: #b3dcff;
+  }
+  #portal-workspace .arrival-app :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), textarea, select) {
+    background-color: var(--surface);
+    color: var(--ink);
+    border-color: var(--plan-field-border);
+    -webkit-text-fill-color: currentColor;
+    caret-color: currentColor;
+  }
+  #portal-workspace .arrival-app :is(.header-search, .search-field, .map-search) input {
+    background-color: transparent;
+  }
+  #portal-workspace .arrival-app :is(select option, select optgroup) {
+    background-color: var(--surface);
+    color: var(--ink);
+    -webkit-text-fill-color: currentColor;
+  }
+  #portal-workspace .arrival-app :is(input, textarea)::placeholder {
+    color: var(--muted);
+    -webkit-text-fill-color: currentColor;
+    opacity: 1;
+  }
+  #portal-workspace .arrival-app :is(input, textarea, select):is([readonly], :disabled):not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]) {
+    background-color: var(--surface-soft);
+    color: var(--ink);
+    opacity: 1;
+  }
+  #portal-workspace .arrival-app input[type="file"]::file-selector-button {
+    background-color: var(--surface-soft);
+    color: var(--ink);
+    -webkit-text-fill-color: currentColor;
+    border: 1px solid var(--plan-field-border);
+  }
+  #portal-workspace .arrival-app :is(input, textarea, select):focus-visible,
+  #portal-workspace .arrival-app :is(.header-search, .search-field, .map-search):focus-within {
+    outline: 3px solid var(--plan-field-focus);
+    outline-offset: 2px;
+  }
+  #portal-workspace .arrival-app .field > span:first-child {
+    color: var(--ink);
+  }
+  #portal-workspace .arrival-app .field-help {
+    background-color: var(--surface-soft);
+    color: var(--ink);
+    border-color: var(--plan-field-border);
+  }
+}

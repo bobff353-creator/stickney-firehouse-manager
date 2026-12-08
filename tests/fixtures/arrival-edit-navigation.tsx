@@ -11,6 +11,15 @@ import '../../app/arrival/arrival.css';
 const storageKey='fixture-preplan-edit-navigation';
 localStorage.removeItem(storageKey);
 const options = new URLSearchParams(location.search);
+const contrastMode=options.get('contrast');
+const contrastStep=options.has('step') ? Math.min(5,Math.max(0,Number(options.get('step')) || 0)) : 5;
+if (contrastMode) {
+ await import('../../app/globals.css');
+ await import('../../app/portal-usability.css');
+ await import('../../app/workflow-usability.css');
+ await import('../../app/portal-contrast.css');
+ await import('../../app/readability.css');
+}
 const requests: string[] = [];
 let revision = 7;
 window.fetch=async(input,init)=>{
@@ -23,13 +32,13 @@ window.fetch=async(input,init)=>{
  return Response.json({plan:{id:submitted.id,status:'draft',revision:++revision,working:submitted.data}});
 };
 function Fixture(){
- const [draft,setDraft]=useState<Draft>({id:'fixture-preplan',revision:7,kind:'quick',data:{...blankPlan(),name:'Fictional training building',address:'100 Example Street',addressConfirmed:true,scope:'quick',step:5}});
- const [dark,setDark]=useState(false);
+ const [draft,setDraft]=useState<Draft>({id:'fixture-preplan',revision:7,kind:contrastMode==='full'?'full':'quick',data:{...blankPlan(),name:'Fictional training building',address:'100 Example Street',addressConfirmed:true,scope:contrastMode==='full'?'full':'quick',step:contrastStep}});
+ const [dark,setDark]=useState(options.get('theme')==='dark');
  const [outlineEditorOpen,setOutlineEditorOpen]=useState(true);
  const Component=draft.kind==='full'?Editor:QuickPreplan;
  return <>
  <nav className="mobile-bottom-tabs" aria-label="Primary mobile navigation"><button>Today</button><button>Schedule</button><button>More</button></nav>
- <div id="portal-workspace">
+ <div id="portal-workspace" data-page="Field Preplans">
   <div className="arrival-app" data-theme={dark?'dark':'light'}>
    <p>Fictional local test. No department records or server saves.</p>
    <output id="fixture-writes"/>
@@ -39,7 +48,8 @@ function Fixture(){
     <div className="app-content">
      <main className="main editor-main">
       <ArrivalAccess.Provider value={new Set(options.has('no-photos') ? [] : ['field_preplans.manage_attachments'])}>
-       {options.has('outline-exit') ? (outlineEditorOpen ? <BuildingDetailEditor
+       {contrastMode==='details' ? <BuildingDetailEditor initial={{...draft,kind:'details'}} storageKey={storageKey}
+        onClose={()=>{}} onSaved={()=>{}} onSubmitted={()=>{}} onPhotos={()=>{}}/> : options.has('outline-exit') ? (outlineEditorOpen ? <BuildingDetailEditor
         initial={{...draft,kind:'details',section:'outline',data:{...draft.data,latitude:'41.82',longitude:'-87.77',notes:'Keep this device note'}}}
         storageKey={storageKey} onClose={()=>setOutlineEditorOpen(false)}
         onSaved={()=>{}} onSubmitted={()=>{}} onPhotos={()=>{}}/>
