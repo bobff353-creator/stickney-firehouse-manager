@@ -1379,6 +1379,13 @@ export default function InventoryOperations({
   const previousDueRig = view === "due" && !dueRig && previousDueRigId ? data.apparatus.find(rig => value(rig, "id") === previousDueRigId) : undefined;
   const dueRigRepairs = dueRig ? openRepairs.filter(repair => repair.apparatus_id === dueRigId).length : 0;
   const rigWork = view === "due" ? rigQueue(data, dueRigId, today) : null;
+  const availableRigChecks = dueRig ? otherRigChecks(data, dueRigId, today) : [];
+  const availableAirChecks = availableRigChecks.filter(job => job.type === "air_pack");
+  const dueRigAirLines = dueRig ? airCheckLines(
+    data.scbaTemplates.find(template => template.apparatus_id === dueRigId && template.active !== false),
+    data.equipment,
+    dueRigId,
+  ) : [];
   const todayReports = dueRig && !showAllChecks ? rigReportsSavedToday(data.checks, dueRigId, today) : [];
   const nextRigJob = !showAllChecks && canCheck && rigWork
     ? [...rigWork.due, ...rigWork.unfinished].find(job => job.activeId || job.configured)
@@ -1401,7 +1408,7 @@ export default function InventoryOperations({
     ? data.apparatus.filter(rig => `${value(rig, "name")} ${rigSubtitle(rig)}`.toLowerCase().includes(unitSearch.trim().toLowerCase()))
     : [];
 
-  function renderRigJobs(jobs: RigJob[]) {
+  function renderRigJobs(jobs: RigJob[], available = false) {
     // Put the next available action first when a different checklist needs setup.
     const ordered = nextRigJob && jobs.includes(nextRigJob) ? [nextRigJob, ...jobs.filter(job => job !== nextRigJob)] : jobs;
     return <div className="rig-check-jobs">{ordered.map((job) => {
@@ -1414,11 +1421,12 @@ export default function InventoryOperations({
         <div>
           {job === nextRigJob && <small className="rig-check-next-label">Next check</small>}
           <h3>{title}</h3>
+          {job.type === "air_pack" && !job.activeId && dueRigAirLines.length > 0 && <small>{dueRigAirLines.filter(line => line.section === "pack").length} packs · {dueRigAirLines.filter(line => line.section === "spare").length} spare bottles</small>}
           {job.type === "weekly" && dueEngine && roles && <small>{job.activeId
             ? "Continue the checklist already started"
             : roleLabel(dueRig.name)}</small>}
           <p>{job.activeId ? job.total ? `${job.total - job.pending} of ${job.total} items saved` : "Saved check · item count unavailable"
-            : job.configured ? "Not started" : "Checklist setup needed"}</p>
+            : available ? "Available to check today" : job.configured ? "Not started" : "Checklist setup needed"}</p>
           {dueTime && <small>Due by {dueTime}</small>}
           {job.signOutRequired && <small className="rig-check-required">Required for officer sign-out</small>}
         </div>
@@ -1550,7 +1558,8 @@ export default function InventoryOperations({
                   </article>;
                 })}</div>
               </section>}
-              {showAllChecks && otherRigChecks(data, dueRigId, today).length > 0 && <section aria-label="Other configured checks"><h3>Other checks</h3>{renderRigJobs(otherRigChecks(data, dueRigId, today))}</section>}
+              {showAllChecks && availableRigChecks.length > 0 && <section aria-label="Other configured checks"><h3>Other checks</h3>{renderRigJobs(availableRigChecks, true)}</section>}
+              {!showAllChecks && availableAirChecks.length > 0 && <section aria-label="Available air checks"><h3>Other checks available</h3>{renderRigJobs(availableAirChecks, true)}</section>}
               {!showAllChecks && ![...rigWork.due, ...rigWork.unfinished].some(job => job.type === "inventory") && data.equipment.some(item => item.apparatus_id === dueRigId && Array.isArray(item.check_types) && item.check_types.includes("inventory")) &&
                 <details className="rig-check-extra">
                   <summary>Other checks</summary>
@@ -1807,7 +1816,11 @@ export default function InventoryOperations({
               </div>
               <div hidden={currentSection === "review"}>
               {value(activeCheck, "check_type") === "air_pack" ? <div className="scba-check-worklist">
-                <div className="scba-check-guidance"><strong>Weekly SCBA readiness</strong><span>Record the harness, cylinder, 4500-PSI reading, and operational result. RIT and spare-cylinder rows follow the saved rig template.</span></div>
+                <div className="scba-check-guidance"><strong>Weekly SCBA readiness</strong><span>Record the harness, cylinder, 4500-PSI reading, and operational result.</span></div>
+                {checkSections.length ? <nav className="rig-check-section-links" aria-label="Air checklist sections">
+                  {checkSections.map(section => <button key={section.id} type="button" aria-pressed={currentSection === section.id} disabled={Boolean(busy)} onClick={() => changeCheckSection(section.id)}>{section.label} ({section.total})</button>)}
+                </nav> : <div className="ops-empty" role="status"><strong>This saved air check has no checklist rows.</strong><p>Return to Today’s checks to find the current checklist. Ask your apparatus administrator for help if this check still appears.</p>{onBackToDue && <button type="button" onClick={onBackToDue}>Back to today’s checks</button>}</div>}
+                {checkSections.length > 0 && !checkSections.some(section => section.id === "spare") && <p>No spare bottles on this checklist.</p>}
                 {(["pack", "rit", "spare"] as const).map((section) => {
                   const entries = activeScbaEntries.filter((entry) => value(entry, "section") === section);
                   if (!entries.length) return null;

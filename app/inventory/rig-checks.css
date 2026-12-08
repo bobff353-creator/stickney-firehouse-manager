@@ -644,3 +644,19 @@
     width: 100%;
   }
 }
+
+.rig-check-section-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+
+.rig-check-section-links button {
+  min-height: 44px;
+}
+
+.rig-check-section-links button[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
