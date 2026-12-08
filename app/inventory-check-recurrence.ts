@@ -1,5 +1,15 @@
 export const weeklyRecurrences = ['every_week', 'first_third_saturday'] as const;
 export type WeeklyRecurrence = typeof weeklyRecurrences[number];
+export type EngineWeeklyRoles = { first_out: "1201" | "1203" | null; revision: number };
+
+export function engineWeeklyRole(rig: unknown, roles?: EngineWeeklyRoles | null) {
+  if (!roles?.first_out || (rig !== '1201' && rig !== '1203')) return null;
+  return rig === roles.first_out ? 'frontline' : 'reserve';
+}
+
+export function matchesWeeklyRole(item: { weekly_engine_role?: unknown }, checkType: string, role: unknown) {
+  return checkType !== 'weekly' || !item.weekly_engine_role || item.weekly_engine_role === role;
+}
 
 export function weeklyRecurrenceInput(value: unknown): WeeklyRecurrence {
   if (!weeklyRecurrences.includes(value as WeeklyRecurrence)) {

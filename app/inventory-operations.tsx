@@ -22,9 +22,10 @@ import { equipmentServiceSchedules, serviceDateLabel, serviceReminders, serviceS
 import { FormEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { inventoryPreviewItems } from "./inventory-preview";
-import { equipmentDueForCheck, weeklyRecurrenceLabel } from "./inventory-check-recurrence";
+import { engineWeeklyRole, equipmentDueForCheck, matchesWeeklyRole, weeklyRecurrenceLabel, type EngineWeeklyRoles } from "./inventory-check-recurrence";
 import DrugCheckEditor from './inventory-drug-check';
 import {drugSchema,checkEntryOptions,itemCheckFields,type DrugResponse} from './inventory-drug-model';
+import { savedVehicleReading, vehicleReading, vehicleReadingNotes, vehicleReadingResult } from "./inventory-vehicle-readings";
 import { useWorkspaceViewState } from "./workspace-view-state";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import InventoryAirSystems from "./inventory-air-systems";
@@ -56,6 +57,7 @@ type Employee = { id: string; name: string; rank?: string };
 type OperationsData = {
   configured: boolean;
   apparatus: Row[];
+  engineRoles?: EngineWeeklyRoles | null;
   compartments: Row[];
   equipment: Row[];
   retiredEquipment: Row[];
@@ -398,6 +400,34 @@ function ScbaEntryEditor({
   </form>;
 }
 
+function EngineWeeklyRolesCard({ roles, busy, canEdit, unavailable, onSwitch }: {
+  roles: EngineWeeklyRoles;
+  busy: boolean;
+  canEdit: boolean;
+  unavailable: string[];
+  onSwitch: (engine: "1201" | "1203") => void;
+}) {
+  const firstOut = roles.first_out;
+  const reserve = firstOut === "1201" ? "1203" : "1201";
+  return <section className="ops-card engine-weekly-roles" aria-label="Engine order for weekly checks">
+    <h3>Engine order for weekly checks</h3>
+    <p>{firstOut
+      ? <><strong>First out</strong> · Engine {firstOut}<br /><strong>Second out (reserve)</strong> · Engine {reserve}</>
+      : "First out has not been set. Weekly checks currently show the shared vehicle checklist."}</p>
+    {canEdit && <>
+      <p>Choose the engine that goes first. The other engine becomes reserve. This applies to new weekly checks.</p>
+      <div className="engine-weekly-actions">{(["1201", "1203"] as const).filter(rig => rig !== firstOut).map(rig => {
+        const outOfService = unavailable.includes(rig);
+        const second = rig === "1201" ? "1203" : "1201";
+        return <button className="ops-primary" type="button" key={rig} disabled={busy || outOfService} onClick={() => {
+          if (window.confirm(`Move Engine ${rig} to first out and Engine ${second} to reserve? This updates new weekly checks. Checks already started keep their items.`)) {
+            onSwitch(rig);
+          }
+        }}>{outOfService ? `Engine ${rig} is out of service` : `Move ${rig} to first out`}</button>;
+      })}</div>
+    </>}
+  </section>;
+}
 export default function InventoryOperations({
   view,
   onSetup,
@@ -499,6 +529,15 @@ export default function InventoryOperations({
   const [deficiencyItem, setDeficiencyItem] = useState<Row | null>(null);
   const [savedIssueItemId, setSavedIssueItemId] = useState("");
   const [numericReadings, setNumericReadings] = useState<Record<string, string>>({});
+  const [vehicleReadings, setVehicleReadings] = useState<Record<string, { value: string; comments: string }>>({});
+  function clearVehicleReading(id: string) {
+    setVehicleReadings(current => {
+      if (!(id in current)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
   const [editingEquipment, setEditingEquipment] = useState<Row | null>(null);
   const [focusContents,setFocusContents] = useState(false);
   const [equipmentDraft,setEquipmentDraft] = useState({id:'',dirty:false});
@@ -666,6 +705,7 @@ export default function InventoryOperations({
       setData({
         configured: true,
         apparatus: payload.apparatus || [],
+        engineRoles: payload.engineRoles,
         compartments: payload.compartments || [],
         equipment: payload.equipment || [],
         retiredEquipment: payload.retiredEquipment || [],
@@ -835,7 +875,9 @@ export default function InventoryOperations({
       if (payload.action === "start_check" && !result.checkId) throw new Error("Check opening was not confirmed. Refresh before retrying.");
       if (payload.action === "complete_check" && result.completed !== true) throw new Error("Submission was not confirmed. Refresh the check and look for the saved report.");
       if (reference) saveReferences.confirm(reference.key);
-      setSaveReceipt({ at: Date.now(), reference: String(result.requestId || result.checkId || payload.checkId || payload.entryId || payload.lotId || "") });
+      if (payload.action !== "set_first_out") {
+        setSaveReceipt({ at: Date.now(), reference: String(result.requestId || result.checkId || payload.checkId || payload.entryId || payload.lotId || "") });
+      }
       // Keep every form mounted while reconciling a successful mutation.
       const refreshed = await load({ background: true, fresh: true });
       if (payload.action === "complete_check") {
@@ -849,6 +891,7 @@ export default function InventoryOperations({
       }
       const confirmations: Record<string, string> = {
         start_check: "Inspection opened. Progress saves item by item.",
+        set_first_out: `Engine ${payload.firstOut} is first out. Engine ${payload.firstOut === "1201" ? "1203" : "1201"} is reserve.`,
         record_scba_entry: "Air-pack entry saved. Progress has been refreshed.",
         review_check: "Review decision saved. The report status has been refreshed.",
         adjust_stock: "Stock quantity and movement audit saved together.",
@@ -1096,7 +1139,14 @@ export default function InventoryOperations({
   });
   const unsavedScba = activeScbaEntries.some(item => scbaDirty[value(item, "id")]);
   const unsavedMeters = activeItems.some(item => meterDirty[value(item,'id')]);
-  const unsavedCheck = unsavedReadings || unsavedScba || unsavedMeters;
+  const unsavedVehicleReadings = activeItems.some(item => {
+    const draft = vehicleReadings[value(item, "id")];
+    const spec = vehicleReading(value(item, "equipment_id"), activeCheckType);
+    if (!draft || !spec) return false;
+    const saved = savedVehicleReading(spec, value(item, "notes"));
+    return draft.value !== saved.value || draft.comments !== saved.comments;
+  });
+  const unsavedCheck = unsavedReadings || unsavedScba || unsavedMeters || unsavedVehicleReadings;
   useUnsavedWork(unsavedCheck || workOrderDirty || noticeSaveState === "unsaved" || noticeSaveState === "failed" || (equipmentDraft.dirty && equipmentDraft.id === value(editingEquipment || {},'id')), Boolean(busy) || noticeSaveState === "saving");
   const pendingItems = activeChecklistRows.filter((item) => value(item, "result") === "pending").length;
   const submissionReview = inspectionReviewStatus(activeChecklistRows.length, pendingItems, unsavedCheck, Boolean(refreshError), Boolean(busy), canCheck);
@@ -1166,6 +1216,8 @@ export default function InventoryOperations({
     if (meterTemplate(item.meter_template) && (!preview || templateType === 'weekly')) return <MeterCheckEditor key={itemId} item={item} apparatus={value(selectedApparatus || {},'name')} employees={employees} busy={Boolean(busy)} preview={preview} canCheck={itemCanCheck} onDirty={handleMeterDirty} onSave={(response,version,complete,photo) => saveMeter(item,response,version,complete,photo)}/>;
     const numericItem = isNumericReadingItem(item);
     const fluidItem = isFluidLevelItem(item);
+    const observation = vehicleReading(value(item, "equipment_id"), preview ? templateType : activeCheckType);
+    const currentObservation = observation ? vehicleReadings[itemId] ?? savedVehicleReading(observation, value(item, "notes")) : null;
     const savedReading = displayNumericReading(item.numeric_reading);
     const reading = numericReadings[itemId] ?? numericReadingInputValue(item.numeric_reading);
     const compartment = value(item, "compartment_label") || "Location not assigned";
@@ -1185,10 +1237,25 @@ export default function InventoryOperations({
           {pendingLocationChange ? <small className="location-change-pending">Wrong location reported · awaiting administrator review</small> : null}
         </div>
         <div className="check-result">
-          <span>{fluidItem && value(item, "notes").startsWith("Fluid level:") ? value(item, "notes").split("\n")[0] : numericItem && savedReading ? `${savedReading}${value(item, "response_type") === "mileage" || (/\b(mileage|odometer)\b/i.test(value(item, "equipment_name")) || /\b(miles|milage|millage)\b/i.test(value(item, "equipment_name"))) ? " miles" : ""}` : value(item, "result").replace("_", " ")}</span>
+          <span>{(observation && savedVehicleReading(observation, value(item, "notes")).value) || (fluidItem && value(item, "notes").startsWith("Fluid level:")) ? value(item, "notes").split("\n")[0] : numericItem && savedReading ? `${savedReading}${value(item, "response_type") === "mileage" || (/\b(mileage|odometer)\b/i.test(value(item, "equipment_name")) || /\b(miles|milage|millage)\b/i.test(value(item, "equipment_name"))) ? " miles" : ""}` : value(item, "result").replace("_", " ")}</span>
           {value(item, "result") !== "pending" && value(item, "checked_by") ? <small>By {value(item, "checked_by")} · {formatDate(item.checked_at)}</small> : null}
         </div>
-        {numericItem ? <div className="numeric-reading-entry">
+        {observation && currentObservation ? <div className="numeric-reading-entry">
+          <label htmlFor={`vehicle-reading-${itemId}`}>{observation.label}{observation.unit ? ` (${observation.unit})` : ""}</label>
+          {observation.instruction && <small>{observation.instruction}</small>}
+          {observation.options ? <select id={`vehicle-reading-${itemId}`} value={currentObservation.value} disabled={Boolean(busy) || !itemCanCheck} onChange={event => setVehicleReadings(current => ({ ...current, [itemId]: { ...currentObservation, value: event.target.value } }))}>
+            <option value="">Choose the observed level</option>{observation.options.map(option => <option key={option}>{option}</option>)}
+          </select> : <input id={`vehicle-reading-${itemId}`} type="number" min="0" max={observation.max} step="any" inputMode="decimal" value={currentObservation.value} disabled={Boolean(busy) || !itemCanCheck} onChange={event => setVehicleReadings(current => ({ ...current, [itemId]: { ...currentObservation, value: event.target.value } }))} />}
+          {observation.commentLabel && <label>{observation.commentLabel} (optional)<textarea rows={2} maxLength={180} value={currentObservation.comments} disabled={Boolean(busy) || !itemCanCheck} onChange={event => setVehicleReadings(current => ({ ...current, [itemId]: { ...currentObservation, comments: event.target.value } }))} /></label>}
+          <button type="button" disabled={Boolean(busy) || !itemCanCheck || !vehicleReadingResult(observation, currentObservation.value)} onClick={async () => {
+            const result = vehicleReadingResult(observation, currentObservation.value);
+            const notes = vehicleReadingNotes(observation, currentObservation.value, currentObservation.comments);
+            if (result === "failed") { setDeficiencyAssignees([]); setDeficiencyItem({ ...item, notes }); return; }
+            if (result && await recordCheckItems(`item-${itemId}`, { action: "record_check_item", checkItemId: itemId, result, notes })) {
+              clearVehicleReading(itemId);
+            }
+          }}>{vehicleReadingResult(observation, currentObservation.value) === "failed" ? "Record issue" : "Save reading"}</button>
+        </div> : numericItem ? <div className="numeric-reading-entry">
           <label htmlFor={`numeric-reading-${itemId}`}>{numericReadingLabel(item)}</label>
           <div>
             <input id={`numeric-reading-${itemId}`} type="number" inputMode="decimal" min="0" step="0.1" placeholder="Enter reading" value={reading} onChange={(event) => setNumericReadings((current) => ({ ...current, [itemId]: event.target.value }))} disabled={Boolean(busy) || !itemCanCheck} />
@@ -1240,7 +1307,8 @@ export default function InventoryOperations({
       const template = data.scbaTemplates.find((item) => value(item, "apparatus_id") === selectedApparatusId && item.active !== false);
       return airCheckLines(template, data.equipment, selectedApparatusId).length;
     }
-    return selectedEquipment.filter((item) => equipmentDueForCheck(item, checkType, today)).length;
+    return selectedEquipment.filter(item => matchesWeeklyRole(item, checkType, engineWeeklyRole(selectedApparatus?.name, data.engineRoles))
+      && equipmentDueForCheck(item, checkType, today)).length;
   };
   const myOpenRepairs = data.workOrders.filter((item) => (
     openRepair(item)
@@ -1296,6 +1364,16 @@ export default function InventoryOperations({
   const today = new Date();
   const todayDay = weekDays.indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", weekday: "long" }).format(today));
   const dueRig = view === "due" ? data.apparatus.find(rig => value(rig, "id") === dueRigId) : undefined;
+  const roles = data.engineRoles;
+  const dueEngine = dueRig && (dueRig.name === "1201" || dueRig.name === "1203");
+  const roleLabel = (rigName: unknown) => {
+    const role = engineWeeklyRole(rigName, roles);
+    return role === "frontline" ? "First out (frontline)" : role === "reserve" ? "Second out (reserve)" : "First out not set";
+  };
+
+  const engineRolesCard = roles ? <EngineWeeklyRolesCard roles={roles} busy={Boolean(busy)} canEdit={canSetup && !refreshError}
+    unavailable={data.apparatus.filter(row => row.status === "out_of_service").map(row => String(row.name))}
+    onSwitch={firstOut => void action("first-out", { action: "set_first_out", firstOut, revision: roles.revision })} /> : null;
   const previousDueRig = view === "due" && !dueRig && previousDueRigId ? data.apparatus.find(rig => value(rig, "id") === previousDueRigId) : undefined;
   const dueRigRepairs = dueRig ? openRepairs.filter(repair => repair.apparatus_id === dueRigId).length : 0;
   const rigWork = view === "due" ? rigQueue(data, dueRigId, today) : null;
@@ -1334,6 +1412,9 @@ export default function InventoryOperations({
         <div>
           {job === nextRigJob && <small className="rig-check-next-label">Next check</small>}
           <h3>{title}</h3>
+          {job.type === "weekly" && dueEngine && roles && <small>{job.activeId
+            ? "Continue the checklist already started"
+            : roleLabel(dueRig.name)}</small>}
           <p>{job.activeId ? job.total ? `${job.total - job.pending} of ${job.total} items saved` : "Saved check · item count unavailable"
             : job.configured ? "Not started" : "Checklist setup needed"}</p>
           {dueTime && <small>Due by {dueTime}</small>}
@@ -1436,6 +1517,7 @@ export default function InventoryOperations({
                 <div><small>Current rig</small><h2 id="rig-check-heading" tabIndex={-1}>{value(dueRig, "name")}</h2><p>{rigSubtitle(dueRig)}</p><p>{refreshError ? "Last received: " : ""}{dueRigRepairs} open work order{dueRigRepairs === 1 ? "" : "s"}</p></div>
                 <button type="button" onClick={() => pickRig("")}>Change rig</button>
               </div>
+              {dueEngine && engineRolesCard}
               {!showAllChecks && <>
                 <dl className="rig-check-summary" aria-label={refreshError ? "Last received check summary" : "Current rig check summary"}>
                   <div><dt>Due today</dt><dd>{rigWork.due.length}</dd></div>
@@ -1474,6 +1556,7 @@ export default function InventoryOperations({
                 </details>}
             </> : <>
               <h2 id="rig-picker-heading" tabIndex={-1}>Choose a rig</h2>
+              {engineRolesCard}
               {previousDueRig && <div className="rig-check-return"><p>Last selected: {value(previousDueRig, "name")}</p><button type="button" onClick={() => pickRig(previousDueRigId)}>Back to that rig</button></div>}
               {data.apparatus.length ? <>
                 <label className="rig-check-search">Find a rig<input type="search" value={unitSearch} onChange={event => setUnitSearch(event.target.value)} placeholder="Unit name, type, station, or status" /></label>
@@ -1697,7 +1780,7 @@ export default function InventoryOperations({
           {activeCheck && !inspectionMenuOpen ? (
             <div className="check-worklist">
               <div className="crew-check-title">
-                <div><p>{rigCheckLabels[activeCheckType as CheckType]}</p><h2>{value(selectedApparatus || {}, "name")}</h2></div>
+                <div><p>{rigCheckLabels[activeCheckType as CheckType]}{activeCheck.weekly_engine_role === "frontline" ? " · First out" : activeCheck.weekly_engine_role === "reserve" ? " · Reserve" : ""}</p><h2>{value(selectedApparatus || {}, "name")}</h2></div>
                 <button type="button" className="crew-refresh-check" disabled={Boolean(busy)} onClick={() => void load({ background: true, fresh: true })}><InventoryWorkIcon name="refresh" />Refresh</button>
               </div>
               {originalWeeklyItems > 0 && <div className="inspection-menu-note" role="note" aria-label="Earlier weekly checklist"><strong>This open check uses an earlier checklist</strong><p>{originalWeeklyItems} original {originalWeeklyItems === 1 ? "item is" : "items are"} no longer assigned to the weekly template. Saved results and pending entries have been preserved.</p>{canSetup&&canCheck&&<details><summary>Replace with the current mechanical checklist</summary><p>Archive all {activeItems.length} original entries, including {completedItems} saved results, as a read-only unfinished record in Reports &amp; approvals. Open a new check with every result unanswered. The original is kept; it is not submitted or approved.</p><form key={activeCheckId} className="ops-form" onSubmit={event=>{event.preventDefault();void restartWeekly(activeCheck,String(new FormData(event.currentTarget).get('reason')||''));}}><label>Reason for replacing this check<textarea name="reason" required maxLength={2000} rows={3} defaultValue="Weekly checklist changed to mechanical condition, functional testing and maintenance. Preserve the earlier unfinished check and its results in history; keep carried inventory in separate checks."/></label><button type="submit" className="ops-primary" disabled={Boolean(busy)||unsavedCheck}>Archive original &amp; start mechanical check</button>{unsavedCheck&&<p>Save or discard unsaved item entries before replacing this check.</p>}</form></details>}</div>}
@@ -1726,7 +1809,7 @@ export default function InventoryOperations({
                 {(["pack", "rit", "spare"] as const).map((section) => {
                   const entries = activeScbaEntries.filter((entry) => value(entry, "section") === section);
                   if (!entries.length) return null;
-                  return <section className="scba-check-section" hidden={currentSection !== "all" && currentSection !== section} key={section}><header><div><span>SCBA CHECK</span><h3>{section === "pack" ? "SCBA packs" : section === "rit" ? "R.I.T. bag" : "Spare bottles"}</h3></div><b>{entries.filter((entry) => value(entry, "result") !== "pending").length} / {entries.length}</b></header><div className="scba-entry-list">{entries.map((entry) => <ScbaEntryEditor key={value(entry, "id")} entry={entry} busy={Boolean(busy)} canCheck={canCheck} onDirty={(id, dirty) => setScbaDirty(current => ({ ...current, [id]: dirty }))} onSave={(payload) => recordScbaEntry(`scba-${value(entry, "id")}`, payload)} />)}</div></section>;
+                  return <section className="scba-check-section" hidden={currentSection !== "all" && currentSection !== section} key={section}><header><div><span>SCBA CHECK</span><h3>{section === "pack" ? "SCBA packs" : section === "rit" ? "R.I.T. bag" : "Spare bottles"}</h3></div><b>{entries.filter((entry) => value(entry, "result") !== "pending").length} / {entries.length}</b></header><div className="scba-entry-list">{entries.map(entry => <ScbaEntryEditor key={value(entry, "id")} entry={entry} busy={Boolean(busy)} canCheck={canCheck} onDirty={(id, dirty) => setScbaDirty(current => ({ ...current, [id]: dirty }))} onSave={(payload) => recordScbaEntry(`scba-${value(entry, "id")}`, payload)} />)}</div></section>;
                 })}
               </div> : <>
               <div className="check-worklist-tools" hidden={currentSection !== "all"}>
@@ -1762,7 +1845,7 @@ export default function InventoryOperations({
               </details> : null}
               {groupedActiveItems.length ? groupedActiveItems.map(([label, items]) => {
                 if (currentSection !== 'all' && currentSection !== label && !(mountedSections.checkId === checkId && (mountedSections.sections.includes(label) || mountedSections.sections.includes('all')))) return null;
-                const pendingStandardItems = items.filter((item) => value(item, "result") === "pending" && visibleCheckItemIds.has(value(item, "id")) && !item.drug_schema && !item.meter_template && !isNumericReadingItem(item) && !isFluidLevelItem(item));
+                const pendingStandardItems = items.filter((item) => value(item, "result") === "pending" && visibleCheckItemIds.has(value(item, "id")) && !item.drug_schema && !item.meter_template && !isNumericReadingItem(item) && !isFluidLevelItem(item) && !vehicleReading(value(item, "equipment_id"), activeCheckType));
                 return (
                   <section className="check-location-group" hidden={(currentSection !== "all" && currentSection !== label) || !items.some(item => visibleCheckItemIds.has(value(item, "id")))} key={label}>
                     {(currentSection === "all" || (activeCheckType === "inventory" && pendingStandardItems.length > 1)) && <header>
@@ -1804,14 +1887,15 @@ export default function InventoryOperations({
 
       {view === "builder" && canSetup ? (
         <>
+        {setupSection !== "equipment" && engineRolesCard}
         <section ref={builderTopRef} className="ops-card inventory-builder-toolbar">
           <header><h2>Inventory &amp; checklists</h2></header>
           <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setSelectedApparatusId(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label><label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label></div>
           <nav className="inventory-task-nav" aria-label="Checklist administration tasks">{[["items","Find or edit items"],["add","Add item"],["schedules","Check schedules"],["scba","Air pack setup"],["approvals",`Location requests (${pendingLocationChanges.length})`],["preview","Member preview"]].filter(([id]) => !setupSection || (setupSection === "checks" ? ["items", "schedules", "scba", "preview"].includes(id) : ["items", "add", "approvals", "preview"].includes(id))).map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => changeBuilderTask(id)}>{label}</button>)}</nav>
         </section>
         {templateType === "weekly" && builderTask === "items" && selectedEquipment.some(item => meterTemplate(item.meter_template)) && <details className="ops-card"><summary>Gas meter checklist templates</summary>{selectedEquipment.filter(item => meterTemplate(item.meter_template)).map(item => <MeterTemplateEditor key={value(item,"id")} item={item} apparatus={value(selectedApparatus || {},"name")} onSave={saveMeterTemplate} />)}</details>}
-        {builderTask === "preview" && !refreshError ? <section className="ops-card inventory-member-preview" aria-label="Read-only member checklist preview"><header><div><span>MEMBER PREVIEW · NO RECORDS CREATED</span><h2>{selectedApparatus ? value(selectedApparatus,"name") : "Apparatus"} · {formatStatus(templateType)}</h2><p>Shows the saved template using the member checklist layout. Unsaved edits are not included. Result controls are disabled; this does not start or complete a check.</p></div><button type="button" onClick={() => changeBuilderTask(templateType === "air_pack" ? "scba" : "items")}>Back to editing</button></header>
-          {templateType === "air_pack" ? <div>{selectedScbaTemplate && value(selectedScbaTemplate,"apparatus_id") === selectedApparatusId && selectedScbaTemplate.active !== false ? <fieldset disabled className="inventory-preview-fieldset">{[...(Array.isArray(selectedScbaTemplate.pack_positions) ? selectedScbaTemplate.pack_positions.map((label,index) => ({id:`preview-pack-${index}`,section:"pack",label,result:"pending"})) : []), ...(selectedScbaTemplate.include_rit ? [{id:"preview-rit",section:"rit",label:"R.I.T. bag",result:"pending"}] : []), ...Array.from({length:Number(selectedScbaTemplate.spare_bottle_count || 0)},(_,index) => ({id:`preview-spare-${index}`,section:"spare",label:`Spare bottle ${index+1}`,result:"pending"}))].map(entry => <ScbaEntryEditor key={entry.id} entry={entry} busy={false} canCheck={false} onSave={async()=>false} />)}</fieldset> : <p>No saved air pack template for this apparatus.</p>}</div> : (() => { const items = inventoryPreviewItems(data.equipment,data.compartments,selectedApparatusId,templateType); return items.length ? <div className="check-location-items"><InventoryGroupedChecklist items={items} equipment={data.equipment} preview renderItem={item=>renderActiveItem(item,true)}/></div> : <div className="ops-empty"><strong>No items on this saved checklist.</strong><p>Add an item or change its Required check parameters.</p></div>; })()}
+        {builderTask === "preview" && !refreshError ? <section className="ops-card inventory-member-preview" aria-label="Read-only member checklist preview"><header><div><span>MEMBER PREVIEW · NO RECORDS CREATED</span><h2>{selectedApparatus ? value(selectedApparatus,"name") : "Apparatus"} · {formatStatus(templateType)}{templateType === "weekly" && roles && (selectedApparatus?.name === "1201" || selectedApparatus?.name === "1203") ? ` · ${roleLabel(selectedApparatus.name)}` : ""}</h2><p>Shows the saved template using the member checklist layout. Unsaved edits are not included. Result controls are disabled; this does not start or complete a check.</p></div><button type="button" onClick={() => changeBuilderTask(templateType === "air_pack" ? "scba" : "items")}>Back to editing</button></header>
+          {templateType === "air_pack" ? <div>{selectedScbaTemplate && value(selectedScbaTemplate,"apparatus_id") === selectedApparatusId && selectedScbaTemplate.active !== false ? <fieldset disabled className="inventory-preview-fieldset">{airCheckLines(selectedScbaTemplate, data.equipment, selectedApparatusId).map((entry, index) => ({ ...entry, id: `preview-air-${index}`, result: "pending" })).map(entry => <ScbaEntryEditor key={entry.id} entry={entry} busy={false} canCheck={false} onSave={async()=>false} />)}</fieldset> : <p>No saved air pack template for this apparatus.</p>}</div> : (() => { const items = inventoryPreviewItems(data.equipment.filter(item => matchesWeeklyRole(item, templateType, engineWeeklyRole(selectedApparatus?.name, roles))),data.compartments,selectedApparatusId,templateType); return items.length ? <div className="check-location-items"><InventoryGroupedChecklist items={items} equipment={data.equipment} preview renderItem={item=>renderActiveItem(item,true)}/></div> : <div className="ops-empty"><strong>No items on this saved checklist.</strong><p>Add an item or change its Required check parameters.</p></div>; })()}
         </section> : null}
         <section className="ops-card location-approval-card" hidden={builderTask !== "approvals"}>
           <header><div><span>ADMIN · WRONG-LOCATION APPROVALS</span><h2>Confirm or deny reported equipment placements</h2></div><b>{pendingLocationChanges.length} pending</b></header>
@@ -2237,6 +2321,8 @@ export default function InventoryOperations({
             const photo = form.get("photo");
             const employeeIds = deficiencyAssignees;
             const employeeNames = employeeIds.map((id) => employees.find((employee) => employee.id === id)?.name || "").filter(Boolean);
+            const observation = vehicleReading(value(deficiencyItem, "equipment_id"), activeCheckType);
+            const priorNotes = observation ? value(deficiencyItem, "notes") : isFluidLevelItem(deficiencyItem) ? value(deficiencyItem, "notes").split("\n")[0] : "";
             if (!(photo instanceof File) || !photo.size) {
               setError("Attach a photo of the failed item.");
               return;
@@ -2245,8 +2331,9 @@ export default function InventoryOperations({
               try {
                 setBusy("deficiency");
                 const evidencePhotoId = await uploadEvidence(selectedApparatusId, photo, value(deficiencyItem, "id"));
-                const saved = await recordCheckItems("deficiency", { action: "record_check_item", checkItemId: value(deficiencyItem, "id"), result: "failed", notes: `${isFluidLevelItem(deficiencyItem) ? value(deficiencyItem, "notes").split("\n")[0] + "\n" : ""}${form.get("notes")}`, issueCategories: form.getAll("issueCategories"), assignedEmployeeIds: employeeIds, assignedEmployeeNames: employeeNames, evidencePhotoId });
+                const saved = await recordCheckItems("deficiency", { action: "record_check_item", checkItemId: value(deficiencyItem, "id"), result: "failed", notes: [priorNotes, form.get("notes")].filter(Boolean).join("\n"), issueCategories: form.getAll("issueCategories"), assignedEmployeeIds: employeeIds, assignedEmployeeNames: employeeNames, evidencePhotoId });
                 if (saved) {
+                  if (observation) clearVehicleReading(value(deficiencyItem, "id"));
                   setDeficiencyAssignees([]);
                   setDeficiencyItem(null);
                 }
@@ -2262,7 +2349,7 @@ export default function InventoryOperations({
             {deficiencyRepairs.length > 0 && <div className="check-known-issue"><strong>Open repair already recorded</strong>{deficiencyRepairs.map(order => <p key={String(order.id)}><a href={`/inventory?workOrder=${encodeURIComponent(String(order.id))}`} target="_blank" rel="noopener">View open repair · {String(order.summary)}</a></p>)}</div>}
             <p>{deficiencyRepairs.length ? "Open the saved repair to see its status. Save here to record the result of this check." : "Describe the issue and attach a photo. You’ll return to this check after saving."}</p>
             <fieldset className="ops-check-grid"><legend>Issue type</legend>{categoryOptions.map(([id, label]) => <label key={id}><input type="checkbox" name="issueCategories" value={id} defaultChecked={(value(activeCheck, "check_type") === "air_pack" ? id === "air_pack" : id === "equipment")} /> {label}</label>)}</fieldset>
-            {isFluidLevelItem(deficiencyItem) && <p>{value(deficiencyItem, "notes").split("\n")[0]}</p>}
+            {(isFluidLevelItem(deficiencyItem) || vehicleReading(value(deficiencyItem, "equipment_id"), activeCheckType)) && <p>{value(deficiencyItem, "notes").split("\n")[0]}</p>}
             <label>Failure notes<textarea name="notes" rows={4} required placeholder="What failed, where it is located, and whether the unit is impaired" /></label>
             <label>Required photo<input name="photo" type="file" accept="image/*" capture="environment" required /></label>
             <EmployeeNotifyPicker employees={employees} selectedIds={deficiencyAssignees} onChange={setDeficiencyAssignees} emptyText="An officer can assign this repair from the Repairs section." />

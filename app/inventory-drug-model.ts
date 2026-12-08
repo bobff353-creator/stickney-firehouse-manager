@@ -1,10 +1,10 @@
 export const drugModes = ['medication','pass_fail','quantity','expiration_date','numeric','mileage','text','psi','fill_level','equipment_readings'] as const;
 export const checkEntryOptions = [['pass_fail','Pass / fail'],['expiration_date','Expiration date'],['psi','Pressure (PSI)'],['fill_level','Fill level'],['quantity','Quantity count'],['medication','Medication count, expirations & locations'],['numeric','Numeric reading'],['mileage','Mileage / odometer'],['text','Text entry'],['equipment_readings','Quantity + readings for each item']] as const;
-export const itemCheckFields = [['expiration_date','Expiration date'],['psi','Pressure (PSI)'],['fill_level','Fill level'],['text','Text entry']] as const;
+export const itemCheckFields = [['expiration_date','Expiration date'],['bottle_number','Bottle number'],['psi','Pressure (PSI)'],['fill_level','Fill level'],['text','Text entry']] as const;
 export type ItemCheckField = typeof itemCheckFields[number][0];
-export const responseArray = {expiration_date:'expirations',psi:'pressures',fill_level:'fillLevels',text:'entries'} as const;
+export const responseArray = {expiration_date:'expirations',bottle_number:'bottleNumbers',psi:'pressures',fill_level:'fillLevels',text:'entries'} as const;
 export type DrugSchema = {version:1;title:string;mode:typeof drugModes[number];expectedQuantity:number;location:string;requiredFields?:ItemCheckField[]};
-export type DrugResponse = {condition:string;count:string;expirations:string[];locations:string[];value:string;notes:string;pressures?:string[];fillLevels?:string[];entries?:string[]};
+export type DrugResponse = {condition:string;count:string;expirations:string[];locations:string[];value:string;notes:string;pressures?:string[];fillLevels?:string[];entries?:string[];bottleNumbers?:string[]};
 export const emptyDrugResponse = (): DrugResponse => ({condition:'',count:'',expirations:[],locations:[],value:'',notes:''});
 function object(value: unknown): Record<string,unknown> | null {
   try {const parsed=typeof value==='string'?JSON.parse(value):value;return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:null;}catch{return null;}
@@ -18,7 +18,7 @@ export function drugResponse(value: unknown): DrugResponse {
   for(const key of ['condition','count','value','notes'] as const)response[key]=typeof source?.[key]==='string'?source[key]:'';
   response.expirations=Array.isArray(source?.expirations)?source.expirations.filter((date:unknown)=>typeof date==='string'):[];
   response.locations=Array.isArray(source?.locations)?source.locations.filter((location:unknown)=>typeof location==='string'):[];
-  for(const key of ['pressures','fillLevels','entries'] as const)if(Array.isArray(source?.[key]))response[key]=source[key].filter((v:unknown)=>typeof v==='string');
+  for(const key of ['pressures','fillLevels','entries','bottleNumbers'] as const)if(Array.isArray(source?.[key]))response[key]=source[key].filter((v:unknown)=>typeof v==='string');
   return response;
 }
 export function validDrugDate(value: string): boolean {
@@ -33,6 +33,11 @@ export function drugIssues(schema: DrugSchema,response: DrugResponse,today:strin
   const dates=schema.mode==='medication'||(schema.mode==='equipment_readings'&&schema.requiredFields?.includes('expiration_date'))?response.expirations:schema.mode==='expiration_date'?[response.value]:[];
   dates.forEach((date,index)=>{if(date==='unknown')issues.push(`Container ${index+1}: expiration could not be verified`);else if(validDrugDate(date)&&date<today)issues.push(`Container ${index+1}: expired ${date}`);});
   if(schema.mode==='equipment_readings')for(const field of schema.requiredFields||[])if(field!=='expiration_date')(response[responseArray[field]]||[]).forEach((v,i)=>{if(v==='unknown')issues.push(`Item ${i+1}: ${field.replaceAll('_',' ')} could not be verified`);});
+  if(schema.mode==='equipment_readings'&&schema.requiredFields?.includes('bottle_number')&&schema.requiredFields.includes('psi')){
+    (response.pressures||[]).forEach((pressure,index)=>{
+      if(pressure && pressure!=='unknown' && Number.isFinite(Number(pressure)) && Number(pressure)!==4500) issues.push(`Bottle ${index+1}: ${pressure} PSI (4500 required)`);
+    });
+  }
   return issues;
 }
 export function drugErrors(schema:DrugSchema,response:DrugResponse,today:string,complete=true):string[]{

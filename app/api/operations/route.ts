@@ -1,4 +1,5 @@
 import {drugSchema,drugModes,itemCheckFields} from "../../inventory-drug-model";
+import { savedVehicleReading, vehicleReading, vehicleReadingResult } from "../../inventory-vehicle-readings";
 import { createInventorySupabaseClient } from "../../lib/supabase-server";
 import { privatePacketResponse } from '../../lib/private-packet-response';
 import { indexFirstBy, groupByKey } from '../../inventory-index';
@@ -102,7 +103,7 @@ export async function GET(request: Request) {
         .order("sort_order"),
       collectPages((from, to) => supabase
         .from("inventory_equipment")
-        .select("id,apparatus_id,compartment_id,name,manufacturer,model,serial_number,barcode,quantity_required,equipment_category,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,purchase_date,in_service_date,expiration_date,response_type,check_fields,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence")
+        .select("id,apparatus_id,compartment_id,name,manufacturer,model,serial_number,barcode,quantity_required,equipment_category,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,purchase_date,in_service_date,expiration_date,response_type,check_fields,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role")
         .eq("department_id", departmentId)
         .order("item_order")
         .order("name")
@@ -162,7 +163,7 @@ export async function GET(request: Request) {
         .limit(250),
       supabase
         .from("inventory_scba_templates")
-        .select("id,apparatus_id,pack_positions,include_rit,spare_bottle_count,active,updated_by,updated_at")
+        .select("id,apparatus_id,pack_positions,include_rit,spare_bottle_count,spare_bottle_labels,active,updated_by,updated_at")
         .eq("department_id", departmentId)
         .order("updated_at", { ascending: false }),
       liveChecks.then(result => ({ data: result.data?.scbaEntries || [], error: result.error })),
@@ -196,6 +197,10 @@ export async function GET(request: Request) {
       status: fleetById.get(item.id)?.status || "not_recorded",
       station: fleetById.get(item.id)?.station || null,
     }));
+    const engineRoles = apparatus.some(rig => rig.name === "1201") && apparatus.some(rig => rig.name === "1203")
+      ? await supabase.from("inventory_engine_weekly_roles").select("first_out,revision").eq("department_id", departmentId).maybeSingle()
+      : { data: null, error: null };
+    if (engineRoles.error) throw engineRoles.error;
     const compartments = compartmentsResult.data || [];
     const compartmentById = new Map(compartments.map((item) => [item.id, item]));
     const photoByEquipment = indexFirstBy(equipmentPhotosResult.data || [], photo => photo.equipment_id);
@@ -289,6 +294,7 @@ export async function GET(request: Request) {
     return privatePacketResponse(request, {
       configured: true,
       apparatus,
+      engineRoles: engineRoles.data,
       compartments,
       equipment,
       retiredEquipment,
@@ -340,6 +346,20 @@ export async function POST(request: Request) {
     const actorId = session.context.user.id;
     const actor = session.context.user.email;
     const supabase = await createInventorySupabaseClient();
+
+    if (action === "set_first_out") {
+      if (!["1201", "1203"].includes(String(body.firstOut)) || typeof body.revision !== "number" || !Number.isSafeInteger(body.revision) || body.revision < 0) {
+        return privateJson({ error: "Choose Engine 1201 or Engine 1203 and refresh before saving." }, 400);
+      }
+      const { data, error } = await supabase.rpc("inventory_set_first_out", {
+        p_department: departmentId, p_first_out: body.firstOut, p_revision: body.revision,
+      });
+      if (error?.code === "42501") return privateJson({ error: "Inventory setup permission required." }, 403);
+      if (error?.code === "P0001") return privateJson({ error: error.message }, 409);
+      if (error) throw error;
+      if (data?.first_out !== body.firstOut) return privateJson({ error: "The switch was not confirmed. Refresh to see both engines." }, 503);
+      return privateJson({ firstOut: data.first_out, revision: data.revision });
+    }
 
     if (["adjust_stock", "create_notice", "create_work_order", "close_work_order", "update_work_order_status", "create_stock_item", "request_restock", "approve_restock", "fulfill_restock", "create_stock_lot"].includes(action)) {
       const requestId = clean(body.operationId, 80);
@@ -593,7 +613,7 @@ export async function POST(request: Request) {
         if(body.responseType!==undefined){
           if(!(drugModes as readonly unknown[]).includes(body.responseType)|| (body.responseType!=='pass_fail'&&quantity>100))return privateJson({error:'Choose a valid check entry. Reading-based items support quantities from 1 to 100.'},400);
           changes.response_type=body.responseType;
-          if(body.requiredFields!==undefined){if(!Array.isArray(body.requiredFields)||body.requiredFields.length>4||body.requiredFields.some((field:unknown)=>!itemCheckFields.some(([key])=>key===field)))return privateJson({error:'Choose valid required item fields.'},400);changes.check_fields=[...new Set(body.requiredFields)];}
+          if(body.requiredFields!==undefined){if(!Array.isArray(body.requiredFields)||body.requiredFields.length>itemCheckFields.length||body.requiredFields.some((field:unknown)=>!itemCheckFields.some(([key])=>key===field)))return privateJson({error:'Choose valid required item fields.'},400);changes.check_fields=[...new Set(body.requiredFields)];}
         }
       }else changes.parent_equipment_id=operation==='add'?container.id:null;
       const update=supabase.from('inventory_equipment').update(changes).eq('department_id',departmentId).eq('id',item.id).is('retired_at',null);
@@ -625,7 +645,7 @@ export async function POST(request: Request) {
         if(!parent||parent.apparatus_id!==compartment.apparatus_id||parent.compartment_id!==compartmentId||!['kit','bag','toolbox','container'].includes(parent.item_type)||['kit','bag','toolbox','container'].includes(clean(body.itemType,40)))return privateJson({error:'Choose an active container in the same compartment for this individual item.'},400);
       }
       if(!(drugModes as readonly unknown[]).includes(body.responseType||'pass_fail') || (body.parentEquipmentId&&body.responseType&&body.responseType!=='pass_fail'&&Number(body.quantityRequired)>100))return privateJson({error:'Choose a valid check entry and a quantity from 1 to 100 for reading-based items.'},400);
-      if(body.requiredFields!==undefined&&(!Array.isArray(body.requiredFields)||body.requiredFields.length>4||body.requiredFields.some((field:unknown)=>!itemCheckFields.some(([key])=>key===field))))return privateJson({error:'Choose valid required item fields.'},400);
+      if(body.requiredFields!==undefined&&(!Array.isArray(body.requiredFields)||body.requiredFields.length>itemCheckFields.length||body.requiredFields.some((field:unknown)=>!itemCheckFields.some(([key])=>key===field))))return privateJson({error:'Choose valid required item fields.'},400);
       const createAttemptId = clean(body.createAttemptId, 80).toLowerCase();
       if (createAttemptId && (!parentEquipmentId || !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(createAttemptId))) return privateJson({ error: 'Choose a valid contained-item create request.' }, 400);
       const record = {
@@ -741,7 +761,7 @@ export async function POST(request: Request) {
       try { if (body.weeklyRecurrence !== undefined) weeklyRecurrence = weeklyRecurrenceInput(body.weeklyRecurrence); }
       catch (caught) { return privateJson({ error: caught instanceof Error ? caught.message : "Review the weekly frequency." }, 400); }
       if(!(drugModes as readonly unknown[]).includes(body.responseType||'pass_fail') || (body.responseType==='equipment_readings'&&(!Number.isInteger(Number(body.quantityRequired))||Number(body.quantityRequired)>100||Number(body.quantityRequired)<1)))return privateJson({error:'Choose a valid check entry and a whole quantity from 1 to 100.'},400);
-      if(body.requiredFields!==undefined&&(!Array.isArray(body.requiredFields)||body.requiredFields.length>4||body.requiredFields.some((field:unknown)=>!itemCheckFields.some(([key])=>key===field))))return privateJson({error:'Choose valid required item fields.'},400);
+      if(body.requiredFields!==undefined&&(!Array.isArray(body.requiredFields)||body.requiredFields.length>itemCheckFields.length||body.requiredFields.some((field:unknown)=>!itemCheckFields.some(([key])=>key===field))))return privateJson({error:'Choose valid required item fields.'},400);
       const changes = {
         ...serviceSchedule,
         weekly_recurrence: weeklyRecurrence,
@@ -1005,6 +1025,13 @@ export async function POST(request: Request) {
       }
       const notes = clean(body.notes, 500) || null;
       const equipmentName = clean(equipment.name, 300);
+      const observation = vehicleReading(equipment.id, check.check_type);
+      if (observation) {
+        const saved = savedVehicleReading(observation, notes || "");
+        if (!saved.value || vehicleReadingResult(observation, saved.value) !== result) {
+          return privateJson({ error: `Enter the observed ${observation.label.toLowerCase()} and save the matching result.` }, 400);
+        }
+      }
       const isNumericReadingItem = ["numeric", "mileage", "quantity"].includes(equipment.response_type || "")
         || /\b(mileage|odometer)\b/i.test(equipmentName) || /\b(miles|milage|millage)\b/i.test(equipmentName);
       const numericReadingInput = body.numericReading;

@@ -1,5 +1,5 @@
 import { airCheckLines } from "./inventory-air-checks.ts";
-import { equipmentDueForCheck } from "./inventory-check-recurrence.ts";
+import { engineWeeklyRole, equipmentDueForCheck, matchesWeeklyRole, type EngineWeeklyRoles } from "./inventory-check-recurrence.ts";
 import { apparatusCheckRequired, chicagoCalendarDate, scheduledCheckCompleted } from "./lib/fleet-projections.ts";
 import { parseSavedTime } from "./workflow-status.ts";
 
@@ -13,6 +13,7 @@ type QueueRecords = {
   checkItems: Row[];
   scbaTemplates: Row[];
   scbaEntries: Row[];
+  engineRoles?: EngineWeeklyRoles | null;
 };
 export type RigJob = {
   type: CheckType;
@@ -57,6 +58,7 @@ export function rigQueue(data: QueueRecords, apparatusId: string, now = new Date
   const day = new Date(`${date}T12:00:00Z`).getUTCDay();
   const checks = data.checks.filter(row => row.apparatus_id === apparatusId);
   const equipment = data.equipment.filter(row => row.apparatus_id === apparatusId);
+  const role = engineWeeklyRole(rig.name, data.engineRoles);
   const airTemplate = data.scbaTemplates.find(row => row.apparatus_id === apparatusId && row.active !== false);
   const shown = new Set<string>();
 
@@ -69,7 +71,7 @@ export function rigQueue(data: QueueRecords, apparatusId: string, now = new Date
       pending: items.filter(row => row.result === "pending").length,
       total: items.length,
       configured: schedule ? type === "air_pack" ? airCheckLines(airTemplate, equipment, apparatusId).length
-        : equipment.filter(row => equipmentDueForCheck(row, type, now)).length : 0,
+        : equipment.filter(row => matchesWeeklyRole(row, type, role) && equipmentDueForCheck(row, type, now)).length : 0,
       dueTime: String(schedule?.end_time || "").slice(0, 5),
       signOutRequired: schedule?.require_officer_signoff === true,
     };
@@ -105,10 +107,11 @@ export function otherRigChecks(data: QueueRecords, apparatusId: string, now = ne
   const shown = new Set([...queue.due, ...queue.unfinished].map(job => job.type));
   const equipment = data.equipment.filter(row => row.apparatus_id === apparatusId && !row.retired_at);
   const template = data.scbaTemplates.find(row => row.apparatus_id === apparatusId && row.active !== false);
+  const role = engineWeeklyRole(rig.name, data.engineRoles);
   return (Object.keys(rigCheckLabels) as CheckType[]).flatMap(type => {
     if (shown.has(type) || !apparatusCheckRequired(rig.status, type)) return [];
     const configured = type === "air_pack" ? airCheckLines(template, equipment, apparatusId).length
-      : equipment.filter(row => equipmentDueForCheck(row, type, now)).length;
+      : equipment.filter(row => matchesWeeklyRole(row, type, role) && equipmentDueForCheck(row, type, now)).length;
     return configured ? [{ type, activeId: "", pending: 0, total: 0, configured, dueTime: "", signOutRequired: false }] : [];
   });
 }

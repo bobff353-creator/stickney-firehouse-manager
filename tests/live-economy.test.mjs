@@ -1,3 +1,4 @@
+import * as vehicleReadings from '../app/inventory-vehicle-readings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -106,7 +107,7 @@ test('Inventory confirms unchanged packets only after fresh scoped reads; change
     };return query;
   }};
   const api=compileRoute('app/api/operations/route.ts',{
-    '../../inventory-drug-model':inventoryDrugModel,
+    '../../inventory-vehicle-readings':vehicleReadings, '../../inventory-drug-model':inventoryDrugModel,
     '../../inventory-check-recurrence':inventoryRecurrence,
     '../../lib/supabase-server':{createInventorySupabaseClient:async()=>db},'../../inventory-air-input':{},'../../inventory-service-schedule':{},
     '../../lib/private-packet-response':{privatePacketResponse},

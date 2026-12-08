@@ -5,10 +5,15 @@ export type AirCheckLine = { section: "pack" | "rit" | "spare"; label: string; s
 export function airTemplateLines(template?: AirRow): AirCheckLine[] {
   if (!template || template.active === false) return [];
   const lines: AirCheckLine[] = [];
-  const add = (section: AirCheckLine["section"], label: string) => lines.push({ section, label, slot: `${section}:${label}`, equipment_id: null, asset_number: null, location: null });
+  const add = (section: AirCheckLine["section"], slotLabel: string, label = slotLabel) => lines.push({
+    section, label, slot: `${section}:${slotLabel}`, equipment_id: null, asset_number: null, location: null,
+  });
   if (Array.isArray(template.pack_positions)) template.pack_positions.forEach(label => add("pack", label));
   if (template.include_rit) add("rit", "R.I.T. Bag");
-  for (let index = 0; index < Number(template.spare_bottle_count || 0); index++) add("spare", `Spare #${index + 1}`);
+  const count = Number(template.spare_bottle_count || 0);
+  const labels = Array.isArray(template.spare_bottle_labels) && template.spare_bottle_labels.length === count
+    ? template.spare_bottle_labels : [];
+  for (let index = 0; index < count; index++) add("spare", `Spare #${index + 1}`, labels[index]);
   return lines;
 }
 
