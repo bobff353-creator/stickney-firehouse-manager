@@ -241,6 +241,31 @@ test('an available member without an optional profile receives a profile and cor
   }finally{await f.pg.close();}
 });
 
+test('Officer/AO requires full saved availability and acting clearance before applying rank priority',async()=>{
+  const f=await fixture();try{
+    await f.pg.exec(`INSERT INTO pay_scales VALUES('lt','Lieutenant');
+      UPDATE employees SET pay_scale_id='lt' WHERE id='a';
+      UPDATE employee_profiles SET acting_officer_eligible=1 WHERE employee_id='b';
+      UPDATE station_shift_slots SET role='Officer/AO';
+      INSERT INTO station_schedule_entries VALUES('tomorrow','2099-01-08','red-1'),('later','2099-01-09','red-1');
+      INSERT INTO station_shift_slots(id,entry_id,role) VALUES('second','tomorrow','Officer/AO'),('third','later','Officer/AO');
+      INSERT INTO station_shift_slots(id,entry_id,role,status,employee_id,start_time,end_time)
+        VALUES('existing','day','Engine Driver','filled','a','12:00','18:00');`);
+    await f.markAvailable('a');
+    await f.markAvailable('b');
+    await f.markAvailable('a','2099-01-08','06:00','11:00');
+    await f.markAvailable('b','2099-01-08');
+    await f.markAvailable('c','2099-01-09');
+    await f.claim('a','third');
+    const result=await f.run({endDate:'2099-01-09'});
+    assert.equal(result.assigned,2);
+    assert.equal(result.unfilled,1);
+    assert.deepEqual((await f.pg.query('SELECT id,employee_id FROM station_shift_slots ORDER BY id')).rows,[
+      {id:'existing',employee_id:'a'}, {id:'second',employee_id:'b'}, {id:'slot',employee_id:'a'}, {id:'third',employee_id:null},
+    ]);
+  }finally{await f.pg.close();}
+});
+
 test('previous-night booking prevents overlap even with saved availability',async()=>{
   const f=await fixture();try{
     await f.markAvailable();

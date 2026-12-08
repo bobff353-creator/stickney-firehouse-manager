@@ -12,11 +12,29 @@ test('availability and role eligibility are hard gates regardless of hours and r
   assert.equal(result[0].employeeId,'eligible');
   assert.equal(autoDistribute([shift('s')],[employee('a')],legacyWeights,{}).length,0);
 });
-test('fewer scheduled hours always beat rank, seniority and cross-training weights',()=>{
+test('fewer scheduled hours beat rank and seniority within the same priority tier',()=>{
   const junior=employee('junior',{hours:6,seniority:1});
   const senior=employee('senior',{hours:12,rank:'Chief',seniority:5000,crossTrained:true});
   assert.equal(autoDistribute([shift('s')],[senior,junior],legacyWeights,{s:['senior','junior']})[0].employeeId,'junior');
   assert.ok(compareDistributionCandidates(junior,senior)<0);
+});
+test('Officer/AO gives each specified officer rank priority over an acting firefighter',()=>{
+  const ao=employee('ao');
+  for(const rank of ['Lieutenant','Captain','Deputy Chief']) {
+    const officer=employee('officer',{rank,hours:60});
+    const eligibility={s:['ao','officer']};
+    assert.equal(autoDistribute([shift('s',{role:'Officer/AO'})],[ao,officer],legacyWeights,eligibility)[0].employeeId,'officer',rank);
+    assert.equal(autoDistribute([shift('s',{role:'Engine Driver'})],[ao,officer],legacyWeights,eligibility)[0].employeeId,'ao',rank);
+  }
+});
+test('Officer/AO balances hours within the officer tier and falls back when officers are booked',()=>{
+  const slot=shift('s',{role:'Officer/AO'});
+  const employees=[employee('ao'),employee('lt',{rank:'Lieutenant',hours:18}),employee('captain',{rank:'Captain',hours:30})];
+  const eligible={s:employees.map(member=>member.employeeId)};
+  const booking=(employeeId)=>({employeeId,date:slot.date,startTime:slot.startTime,endTime:slot.endTime});
+  assert.equal(autoDistribute([slot],employees,legacyWeights,eligible)[0].employeeId,'lt');
+  assert.equal(autoDistribute([slot],employees,legacyWeights,eligible,[booking('lt')])[0].employeeId,'captain');
+  assert.equal(autoDistribute([slot],employees,legacyWeights,eligible,[booking('lt'),booking('captain')])[0].employeeId,'ao');
 });
 test('equal hours use rank, then earlier start date, then deterministic final ties',()=>{
   const today='2026-09-17';
@@ -57,6 +75,8 @@ test('the screen explains the enforced order instead of offering misleading weig
   const ui=fs.readFileSync('app/station-scheduler.tsx','utf8');
   const screen=ui.slice(ui.indexOf('function DistributionScreen'),ui.indexOf('function RemindersScreen'));
   assert.ok(screen.indexOf('Fill the required role.')<screen.indexOf('Fewer scheduled hours first.'));
+  assert.ok(screen.indexOf('Officer/AO goes to eligible officers first.')>screen.indexOf('Fill the required role.'));
+  assert.ok(screen.indexOf('Officer/AO goes to eligible officers first.')<screen.indexOf('Fewer scheduled hours first.'));
   assert.ok(screen.indexOf('Fewer scheduled hours first.')<screen.indexOf('Rank, then seniority.'));
   assert.ok(screen.includes('Saved recurring assignments stay unchanged.'));
   assert.ok(!screen.includes('Save weights'));

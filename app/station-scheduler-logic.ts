@@ -243,10 +243,14 @@ export function distributionRankPriority(rank = ""): number {
   return 4;
 }
 
-/** Eligibility is a hard gate. Hours always precede rank, then start-date seniority. */
+/** Within the same priority tier, compare hours, rank, then start-date seniority. */
 export function compareDistributionCandidates(a: DistributionEmployee, b: DistributionEmployee) {
   return a.hours - b.hours || distributionRankPriority(a.rank) - distributionRankPriority(b.rank)
     || b.seniority - a.seniority || a.name.localeCompare(b.name) || a.employeeId.localeCompare(b.employeeId);
+}
+
+function officerPositionPriority(rank = "") {
+  return /^(lieutenant|captain|deputy\s+chief)$/i.test(rank.trim()) ? 0 : 1;
 }
 
 function distributionRolePriority(role: string) {
@@ -302,7 +306,8 @@ export function scoreCandidate(
 
 /**
  * Fill Officer/AO, Engine Driver, Ambulance Driver, then FF/Attendant within
- * each shift. Among eligible members prefer fewer scheduled hours, then rank
+ * each shift. For Officer/AO, eligible Lieutenants, Captains and Deputy Chiefs
+ * take priority. Within each tier prefer fewer scheduled hours, then rank
  * and earlier start-date seniority. Old numeric weights cannot override this.
  * Only overlapping work excludes a member, across existing bookings and slots
  * filled earlier in this run. Adjoining shifts do not overlap. Hours accrue so later
@@ -338,7 +343,12 @@ export function autoDistribute(
       .filter((e) => eligibleIds.has(e.employeeId)
         && !bookings.some(booking => booking.employeeId === e.employeeId && distributionOverlaps(slot, booking)));
     if (!candidates.length) continue;
-    const best = candidates.sort(compareDistributionCandidates)[0];
+    const best = candidates.sort((a, b) => {
+      const priority = slot.role === "Officer/AO"
+        ? officerPositionPriority(a.rank) - officerPositionPriority(b.rank)
+        : 0;
+      return priority || compareDistributionCandidates(a, b);
+    })[0];
     if (!best) continue;
     assignments.push({ slotId: slot.slotId, employeeId: best.employeeId, score: -best.hours, hours: slot.hours });
     bookings.push({ employeeId: best.employeeId, date: slot.date, startTime: slot.startTime, endTime: slot.endTime });

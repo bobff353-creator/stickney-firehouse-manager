@@ -1358,7 +1358,8 @@ function DistributionScreen({ data, act, busy, initialMonth, onReview }: { data:
         <h3>Assignment priority</h3>
         <ol>
           <li><strong>Fill the required role.</strong> Use only qualified members who marked themselves available for the entire shift. Fill Officer/AO → Engine Driver → Ambulance Driver → FF/Attendant.</li>
-          <li><strong>Fewer scheduled hours first.</strong> Compare shifts starting within the selected dates, including existing recurring shifts and assignments added during this run. Overlapping duplicate roles count once.</li>
+          <li><strong>Officer/AO goes to eligible officers first.</strong> Consider available Lieutenants, Captains, and Deputy Chiefs before considering firefighters cleared to act as officers. If no one in that first group can work the entire shift, consider other eligible members.</li>
+          <li><strong>Fewer scheduled hours first.</strong> Compare members in the same priority group using shifts starting within the selected dates, including existing recurring shifts and assignments added during this run. Overlapping duplicate roles count once.</li>
           <li><strong>Rank, then seniority.</strong> When hours are equal, use higher rank, then earlier department start date. A missing start date does not gain seniority.</li>
         </ol>
         <p className="muted">This order is fixed. Cross-training and old weight settings cannot override availability, qualifications, or hours balance. Paid hours and old manually entered hour totals are not used here.</p>
