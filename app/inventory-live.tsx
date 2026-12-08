@@ -14,7 +14,6 @@ import { RequiredConfirmation } from './required-confirmation';
 import InventoryVinProfile from "./inventory-vin-profile";
 import InventoryCapture from './inventory-capture';
 import { usePermissions, refreshPermissions } from "./use-permissions";
-import { portalPageUrl } from "./portal-navigation";
 import type { CheckType } from "./inventory-rig-queue";
 import { InventoryWorkIcon } from "./inventory-work-icon";
 import {
@@ -38,17 +37,6 @@ function replaceCheckAddress(apparatusId: string, type?: CheckType, resume?: str
   if (resume) url.searchParams.set("resume", resume);
   window.history.replaceState(null, "", url);
 }
-
-const inventorySections: Array<[View, string]> = [
-  ["due", "Due Now"],
-  ["fleet", "Apparatus checks"],
-  ["inventory", "Inventory counts"],
-  ["equipment", "Find equipment"],
-  ["air", "Air Packs & Bottles"],
-  ["reports", "Reports & approvals"],
-  ["service", "Repairs"],
-  ["stock", "Meds & Stock"],
-];
 
 const workspaceCopy: Record<View, { eyebrow: string; title: string; description: string }> = {
   apparatus: { eyebrow: "APPARATUS STATUS", title: "Apparatus status", description: "Saved service status, apparatus details, and check progress." },
@@ -634,17 +622,6 @@ export default function Inventory360({
     window.dispatchEvent(new Event("firehouse:inventory-refresh"));
     showToast("Refresh requested. Check each section’s connection status before relying on its records.");
   }
-  const departmentSummary = <details className="inventory-status-details" open={view === "fleet"}>
-    <summary>Department summary · apparatus &amp; unfinished checks</summary>
-    <div className="inventory-status-strip" aria-label="Inventory status summary">
-      <button type="button" onClick={() => openFleetFilter("in-service")}><strong>{inService}</strong><span>In service</span></button>
-      <button type="button" onClick={() => openFleetFilter("out-impaired")}><strong>{outOfService.length}</strong><span>Out / impaired</span></button>
-      <button type="button" onClick={() => setView("readiness")}><strong>{inventoryEvents.length}</strong><span>Readiness updates</span></button>
-      <button type="button" onClick={() => setView("fleet")}><strong>{fleetSummaryReady ? checksInProgress : "—"}</strong><span>All unfinished checks</span><small>All dates · includes Inventory counts</small></button>
-    </div>
-  </details>;
-  const moreInventoryTools = <details className="inventory-more-tools" open={['inventory','air','reports','stock','setup'].includes(view)}><summary>More tools</summary><nav className="inventory-section-nav" aria-label="More inventory tools">{[...inventorySections.filter(([id]) => ['inventory','air','reports','stock'].includes(id) || (view === "due" && ['fleet','equipment','service'].includes(id))), ...(canSetup ? [["setup","Setup"]] as Array<[View,string]> : [])].map(([id,label])=><button type="button" key={id} className={view===id?'active':''} aria-current={view===id?'page':undefined} onClick={()=>setView(id)}>{label}</button>)}</nav></details>;
-
   if (!accessAllowed) return (
     <main className="inventory-app-shell inventory-access-shell">
       <section className="content-card inventory-access-card" aria-labelledby="inventory-access-title">
@@ -724,26 +701,7 @@ export default function Inventory360({
         </>}
         {view === "due" && suiteState !== "ready" && <div className="inventory-priority-notice" role="status"><strong>{suiteState === "loading" ? "Apparatus service status is loading" : "Apparatus service status could not be refreshed"}</strong><span>{suite.apparatus.length ? "Last received apparatus records may be out of date." : "No apparatus service status has been verified in this view."} Required checks have their own connection status below.</span></div>}
         {view === "due" && outOfService.length > 0 && <div className="inventory-priority-notice" role="status"><div><strong>{outOfService.length} apparatus out of service or impaired{suiteState !== "ready" ? " · last received" : ""}</strong><span>{outOfService.map(unit => unit.call_sign || unit.unit_name).join(" · ")}</span></div><button type="button" onClick={() => openFleetFilter("out-impaired")}>Review apparatus status →</button></div>}
-        {view === "apparatus" ? departmentSummary : null}
-        {!crewFlow && <>
-        <label className="inventory-mobile-destination">What do you need to do?<select aria-label="Inventory workspace" value={view} onChange={event => setView(event.target.value as View)}>{inventorySections.map(([id,label]) => <option key={id} value={id}>{label}</option>)}{view === "readiness" && <option value="readiness">Items needing attention</option>}{canSetup && <option value="setup">Setup</option>}</select></label>
-        <nav className="inventory-section-nav" aria-label="Inventory sections">
-          {[
-            ...inventorySections.filter(([id]) => ['due','fleet','equipment','service'].includes(id)),
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={view === id ? "active" : ""}
-              aria-current={view === id ? "page" : undefined}
-              onClick={() => setView(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-        {moreInventoryTools}
-        </>}
+
       </section>
 
       {view !== "due" && view !== "check" && <EverydayGuide inventoryView={view}/>}
@@ -764,18 +722,6 @@ export default function Inventory360({
             duePrimaryAction={<button className="rig-check-writeup" type="button" onClick={reportRigProblem}>
               <InventoryWorkIcon name="repair" />{canManageRepairs ? "Write up a problem" : "Report a problem or view repairs"}
             </button>}
-            afterDueChecks={<>
-              <nav className="rig-check-links" aria-label="Shift tools">
-                {permissions.includes("daily_log.view") && <a href={portalPageUrl("/", "", "Daily Log")}>Daily Log · Officer sign-in/out</a>}
-                {permissions.includes("operations_board.view") && <a href={portalPageUrl("/", "", "Operations Board")}>Live Operations Board</a>}
-                <a href={portalPageUrl("/", "", "Dashboard")}>Portal home</a>
-              </nav>
-              {(canSetup || canManageRepairs) && <nav className="inventory-admin-shortcuts" aria-label="Inventory administration">
-                {canSetup && <button type="button" onClick={() => setView("setup")}>Setup</button>}
-                {canManageRepairs && <button type="button" onClick={() => setView("maintenance")}>Maintenance</button>}
-              </nav>}
-              <div className="inventory-secondary-tools">{departmentSummary}{moreInventoryTools}</div>
-            </>}
             canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup}
           />
         </section>
@@ -828,6 +774,11 @@ export default function Inventory360({
               <span>Digital twins linked</span>
               <strong>{twinState === "ready" ? linkedTwinCount : "-"}</strong>
               <small>Saved apparatus records only</small>
+            </button>
+            <button type="button" onClick={() => setView("fleet")}>
+              <span>Unfinished checks</span>
+              <strong>{fleetSummaryReady ? checksInProgress : "—"}</strong>
+              <small>All dates · includes inventory counts</small>
             </button>
             <button type="button" onClick={() => setView("readiness")}>
               <span>Inventory events</span>
@@ -944,7 +895,7 @@ export default function Inventory360({
           <InventoryOperations onRecords={receiveOperations} key={`${selectedApparatusId}-${selectedCheckType}-${selectedResumeId}`} view="check" onSetup={() => setView("setup")} onRepairs={() => setView("service")} onReports={id => setView("reports", id)} onBackToDue={() => setView("due")} initialApparatusId={selectedApparatusId} initialCheckType={selectedCheckType} initialResumeId={selectedResumeId} onCheckSubmitted={replaceCheckAddress} onCheckOpened={replaceCheckAddress} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
-      {(view === "due" || view === "check") && <EverydayGuide inventoryView={view}/>}
+      {view === "check" && <EverydayGuide inventoryView={view}/>}
 
       {view === "air" ? <section className="page air-equipment-page"><InventoryOperations onRecords={receiveOperations} view="air" onSetup={() => setView("setup")} onRepairs={() => setView("service")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section> : null}
 

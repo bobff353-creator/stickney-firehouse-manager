@@ -20,7 +20,7 @@ export function WorkspaceGuide({ page, backLabel, onBack, returnLabel, onReturn,
   const taskReturn = useWorkspaceTaskNavigation(page);
   const destination = taskReturn?.label || returnLabel || backLabel;
   const guideInPhoneHelp = page === "Scheduling" || page === "Field Preplans";
-  return <div className={`workspace-wayfinding no-print${page === "Dashboard" ? " home-wayfinding" : ""}${guideInPhoneHelp ? " compact-phone-wayfinding" : ""}`} data-test-safe>
+  return <div className={`workspace-wayfinding no-print${page === "Dashboard" ? " home-wayfinding" : ""}${guideInPhoneHelp ? " compact-phone-wayfinding" : ""}`} data-test-safe data-schedule-wayfinding={page === "Scheduling" || undefined} data-contextual-return={Boolean(taskReturn || returnLabel) || undefined}>
     {page !== "Dashboard" && <nav aria-label="Workspace navigation">
       {destination && <button type="button" disabled={taskReturn?.disabled} onClick={taskReturn?.onBack ?? (returnLabel && onReturn ? onReturn : onBack)}>← Back to {destination}</button>}
       <span className="workspace-section">{guide.group} →</span>
@@ -30,7 +30,7 @@ export function WorkspaceGuide({ page, backLabel, onBack, returnLabel, onReturn,
     </nav>}
     <div className="workspace-orientation-actions"><button type="button" onClick={() => toolsDialog.current?.showModal()}>All tools</button></div>
     {setupTools}
-    <details className="workspace-guide" key={page} onToggle={event => { if (!event.currentTarget.open) setHelpSection("Start & next"); }}>
+    {page !== "Daily Log" && <details className="workspace-guide" key={page} onToggle={event => { if (!event.currentTarget.open) setHelpSection("Start & next"); }}>
       <summary aria-label="Help: next steps, saving and notifications">Help</summary>
       <div className="workspace-help-content"><ScenarioHelp page={page}/><strong>{guide.purpose}</strong>
         <div className="workspace-help-tabs" role="group" aria-label="Help topics">{["Start & next", "Save & change", ...(setup.length ? ["Set up"] : []), "Notify", ...(connectionHelp ? ["Connection"] : [])].map(label => <button key={label} type="button" aria-pressed={helpSection === label} onClick={() => setHelpSection(label)}>{label}</button>)}</div>
@@ -46,8 +46,8 @@ export function WorkspaceGuide({ page, backLabel, onBack, returnLabel, onReturn,
         </div>
         {related.length > 0 && <div className="workspace-related"><span>Related work</span>{related.map(item => <button type="button" key={item} onClick={() => onNavigate(item)}>{portalPageLabel(item)} →</button>)}</div>}
       </div>
-    </details>
-    {!taskReturn && <EverydayGuide page={page}/>}
+    </details>}
+    {!taskReturn && page !== "Daily Log" && <EverydayGuide page={page}/>}
     <dialog ref={toolsDialog} className="workspace-tools-dialog" aria-labelledby="workspace-tools-title" onClick={event => { if (event.target === toolsDialog.current) toolsDialog.current?.close(); }}><header><div><h2 id="workspace-tools-title">Where do you want to go?</h2><p>Choose a task. Your current screen stays here until you choose.</p></div><button type="button" autoFocus onClick={() => toolsDialog.current?.close()}>Close tools</button></header><TaskDirectory allowedPages={allowedPages} onNavigate={item => { toolsDialog.current?.close(); onNavigate(item); }} /></dialog>
   </div>;
 }

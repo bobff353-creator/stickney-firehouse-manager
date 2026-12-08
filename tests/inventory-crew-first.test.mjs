@@ -6,14 +6,16 @@ const root = new URL("../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
 
 test("Inventory opens on crew work and keeps setup administrator-only", async () => {
-  const [shell, operations, permissions] = await Promise.all([
+  const [shell, operations, permissions, menu] = await Promise.all([
     read("app/inventory-live.tsx"),
     read("app/inventory-operations.tsx"),
     read("app/permissions.ts"),
+    read("app/inventory-workspace-navigation.tsx"),
   ]);
 
-  for (const label of ["Due Now", "Fleet", "Inventory", "Equipment", "Meds & Stock", "Repairs", "Setup"]) {
-    assert.match(shell, new RegExp(label.replace("&", "&")));
+  assert.match(shell, /Today’s checks/);
+  for (const label of ["Today", "Checks", "Equipment", "Meds & stock", "Repairs", "Setup"]) {
+    assert.ok(menu.includes(label), label);
   }
   assert.match(shell, /view === "setup" && canSetup/);
   assert.match(operations, /Choose a rig/);

@@ -660,3 +660,18 @@
   outline: 2px solid currentColor;
   outline-offset: -4px;
 }
+
+.inventory-app-shell .engine-order-disclosure {
+  border: 1px solid var(--border, #667d91);
+  border-radius: 12px;
+  padding: 0 12px;
+}
+.inventory-app-shell .engine-order-disclosure > summary {
+  min-height: 44px;
+  padding: 12px 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+.inventory-app-shell .engine-order-disclosure[open] > .engine-weekly-roles {
+  margin: 0 0 12px;
+}
