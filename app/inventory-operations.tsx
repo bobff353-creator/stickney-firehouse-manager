@@ -22,6 +22,7 @@ import { equipmentServiceSchedules, serviceDateLabel, serviceReminders, serviceS
 import { FormEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { inventoryPreviewItems } from "./inventory-preview";
+import { ambulanceJumpBagChecklist, checklistLocation } from "./inventory-check-containers";
 import { engineWeeklyRole, equipmentDueForCheck, matchesWeeklyRole, weeklyRecurrenceLabel, type EngineWeeklyRoles } from "./inventory-check-recurrence";
 import DrugCheckEditor from './inventory-drug-check';
 import {drugSchema,checkEntryOptions,itemCheckFields,type DrugResponse} from './inventory-drug-model';
@@ -1152,10 +1153,11 @@ export default function InventoryOperations({
   const submissionReview = inspectionReviewStatus(activeChecklistRows.length, pendingItems, unsavedCheck, Boolean(refreshError), Boolean(busy), canCheck);
   const completedItems = activeChecklistRows.length - pendingItems;
   const checkProgress = activeChecklistRows.length ? Math.round((completedItems / activeChecklistRows.length) * 100) : 0;
-  const checkCompartments = [...new Set(activeItems.map((item) => value(item, "compartment_label") || "Location not assigned"))];
+  const groupJumpBag = ambulanceJumpBagChecklist(apparatusById.get(selectedApparatusId)?.name, activeCheckType);
+  const checkCompartments = [...new Set(activeItems.map(item => checklistLocation(item, groupJumpBag)))];
   const sectionNames = activeCheckType === "air_pack" ? ["pack", "rit", "spare"] : checkCompartments;
   const checkSections = sectionNames.map(id => {
-    const rows = activeChecklistRows.filter(item => activeCheckType === "air_pack" ? value(item, "section") === id : (value(item, "compartment_label") || "Location not assigned") === id);
+    const rows = activeChecklistRows.filter(item => activeCheckType === "air_pack" ? value(item, "section") === id : checklistLocation(item, groupJumpBag) === id);
     return { id, label: activeCheckType === "air_pack" ? ({ pack: "SCBA packs", rit: "R.I.T. bag", spare: "Spare bottles" }[id] || id) : id, total: rows.length, pending: rows.filter(item => value(item, "result") === "pending").length };
   }).filter(section => section.total > 0);
   const checkId = value(activeCheck || {}, "id");
@@ -1176,16 +1178,16 @@ export default function InventoryOperations({
       || (checkResultFilter === "pending" && result === "pending")
       || (checkResultFilter === "failed" && failed)
       || (checkResultFilter === "completed" && result !== "pending" && !failed);
-    const compartment = value(item, "compartment_label") || "Location not assigned";
+    const compartment = checklistLocation(item, groupJumpBag);
     const matchesCompartment = checkCompartmentFilter === "all" || compartment === checkCompartmentFilter;
     const query = checkSearch.trim().toLowerCase();
-    const matchesSearch = !query || [value(item, "equipment_name"), compartment, value(item, "source_form")]
+    const matchesSearch = !query || [value(item, "equipment_name"), compartment, value(item, "compartment_label"), value(item, "source_form")]
       .some((field) => field.toLowerCase().includes(query));
     return matchesResult && matchesCompartment && matchesSearch;
   });
   const visibleCheckItemIds = new Set(filteredActiveItems.map(item => value(item, "id")));
   const groupedActiveItems = [...activeItems.reduce((groups, item) => {
-    const label = value(item, "compartment_label") || "Location not assigned";
+    const label = checklistLocation(item, groupJumpBag);
     const group = groups.get(label) || [];
     group.push(item);
     groups.set(label, group);
@@ -1852,12 +1854,12 @@ export default function InventoryOperations({
                       <div><span>LOCATION</span><h3>{label}</h3><small>{items.filter(item => visibleCheckItemIds.has(value(item, "id"))).length} shown</small></div>
                       {value(activeCheck, "check_type") === "inventory" && pendingStandardItems.length > 1 ? <button type="button" disabled={Boolean(busy) || !canCheck} onClick={() => setBulkPassGroup({ label, itemIds: pendingStandardItems.map((item) => value(item, "id")) })}>Review results for this location</button> : null}
                     </header>}
-                    <div className="check-location-items"><InventoryGroupedChecklist key={activeCheckId} items={items} equipment={data.equipment} visibleIds={visibleCheckItemIds} renderItem={item=>renderActiveItem(item)}/></div>
+                    <div className="check-location-items"><InventoryGroupedChecklist key={activeCheckId} items={items} equipment={data.equipment} groupJumpBag={groupJumpBag} visibleIds={visibleCheckItemIds} renderItem={item=>renderActiveItem(item)}/></div>
                   </section>
                 );
               }) : null}
               {!filteredActiveItems.length && <div className="ops-empty check-filter-empty"><strong>{!pendingItems && activeChecklistRows.length ? "All items have a saved result" : "No items match these filters"}</strong><p>{!pendingItems && activeChecklistRows.length ? "Review your results, then submit this check for administrator review below." : "Change the search, status, or location to see more checklist items."}</p><button type="button" onClick={() => { setCheckSearch(""); setCheckResultFilter(!pendingItems ? "all" : "pending"); setCheckCompartmentFilter("all"); }}>{!pendingItems && activeChecklistRows.length ? "Review all results" : "Clear filters"}</button></div>}
-              {currentSection !== "all" && !filteredActiveItems.some(item => (value(item, "compartment_label") || "Location not assigned") === currentSection) && filteredActiveItems.length > 0 && <div className="ops-empty"><strong>This section has no remaining items.</strong><p>Continue to the next section, or review the saved results here.</p><button type="button" onClick={() => setCheckResultFilter("all")}>Show saved results in this section</button></div>}
+              {currentSection !== "all" && !filteredActiveItems.some(item => checklistLocation(item, groupJumpBag) === currentSection) && filteredActiveItems.length > 0 && <div className="ops-empty"><strong>This section has no remaining items.</strong><p>Continue to the next section, or review the saved results here.</p><button type="button" onClick={() => setCheckResultFilter("all")}>Show saved results in this section</button></div>}
               </>}
               </div>
               <div hidden={currentSection !== "review"}>
@@ -1895,7 +1897,7 @@ export default function InventoryOperations({
         </section>
         {templateType === "weekly" && builderTask === "items" && selectedEquipment.some(item => meterTemplate(item.meter_template)) && <details className="ops-card"><summary>Gas meter checklist templates</summary>{selectedEquipment.filter(item => meterTemplate(item.meter_template)).map(item => <MeterTemplateEditor key={value(item,"id")} item={item} apparatus={value(selectedApparatus || {},"name")} onSave={saveMeterTemplate} />)}</details>}
         {builderTask === "preview" && !refreshError ? <section className="ops-card inventory-member-preview" aria-label="Read-only member checklist preview"><header><div><span>MEMBER PREVIEW · NO RECORDS CREATED</span><h2>{selectedApparatus ? value(selectedApparatus,"name") : "Apparatus"} · {formatStatus(templateType)}{templateType === "weekly" && roles && (selectedApparatus?.name === "1201" || selectedApparatus?.name === "1203") ? ` · ${roleLabel(selectedApparatus.name)}` : ""}</h2><p>Shows the saved template using the member checklist layout. Unsaved edits are not included. Result controls are disabled; this does not start or complete a check.</p></div><button type="button" onClick={() => changeBuilderTask(templateType === "air_pack" ? "scba" : "items")}>Back to editing</button></header>
-          {templateType === "air_pack" ? <div>{selectedScbaTemplate && value(selectedScbaTemplate,"apparatus_id") === selectedApparatusId && selectedScbaTemplate.active !== false ? <fieldset disabled className="inventory-preview-fieldset">{airCheckLines(selectedScbaTemplate, data.equipment, selectedApparatusId).map((entry, index) => ({ ...entry, id: `preview-air-${index}`, result: "pending" })).map(entry => <ScbaEntryEditor key={entry.id} entry={entry} busy={false} canCheck={false} onSave={async()=>false} />)}</fieldset> : <p>No saved air pack template for this apparatus.</p>}</div> : (() => { const items = inventoryPreviewItems(data.equipment.filter(item => matchesWeeklyRole(item, templateType, engineWeeklyRole(selectedApparatus?.name, roles))),data.compartments,selectedApparatusId,templateType); return items.length ? <div className="check-location-items"><InventoryGroupedChecklist items={items} equipment={data.equipment} preview renderItem={item=>renderActiveItem(item,true)}/></div> : <div className="ops-empty"><strong>No items on this saved checklist.</strong><p>Add an item or change its Required check parameters.</p></div>; })()}
+          {templateType === "air_pack" ? <div>{selectedScbaTemplate && value(selectedScbaTemplate,"apparatus_id") === selectedApparatusId && selectedScbaTemplate.active !== false ? <fieldset disabled className="inventory-preview-fieldset">{airCheckLines(selectedScbaTemplate, data.equipment, selectedApparatusId).map((entry, index) => ({ ...entry, id: `preview-air-${index}`, result: "pending" })).map(entry => <ScbaEntryEditor key={entry.id} entry={entry} busy={false} canCheck={false} onSave={async()=>false} />)}</fieldset> : <p>No saved air pack template for this apparatus.</p>}</div> : (() => { const items = inventoryPreviewItems(data.equipment.filter(item => matchesWeeklyRole(item, templateType, engineWeeklyRole(selectedApparatus?.name, roles))),data.compartments,selectedApparatusId,templateType); return items.length ? <div className="check-location-items"><InventoryGroupedChecklist items={items} equipment={data.equipment} groupJumpBag={ambulanceJumpBagChecklist(selectedApparatus?.name, templateType)} preview renderItem={item=>renderActiveItem(item,true)}/></div> : <div className="ops-empty"><strong>No items on this saved checklist.</strong><p>Add an item or change its Required check parameters.</p></div>; })()}
         </section> : null}
         <section className="ops-card location-approval-card" hidden={builderTask !== "approvals"}>
           <header><div><span>ADMIN · WRONG-LOCATION APPROVALS</span><h2>Confirm or deny reported equipment placements</h2></div><b>{pendingLocationChanges.length} pending</b></header>

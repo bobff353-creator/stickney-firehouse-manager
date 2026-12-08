@@ -2,9 +2,29 @@ import type {InventoryRow} from './inventory-index';
 const text=(row:InventoryRow|undefined,key:string)=>String(row?.[key]??'');
 const kinds=new Set(['bag','kit','toolbox','container']);
 export type ChecklistNode={key:string;label:string;row?:InventoryRow;container:boolean;children:ChecklistNode[]};
+const jumpBagSection = 'EMS Jump Bag · Fourth Shelf';
+const jumpBagPockets = new Map([
+ ['Jump Bag - Main Compartment', 'Main compartment'],
+ ['Jump Bag - Top Mesh Pouch', 'Top mesh pouch'],
+ ['Jump Bag - Small Side Pouch', 'Small side pouch'],
+ ['Jump Bag - Large Side Pouch 1', 'Large side pouch 1'],
+ ['Jump Bag - Large Side Pouch 2', 'Large side pouch 2'],
+]);
+const isJumpBagRow = (row?: InventoryRow) => text(row, 'compartment_label') === 'Fourth Shelf'
+ && text(row, 'equipment_name').toLowerCase() === 'jump bag';
+
+export function ambulanceJumpBagChecklist(unit: unknown, type: string) {
+ return type === 'inventory' && (unit === '1205' || unit === '1207');
+}
+
+export function checklistLocation(row: InventoryRow, groupJumpBag: boolean) {
+ const location = text(row, 'compartment_label');
+ return groupJumpBag && (jumpBagPockets.has(location) || isJumpBagRow(row))
+  ? jumpBagSection : location || 'Location not assigned';
+}
 
 /** Presentation only: retain every saved row/ID, including orphaned and legacy rows. */
-export function checklistContainers(rows:InventoryRow[],equipment:InventoryRow[]):ChecklistNode[]{
+export function checklistContainers(rows:InventoryRow[],equipment:InventoryRow[], groupJumpBag = false):ChecklistNode[]{
  const assets=new Map(equipment.map(row=>[text(row,'id'),row]));
  const linkedParents=new Set(equipment.filter(row=>{const parent=assets.get(text(row,'parent_equipment_id'));return parent&&text(parent,'id')!==text(row,'id')&&text(parent,'apparatus_id')===text(row,'apparatus_id')&&text(parent,'compartment_id')===text(row,'compartment_id');}).map(row=>text(row,'parent_equipment_id')));
  const containerKeys=new Set<string>();
@@ -23,7 +43,29 @@ export function checklistContainers(rows:InventoryRow[],equipment:InventoryRow[]
   if(!cycle){parent.set(node,target);target.container=true;}
  }
  for(const [child,target] of parent)target.children.push(child);
- return nodes.filter(node=>!parent.has(node));
+ const roots = nodes.filter(node => !parent.has(node));
+ if (!groupJumpBag) return roots;
+
+ // Aladtec lists the ambulance bag on the fourth shelf and its pockets as
+ // separate locations. Group the view without moving assets or changing results.
+ const jumpBag = roots.find(node => isJumpBagRow(node.row));
+ const pouches = new Map<string, ChecklistNode>();
+ const partOfBag = new Set<ChecklistNode>();
+ for (const root of roots) {
+  const pocket = jumpBagPockets.get(text(root.row ?? root.children[0]?.row, 'compartment_label'));
+  if (!pocket) continue;
+  const pouch = pouches.get(pocket) ?? {key:'ambulance-jump-bag:' + pocket,label:pocket,container:true,children:[]};
+  pouch.children.push(root);
+  pouches.set(pocket, pouch);
+  partOfBag.add(root);
+ }
+ if (!partOfBag.size) return roots;
+ const pockets = [...jumpBagPockets.values()].flatMap(pocket => pouches.get(pocket) ?? []);
+ const combined: ChecklistNode = jumpBag
+  ? {...jumpBag,label:jumpBagSection,container:true,children:[...jumpBag.children,...pockets]}
+  : {key:'ambulance-jump-bag',label:jumpBagSection,container:true,children:pockets};
+ const first = jumpBag ?? [...partOfBag][0];
+ return roots.flatMap(root => root === first ? [combined] : partOfBag.has(root) ? [] : [root]);
 }
 export function containedProgress(node:ChecklistNode):{total:number;pending:number}{
  return node.children.reduce((count,child)=>{const nested=containedProgress(child);return {total:count.total+(child.row?1:0)+nested.total,pending:count.pending+(child.row?.result==='pending'?1:0)+nested.pending};},{total:0,pending:0});

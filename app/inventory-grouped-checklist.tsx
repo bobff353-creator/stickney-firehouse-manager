@@ -2,11 +2,11 @@
 import {useMemo,useState,type ReactNode} from 'react';
 import {checklistContainers,containedProgress,type ChecklistNode} from './inventory-check-containers';
 import type {InventoryRow} from './inventory-index';
-export default function InventoryGroupedChecklist({items,equipment,preview=false,visibleIds,renderItem}:{items:InventoryRow[];equipment:InventoryRow[];preview?:boolean;visibleIds?:ReadonlySet<string>;renderItem:(row:InventoryRow)=>ReactNode}){
+export default function InventoryGroupedChecklist({items,equipment,preview=false,visibleIds,renderItem,groupJumpBag=false}:{items:InventoryRow[];equipment:InventoryRow[];preview?:boolean;visibleIds?:ReadonlySet<string>;renderItem:(row:InventoryRow)=>ReactNode;groupJumpBag?:boolean}){
  // Keep active editors in place if another administrator moves inventory mid-check.
  const [openedEquipment]=useState(()=>equipment.map(({id,name,item_type,parent_equipment_id,apparatus_id,compartment_id})=>({id,name,item_type,parent_equipment_id,apparatus_id,compartment_id}) as InventoryRow));
  const links=preview?equipment:openedEquipment;
- const nodes=useMemo(()=>checklistContainers(items,links),[items,links]);
+ const nodes=useMemo(()=>checklistContainers(items,links,groupJumpBag),[items,links,groupJumpBag]);
  const visible=(row:InventoryRow)=>!visibleIds||visibleIds.has(String(row.id));
  function subtreeVisible(node:ChecklistNode):boolean {
   return Boolean(node.row&&visible(node.row))||node.children.some(subtreeVisible);
