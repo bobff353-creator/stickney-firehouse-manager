@@ -660,3 +660,22 @@
   outline: 2px solid currentColor;
   outline-offset: -4px;
 }
+
+.rig-template-preview {
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rig-template-preview > button {
+  min-height: 44px;
+}
+
+.rig-template-preview > section {
+  padding-block-start: 0.5rem;
+}
+
+.rig-template-preview p,
+.rig-template-preview h4 {
+  margin-block: 0.5rem;
+}

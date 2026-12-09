@@ -54,6 +54,7 @@ import {
   removeObservationDraft,
 } from "../lib/observation-device";
 import RecordView from "./record";
+import { useWorkspaceViewState } from "../../workspace-view-state";
 import ImportTools,{HydrantLibrary} from "./import-tools";
 import Overview from './overview';
 import HydrantIcon from './hydrant-icon';
@@ -104,7 +105,17 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
   const [current, setCurrent] = useState<PlanRecord | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [hydrantSelection, setHydrantSelection] = useState<{ ownerId: string; ids: string[] } | null>(null);
+  const hydrantWorkList = user && hydrantSelection?.ownerId === user.id ? hydrantSelection.ids : [];
+  function changeHydrantWorkList(id: string) {
+    if (!user) return;
+    const ownerId = user.id;
+    setHydrantSelection(previous => {
+      const ids = previous?.ownerId === ownerId ? previous.ids : [];
+      return { ownerId, ids: ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id] };
+    });
+  }
+  const [filter, setFilter] = useWorkspaceViewState("preplans-list-status", "all");
   const [offlinePackets, setOfflinePackets] = useState<Packet[]>([]);
   const [toast, setToast] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
@@ -376,7 +387,7 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
   const visible = records.filter(
     (r) =>
       (page !== "review" || r.status === "review") &&
-      (filter === "all" ||
+      (page === "review" || filter === "all" ||
         (filter === "published"
           ? !!r.published
           : filter === "due"
@@ -609,7 +620,7 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
                   {deviceError}
                 </div>
               )}
-              {page === "hydrants" && user && <HydrantLibrary ownerId={user?.id||""}/>}
+              {page === "hydrants" && user && <HydrantLibrary key={user.id} ownerId={user.id} workList={hydrantWorkList} onToggleWorkList={changeHydrantWorkList}/>}
               {page === "imports" && user && canImport && <ImportTools onImported={load} onBusyChange={setImportBusy} onOpen={async id=>{try {const r=await request<{plan:PlanRecord}>("/api/arrival/plans/"+id);merge(r.plan);open(r.plan);}catch(e){notify((e as Error).message);}}} onStart={(v,id)=>{const planId="plan-"+id;const found=records.find(r=>r.id===planId);if(found){edit(found);return;}setDraft({id:planId,revision:null,kind:"quick",data:{...blankPlan(),scope:"quick",...v,imported:{recordId:id,sources:["Imported address"],importedAt:new Date().toISOString(),linkedHydrantIds:[]}}});}}/>}
               {(page === "observations" || page === "review") && (
                 <section className="panel observations-workspace">
@@ -737,7 +748,7 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
               )}
               {page === "overview" && <>
                 <header className="page-heading with-action"><div><h1>Maps & preplans</h1><p>Find a building, open its preplan, then read or update its details.</p></div><div className="action-group"><button className="btn" onClick={()=>navigate('preplans')}>{access.has('field_preplans.edit')?'Find or edit a preplan':'Find a preplan'}</button>{access.has('field_preplans.edit')&&<button className="btn primary" onClick={start}><Plus size={18}/>Add preplan</button>}</div></header>
-                <Overview records={records} loading={loading} signedIn={!!user} ownerId={user?.id||""} state={overview} onChange={setOverview} onOpen={r=>open(r,r.status==='review')} onObserve={addObservation}/>
+                <Overview records={records} loading={loading} signedIn={!!user} ownerId={user?.id||""} state={overview} onChange={setOverview} onOpen={r=>open(r,r.status==='review')} onObserve={addObservation} workList={hydrantWorkList} onToggleWorkList={user ? changeHydrantWorkList : undefined}/>
                 {localDrafts.length>0&&<div className="resume-strip"><span>{localDrafts.length} saved device {localDrafts.length===1?"draft":"drafts"}</span><button className="btn small" onClick={()=>navigate("preplans")}>Resume draft</button></div>}
               </>}
               {(page === "preplans" || page === "review") && (
@@ -792,6 +803,10 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
                     </section>
                   )}
                   <section className="panel">
+                    {page === "preplans" && <nav className="preplan-quick-views" aria-label="Preplan views">
+                      {[["all","All buildings"],["review","Needs review"],["due","Due for update"]].map(([id,label]) =>
+                        <button type="button" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
+                    </nav>}
                     <div className="list-toolbar">
                       <label className="search-field">
                         <Search size={18} />
@@ -827,7 +842,7 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
                         <RefreshCw size={18} />
                       </button>
                     </div>
-                    {!loading&&<p className="preplan-result-count" role="status">{visible.length} {visible.length===1?'building':'buildings'} shown{query?` for “${query}”`:''}{filter!=='all'?' · status filter applied':''}</p>}
+                    {!loading&&<p className="preplan-result-count" role="status">{visible.length} {visible.length===1?'building':'buildings'} shown{query?` for “${query}”`:''}{page==='preplans'&&filter!=='all'?' · status filter applied':''}</p>}
                     {loading ? (
                       <Empty title="Loading preplans…">
                         Getting your saved workspace.

@@ -1163,12 +1163,17 @@ export default function Respond({
         )
       : [],
     crewProgressActions = nextRespondActions(crewProgress?.status);
+  const latestCadUpdate = call && data?.cadUpdates.reduce<RespondData["cadUpdates"][number] | undefined>((latest, update) => {
+    const received = parseSavedTime(update.receivedAt);
+    return received && (!latest || received.getTime() > (parseSavedTime(latest.receivedAt)?.getTime() ?? 0)) ? update : latest;
+  }, undefined);
   const contextLine = <aside className={`respond-context-line${freshness.warning ? " stale" : ""}`} aria-label="Response context" role={freshness.warning ? "alert" : "status"}>
     <strong>{apparatus ? `Calls for apparatus ${apparatus}` : "Viewing all department calls"}</strong>
     <span>{call ? `Incident ${call.reportNumber} · ${call.callType || "Type not reported"}` : "No selected incident"}</span>
     <span className="respond-context-freshness">{freshness.label}</span>
     <span>Last successful update: {savedTimeLabel(lastRefresh, "not yet received")}{lastRefresh ? " Central" : ""}</span>
     <small>CAD delivery: {call?.receivedAt ? `last incident received ${savedTimeLabel(call.receivedAt)}` : "no incident receipt in this view"}. Upstream CAD connection is not independently verified.</small>
+    {latestCadUpdate && <span>Latest received CAD change · {latestCadUpdate.eventType || "Update"}{latestCadUpdate.status && ` · ${latestCadUpdate.status}`} · {savedTimeLabel(latestCadUpdate.receivedAt)} Central</span>}
     {call?.reportNumber && onNavigate && canOpenCommandBoard && <button type="button" disabled={!isOnline || respondSource !== "live" || Boolean(error)} onClick={() => onNavigate("Command Board", { incident: call.reportNumber })}>Open this call in Command Board</button>}
     {freshness.warning && <button type="button" onClick={() => void load()}>Retry updates</button>}
   </aside>;

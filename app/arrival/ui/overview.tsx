@@ -11,7 +11,7 @@ import HydrantIcon from './hydrant-icon';
 import {hydrantNotes} from '../lib/hydrant-display';
 import {footprintMetrics} from '../lib/footprint';
 const OverviewMap=lazy(()=>import('./overview-map'));
-export default function Overview({records,loading,signedIn,ownerId,state,onChange,onOpen,onObserve}:{records:PlanRecord[];loading:boolean;signedIn:boolean;ownerId:string;state:OverviewState;onChange:(s:OverviewState|((prev:OverviewState)=>OverviewState))=>void;onOpen:(r:PlanRecord)=>void;onObserve:(r:PlanRecord)=>void}){
+export default function Overview({records,loading,signedIn,ownerId,state,onChange,onOpen,onObserve,workList,onToggleWorkList}:{records:PlanRecord[];loading:boolean;signedIn:boolean;ownerId:string;state:OverviewState;onChange:(s:OverviewState|((prev:OverviewState)=>OverviewState))=>void;onOpen:(r:PlanRecord)=>void;onObserve:(r:PlanRecord)=>void;workList?:readonly string[];onToggleWorkList?:(id:string)=>void}){
  const [hydrants,setHydrants]=useState<HydrantRecord[]>([]),[error,setError]=useState(''),[hydrantLoading,setHydrantLoading]=useState(signedIn),[limited,setLimited]=useState(false);
  const searchInput=useRef<HTMLInputElement>(null);
  const load=useCallback(()=>{if(!signedIn)return;setHydrantLoading(true);setError('');request<{hydrants:HydrantRecord[];limited:boolean}>('/api/arrival/hydrants').then(r=>{setHydrants(r.hydrants);setLimited(r.limited);}).catch(e=>setError(e.message)).finally(()=>setHydrantLoading(false));},[signedIn]);
@@ -40,11 +40,15 @@ export default function Overview({records,loading,signedIn,ownerId,state,onChang
   {noMatches&&<div className="map-empty-actions"><p role="status">{filtered?'No matching records.':error||limited?'No records in the results loaded so far.':'No building or hydrant records to show.'}</p>{filtered&&<button type="button" className="btn small" onClick={clearFilters}>Clear filters</button>}</div>}
   <div className={'overview-content '+(selected?'has-selection':'')}>
    <div className="overview-results">{state.mode==='map'?<><Suspense fallback={<div className="overview-map map-loading" role="status">Loading map…</div>}><OverviewMap signedIn={signedIn} basemap={state.basemap} onBasemapChange={basemap=>patch({basemap})} fitKey={[state.query,state.filter,state.buildings,state.hydrants].join("|")} items={items} selected={selected?.id||null} onSelect={select} view={state.view} onViewChange={changeView}/></Suspense><div className="map-legend"><span>Counts: tap to zoom</span><span><i className="legend-building"/>Published</span><span><i className="legend-draft"/>Draft</span><span><i className="legend-review"/>For review</span><span><HydrantIcon size={15}/>Hydrant</span><span><i className="legend-out">×</i>Out of service</span></div><details className="hydrant-color-legend"><summary>Hydrant colors</summary><div><span>Recorded GPM:</span><span><i style={{background:'#d95e4d'}}/>Under 500</span><span><i style={{background:'#ed9a36'}}/>500–999</span><span><i style={{background:'#5aaa5c'}}/>1,000–1,499</span><span><i style={{background:'#3b9ddb'}}/>1,500+</span><span><i style={{background:'#e3bc35'}}/>Unknown</span></div></details>{unmapped>0&&<button className="map-unmapped" onClick={()=>patch({mode:'list'})}>{unmapped} {unmapped===1?'record needs':'records need'} a map location · View list <ArrowRight size={14}/></button>}</>:<div className="overview-list">{items.map(i=><button key={i.id} className={'overview-list-row '+(selected?.id===i.id?'selected':'')} aria-pressed={selected?.id===i.id} onClick={()=>select(i.id)}><span className={'list-kind '+(i.status==='Out of service'?'out':'')}>{i.kind==='building'?<Building2 size={19}/>:<HydrantIcon size={19}/>}</span><span><b>{i.name}</b><small>{i.address||'Address not recorded'}</small></span><span className="list-row-status">{i.status}{(i.plan?.published||i.plan?.working)?.footprint&&<small>~{Math.round(footprintMetrics((i.plan?.published||i.plan?.working)!.footprint!.rings).areaSqFt).toLocaleString()} sq ft footprint</small>}{!i.position&&<small>Location needed</small>}</span><ArrowRight size={17}/></button>)}</div>}</div>
-   {selected&&<Selection key={selected.id} ownerId={ownerId} onHydrantUpdate={h=>setHydrants(items=>items.map(old=>old.recordId===h.recordId?h:old))} item={selected} onClose={()=>patch({selected:null})} onOpen={onOpen} onObserve={onObserve}/>}
+   {selected&&<Selection key={selected.id} ownerId={ownerId} onHydrantUpdate={h=>setHydrants(items=>items.map(old=>old.recordId===h.recordId?h:old))} item={selected} onClose={()=>patch({selected:null})} onOpen={onOpen} onObserve={onObserve} workList={workList} onToggleWorkList={onToggleWorkList}/>}
   </div>
  </section>;
 }
-function Selection({item,onClose,onOpen,onObserve,ownerId,onHydrantUpdate}:{ownerId:string;onHydrantUpdate:(h:HydrantRecord)=>void;item:MapItem;onClose:()=>void;onOpen:(r:PlanRecord)=>void;onObserve:(r:PlanRecord)=>void}){
+export function HydrantWorkListButton({id,workList,onToggle}:{id:string;workList?:readonly string[];onToggle?:(id:string)=>void}) {
+  if (!onToggle) return null;
+  return <button type="button" className="btn small" onClick={()=>onToggle(id)}>{workList?.includes(id) ? "Remove from my list" : "Add to my service list"}</button>;
+}
+function Selection({item,onClose,onOpen,onObserve,ownerId,onHydrantUpdate,workList,onToggleWorkList}:{ownerId:string;onHydrantUpdate:(h:HydrantRecord)=>void;item:MapItem;onClose:()=>void;onOpen:(r:PlanRecord)=>void;onObserve:(r:PlanRecord)=>void;workList?:readonly string[];onToggleWorkList?:(id:string)=>void}){
  const canObserve=useArrivalAccess().has('field_preplans.edit');
  const r=item.plan,p=r?.published||r?.working,h=item.hydrant,photo=p?.photos.find(x=>x.side==='A')||p?.photos.find(x=>x.side==='Overview');
  return (
@@ -70,6 +74,7 @@ function Selection({item,onClose,onOpen,onObserve,ownerId,onHydrantUpdate}:{owne
    {h&&<>
     <div className={'map-hydrant-service '+(h.status==='Out of service'?'out':'')}><HydrantIcon size={20}/><b>{h.status}</b></div>
     <dl className="map-brief-facts"><div><dt>Reported flow</dt><dd>{h.reportedFlow===null?'Not recorded':h.reportedFlow.toLocaleString()+' GPM'}</dd></div></dl>
+    <HydrantWorkListButton id={h.recordId} workList={workList} onToggle={onToggleWorkList}/>
     <HydrantActions key={h.recordId} hydrant={h} ownerId={ownerId} onUpdate={onHydrantUpdate}/>
     {hydrantNotes(h.notes)&&<details><summary>Notes</summary><p className="map-source-notes">{hydrantNotes(h.notes)}</p></details>}
    </>}

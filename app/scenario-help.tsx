@@ -1,4 +1,28 @@
+"use client";
+import {useState} from 'react';
 import type {PortalPage} from './portal-navigation';
+
+const practice = {
+ Inventory: {
+  prompt: "Two checklist items are still pending. The last result you entered shows that the save was unconfirmed. What should you do next?",
+  options: ["Return to the unconfirmed item and retry the save", "Start a second check for the same rig", "Submit the check as complete"],
+  feedback: ["Correct. Keep your entry, confirm the save, and finish the remaining items before submitting.", "Resume the current check so the work you already entered stays together.", "Wait for all required items and confirmed saves before submitting."],
+ },
+ Scheduling: {
+  prompt: "You can work Tuesday from noon to 6 PM. How do you tell the scheduler?",
+  options: ["Save Tuesday as available from noon to 6 PM", "Leave Tuesday blank", "Offer a trade for Tuesday"],
+  feedback: ["Correct. The saved time tells staffing when you can work. Check My Shifts later for an actual assignment.", "A blank date gives staffing no availability to use.", "Trades are for shifts you already hold. Enter your availability for Tuesday instead."],
+ },
+} as const;
+
+export function WorkflowPractice({page}:{page:keyof typeof practice}) {
+ const [answer,setAnswer]=useState<number|null>(null);
+ const exercise=practice[page];
+ return <div className="scenario-guide"><p>{exercise.prompt}</p><div className="workspace-help-tabs" role="group" aria-label="Practice choices">
+  {exercise.options.map((option,index)=><button type="button" key={option} aria-pressed={answer===index} onClick={()=>setAnswer(index)}>{option}</button>)}
+ </div><p role="status">{answer===null?"Practice only. No check, shift or notification will be created.":exercise.feedback[answer]}</p>
+ {answer!==null&&<button type="button" onClick={()=>setAnswer(null)}>Try again</button>}</div>;
+}
 export default function ScenarioHelp({page}:{page:PortalPage}){const guides:Partial<Record<PortalPage,{title:string;steps:string[]}[]>>={
  'Daily Log':[{title:'Officer handoff · five-minute guide',steps:['Save the Daily Log and resolve any save conflict.','Open Review & hand off for the signed-in shift.','Load the read-only handoff preview; review missing sources and current pending work.','Review the existing staffing, checks and closing note yourself.','Sign out only after those checks are complete; the preview does not certify them.']}],
  Inventory:[{title:'Failed equipment check · five-minute guide',steps:['Open the item and review its existing linked repair before reporting again.','Choose Issue; record the actual finding and required photo.','Save and wait for confirmation. If unconfirmed, retain the entries and retry.','Open the saved repair ID to review assignment and service evidence.','For location bulk review, choose each individual result; unreviewed items stay pending.']}],

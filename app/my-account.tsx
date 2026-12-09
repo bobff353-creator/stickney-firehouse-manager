@@ -42,6 +42,7 @@ export default function MyAccount({ email, allowedPages, onNavigate, onPushSetti
   const recordLinks = [
     { page: "My Timesheet", label: "My Timesheet", description: "Review your recorded hours and correction requests." },
     { page: "Scheduling", label: "My schedule", description: "See assignments, saved availability, and shift requests." },
+    { page: "Training", label: "Training and credentials", description: "See training due, completed records, and credential proof in Training." },
   ] satisfies { page: PortalPage; label: string; description: string }[];
 
   return <section className="my-account" aria-labelledby="my-account-title">

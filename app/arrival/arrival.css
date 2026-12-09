@@ -5358,3 +5358,29 @@
   }
 }
 @media(max-width:760px){#portal-workspace .arrival-app .editor-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}#portal-workspace .arrival-app .editor-top>.save-state{grid-column:1/-1;grid-row:2}#portal-workspace .arrival-app .editor-top>.btn{font-size:13px;width:100%;padding:10px}#portal-workspace .arrival-app .page-heading.with-action>.action-group{display:flex;flex-wrap:wrap;gap:8px}}
+
+.arrival-app .preplan-quick-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0 0.75rem;
+}
+
+.arrival-app .preplan-quick-views button {
+  min-height: 44px;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid currentColor;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: inherit;
+}
+
+.arrival-app .preplan-quick-views button[aria-pressed="true"] {
+  background: #234971;
+  color: #fff;
+}
+
+.arrival-app .preplan-quick-views button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

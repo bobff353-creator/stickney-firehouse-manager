@@ -19,7 +19,7 @@ import { containDialogTab } from './dialog-keyboard';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { normalizeScheduleTime, scheduleTimeBlocks } from "./schedule-time";
-import { recurringShiftOccursOnDate } from "./station-scheduler-logic";
+import { distributionOverlaps, recurringShiftOccursOnDate } from "./station-scheduler-logic";
 import { expandAvailabilityDates } from "./availability-repeat";
 import { canRequestRole, memberShiftList, shiftTimeLabel, shiftHasNotStarted } from "./scheduler-member-view";
 import { calendarDayShifts, calendarShiftText } from './scheduler-calendar-view';
@@ -498,6 +498,16 @@ function CalendarScreen({ data, isAdmin, adminDayMode, setAdminDayMode, selected
     for (const slot of data.slots) grouped.set(slot.entryDate, [...(grouped.get(slot.entryDate) ?? []), slot]);
     return grouped;
   }, [data.slots]);
+  const assignedSlotsByEmployee = useMemo(() => {
+    const grouped = new Map<string, Slot[]>();
+    for (const slot of data.slots) {
+      if (slot.status !== "filled" || !slot.employeeId) continue;
+      const slots = grouped.get(slot.employeeId) ?? [];
+      slots.push(slot);
+      grouped.set(slot.employeeId, slots);
+    }
+    return grouped;
+  }, [data.slots]);
   const availabilityByDate = useMemo(() => {
     const grouped = new Map<string, Availability[]>();
     for (const row of data.availability) grouped.set(row.availabilityDate, [...(grouped.get(row.availabilityDate) ?? []), row]);
@@ -710,11 +720,22 @@ function CalendarScreen({ data, isAdmin, adminDayMode, setAdminDayMode, selected
                           employee.id !== slot.employeeId &&
                           !distributionConsent({ ...slot, shiftActive: shift?.active ?? 0 }, employee.id, data.availability, []),
                         ).map(employee => employee.id) : []);
+                        const availableForFullShift = eligibleEmployees.filter(employee => !unavailableIds.has(employee.id));
+                        const overlapCount = isAdmin && slot.status === "open" ? availableForFullShift.filter(employee =>
+                          (assignedSlotsByEmployee.get(employee.id) ?? []).some(other => other.id !== slot.id
+                            && distributionOverlaps({ date: slot.entryDate, startTime: slot.startTime, endTime: slot.endTime },
+                              { date: other.entryDate, startTime: other.startTime, endTime: other.endTime })),
+                        ).length : 0;
                         return (
                           <li key={slot.id} className={slot.status === "open" ? `open${award?.window === "overdue" ? " urgent" : ""}` : ""}>
                             <div className="scheduler-position-summary">
                               {slot.staffingReason && <small>{slot.staffingReason}</small>}
                               <span className="slot-role">{slot.role}{slot.isExtra ? <b className="one-day-badge">One-day position</b> : null}</span>
+                              {isAdmin && slot.status === "open" && <small>{!eligibleEmployees.length
+                                ? "No members have this qualification."
+                                : !availableForFullShift.length
+                                  ? "No qualified member has saved availability covering the full shift."
+                                  : `${availableForFullShift.length} qualified with full availability · ${overlapCount} with overlapping assignments in the loaded schedule`}</small>}
                               {isAdmin && !slot.isExtra ? <DaySlotTimeEditor key={`${slot.id}-${slot.startTime}-${slot.endTime}-${slot.hasTimeOverride}`} slot={slot} scheduledStart={shift?.startTime ?? "0600"} scheduledEnd={shift?.endTime ?? "0600"} act={act} busy={busy} /> : <span className="slot-time">{slot.startTime}–{slot.endTime}</span>}
                               {!isAdmin && <span className="slot-holder">{slot.status === "filled" ? employeeName(slot.employeeId) : (award ? windowLabel[award.window] : "Open")}</span>}
                             </div>

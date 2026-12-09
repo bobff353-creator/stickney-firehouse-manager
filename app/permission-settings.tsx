@@ -6,6 +6,7 @@ import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 
 type PermissionData = {
   revision: string | null;
+  audit?: Array<{ scope: "rank" | "employee"; subject: string; actor: string; savedAt: string }>;
   catalog: Array<{ key: string; label: string; group: string; required?: boolean; individualOnly?: boolean }>;
   ranks: string[];
   rankSettings: Record<string, string[]>;
@@ -81,6 +82,13 @@ export default function PermissionSettings({ canTestMember, initialTab, onTestEm
         <div className="permission-override-list">{filtered.map((permission) => { const effect = permission.required ? "allow" : data.overrides[employeeId]?.[permission.key] ?? "rank"; const baseAllowed = Boolean(selectedEmployee?.isAdmin) || (!permission.individualOnly && employeeRankPermissions.has(permission.key)); return <label key={permission.key}><span><b>{permission.label}</b><small>{permission.required ? "Required for every employee" : `${selectedEmployee?.isAdmin ? "Administrator default" : permission.individualOnly ? "Default (grant individually)" : "Rank"}: ${baseAllowed ? "Allowed" : "Not allowed"}`}</small></span><select value={effect} disabled={permission.required || !selectedEmployee || selectedEmployee.isOwner || saving || needsRefresh} onChange={(event) => { const next = { ...(data.overrides[employeeId] ?? {}) }; if (event.target.value === "rank") delete next[permission.key]; else next[permission.key] = event.target.value as "allow" | "deny"; setData({ ...data, overrides: { ...data.overrides, [employeeId]: next } }); }}><option value="rank">{selectedEmployee?.isAdmin ? "Use administrator default" : permission.individualOnly ? "Not allowed (default)" : "Use rank setting"}</option><option value="allow">Add permission</option><option value="deny">Remove permission</option></select></label>; })}</div>
         <footer className="admin-save-bar"><span role="status">{saving ? "Saving…" : dirty ? "Unsaved changes" : "No unsaved changes"}</span><div><button type="button" className="quiet-button" disabled={!dirty || saving || needsRefresh} onClick={() => changeContext(() => setMessage("Draft discarded. Saved access is unchanged."))}>Discard changes</button><button type="button" className="primary-action" disabled={saving || !data.revision || !dirty || needsRefresh || !selectedEmployee || selectedEmployee.isOwner} onClick={() => void save({ scope: "employee", employeeId, overrides: data.overrides[employeeId] ?? {} })}>Save employee exceptions</button></div></footer>
       </article>}
+      <details className="content-card"><summary>Recent permission changes</summary>
+        <p>Shows saves made through Permissions since change history was added.</p>
+        {data.audit?.length ? <ul>{data.audit.map(event => <li key={event.savedAt + event.subject}>
+          <strong>{event.scope === "rank" ? event.subject + " rank" : data.employees.find(employee => employee.id === event.subject)?.name ?? "Former member"}</strong>
+          {" · "}{new Date(event.savedAt).toLocaleString("en-US", { timeZone: "America/Chicago" })} Central · {event.actor}
+        </li>)}</ul> : <p>No changes recorded yet.</p>}
+      </details>
     </> : <article className="content-card test-member-card"><span className="test-badge">ADMINISTRATOR TEST TOOL</span><h2>Preview the portal as a member</h2><p>This changes what you see and does not sign you in as the employee. This is a read-only navigation preview, not a test of the employee’s real login, PIN, API access, or database access.</p><select aria-label="Member to preview" value="" onChange={(event) => onTestEmployee(data.employees.find((employee) => employee.id === event.target.value) ?? null)}><option value="">Choose a member…</option>{data.employees.map((employee) => <option value={employee.id} key={employee.id}>{employee.name} · {employee.rank}</option>)}</select><small>Use Exit test view to return to your administrator tools.</small></article>}
     {message && <div className="phone-message" role="status">{message}</div>}
   </section>;

@@ -1,7 +1,7 @@
 "use client";
 import { rigQueue, otherRigChecks, rigCheckLabels, rigReportsSavedToday, type CheckType, type RigJob } from "./inventory-rig-queue";
 import { InventoryWorkIcon } from "./inventory-work-icon";
-import ScenarioHelp from './scenario-help';
+import ScenarioHelp, {WorkflowPractice} from './scenario-help';
 import EquipmentContinuity from './equipment-continuity';
 import InventoryContainerContents from "./inventory-container-contents";
 import { isInventoryContainer } from './inventory-container-picker';
@@ -605,6 +605,7 @@ export default function InventoryOperations({
   const [relocationCompartmentId, setRelocationCompartmentId] = useState("");
   const [locationReviewNotes, setLocationReviewNotes] = useState<Record<string, string>>({});
   const [mountedSections, setMountedSections] = useState<{checkId:string; sections:string[]}>({checkId:'',sections:[]});
+  const [crewPreview, setCrewPreview] = useState<{ rig: string; type: CheckType } | null>(null);
   const equipmentFormRef = useRef<HTMLFormElement>(null);
   const equipmentEditorRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -1392,6 +1393,7 @@ export default function InventoryOperations({
     : undefined;
   function pickRig(id: string) {
     setDueRigId(id);
+    setCrewPreview(null);
     if (id) setPreviousDueRigId(id);
     setUnitSearch("");
     onRigSelected?.(id);
@@ -1413,6 +1415,7 @@ export default function InventoryOperations({
     const ordered = nextRigJob && jobs.includes(nextRigJob) ? [nextRigJob, ...jobs.filter(job => job !== nextRigJob)] : jobs;
     return <div className="rig-check-jobs">{ordered.map((job) => {
       const title = rigCheckLabels[job.type];
+      const previewOpen = crewPreview?.rig === dueRigId && crewPreview.type === job.type;
       const nextAction = checkNextAction(Boolean(job.activeId), job.total, job.pending);
       const dueTime = job.dueTime && new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" })
         .format(new Date(`1970-01-01T${job.dueTime}:00Z`));
@@ -1433,6 +1436,25 @@ export default function InventoryOperations({
         <button className="rig-check-job-action" type="button" aria-label={`${job.activeId && job.pending ? "Continue" : nextAction}: ${title}`} disabled={!canCheck || (!job.activeId && !job.configured)} onClick={() => onOpenUnit?.(dueRigId, job.type, job.activeId || undefined)}>
           {job.activeId ? job.pending ? "Continue" : nextAction : job.configured ? "Start" : "Needs setup"}
         </button>
+        {!job.activeId && job.configured > 0 && <div className="rig-template-preview">
+          <button type="button" aria-expanded={previewOpen} aria-label={`${previewOpen ? "Hide" : "View"} checklist: ${title}`}
+            onClick={() => setCrewPreview(previewOpen ? null : { rig: dueRigId, type: job.type })}>{previewOpen ? "Hide checklist" : "View checklist"}</button>
+          {previewOpen && <section aria-label={`${title} preview for ${dueRig?.name}`}>
+            <p>Read-only preview of the next new check.</p>
+            {job.type === "air_pack" ? (["pack", "rit", "spare"] as const).map(section => {
+              const lines = dueRigAirLines.filter(line => line.section === section);
+              if (!lines.length) return section === "spare" ? <p key={section}>This checklist has no spare bottles.</p> : null;
+              return <div key={section}><h4>{section === "pack" ? "SCBA packs" : section === "rit" ? "R.I.T. bag" : "Spare bottles"} ({lines.length})</h4><ul>{lines.map((line, index) => <li key={line.equipment_id || line.slot || index}>{line.label}</li>)}</ul></div>;
+            }) : <InventoryGroupedChecklist
+              items={inventoryPreviewItems(data.equipment.filter(item => matchesWeeklyRole(item, job.type, engineWeeklyRole(dueRig?.name, roles)) && equipmentDueForCheck(item, job.type, today)), data.compartments, dueRigId, job.type)}
+              equipment={data.equipment} groupJumpBag={ambulanceJumpBagChecklist(dueRig?.name, job.type)} preview
+              renderItem={item => {
+                const fields = drugSchema(item.drug_schema);
+                const perUnitExpiry = fields?.mode === "medication" || (fields?.mode === "equipment_readings" && fields.requiredFields?.includes("expiration_date"));
+                return <p><strong>{value(item, "equipment_name")}</strong> · {value(item, "compartment_label")}{Number(item.quantity_required) > 1 && ` · Quantity ${item.quantity_required}`}{perUnitExpiry && " · Record an expiration date for each unit"}</p>;
+              }} />}
+          </section>}
+        </div>}
       </article>;
     })}</div>;
   }
@@ -1599,7 +1621,7 @@ export default function InventoryOperations({
         <small>Department-wide saved records. Review the original issue and service status before use.</small>
       </section>}
           {afterDueChecks}
-          <details className="inventory-operating-summary"><summary>More status &amp; help · assets, repairs, supplies</summary><p>In progress includes unfinished apparatus and air-pack checks from all dates. Inventory counts are listed separately below. This screen checks for updates every {inventoryRefreshInterval(view) / 60_000} minutes while visible.</p>{onNavigate && <OperationsOverview data={data} onNavigate={onNavigate} delayed={Boolean(refreshError)} />}<section className="equipment-continuity"><ScenarioHelp page="Inventory"/></section></details>
+          <details className="inventory-operating-summary"><summary>More status &amp; help · assets, repairs, supplies</summary><p>In progress includes unfinished apparatus and air-pack checks from all dates. Inventory counts are listed separately below. This screen checks for updates every {inventoryRefreshInterval(view) / 60_000} minutes while visible.</p>{onNavigate && <OperationsOverview data={data} onNavigate={onNavigate} delayed={Boolean(refreshError)} />}<section className="equipment-continuity"><ScenarioHelp page="Inventory"/><details className="scenario-guide"><summary>Practice a check</summary><WorkflowPractice page="Inventory"/></details></section></details>
           <details className="ops-card service-reminders" aria-label="Service reminders">
             <summary>Equipment service reminders · {serviceReminders(data.equipment).length}</summary>
             <header><div><span>PLAN EQUIPMENT SERVICE</span><h2>Service reminders</h2></div></header>

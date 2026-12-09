@@ -16,8 +16,10 @@ const shared=load('app/server-permissions.ts',{'./permissions':catalog,'next/hea
 function fixture({admin=0,overrides={},linked=true,duplicate=false,email='member@example.invalid'}={}) {
   const employee={id:'test-member',name:'Fictional Member',email,rank:'Firefighter',isAdmin:admin,endDate:null};
   let revision='original'; const persisted=new Map(Object.entries(overrides)); let batches=0;
-  const query=(sql)=>{
+  const history=[];
+  const query=(sql,args)=>{
     if(sql.includes("key='permissions-revision'"))return[{value:revision}];
+    if(sql.includes('FROM workspace_review_audit'))return history.filter(row=>row.department===args[0]);
     if(sql.includes('FROM employee_permission_overrides'))return[...persisted].map(([permissionKey,effect])=>({employeeId:employee.id,permissionKey,effect}));
     if(sql.includes('FROM rank_permissions'))return[];
     if(sql.includes('FROM employees')) {
@@ -29,14 +31,16 @@ function fixture({admin=0,overrides={},linked=true,duplicate=false,email='member
     return[];
   };
   const db={prepare(sql){return{sql,args:[],bind(...args){this.args=args;return this;},expectChanges(n){this.requiredChanges=n;return this;},async first(){return query(sql,this.args)[0]??null;},async all(){return{results:query(sql,this.args)};},async run(){throw Error('No standalone writes expected');}};},async batch(statements){
-    batches++; const next=new Map(persisted); let changed=false;
+    batches++; const next=new Map(persisted); let changed=false; const addedHistory=[];
     for(const {sql,args}of statements){
       if(sql.startsWith('UPDATE system_meta')){if(args[0]!==revision)throw Error('SAVE_CONFLICT');}
       else if(sql.startsWith('INSERT INTO employee_permission_overrides')){if(next.get(args[1])!==args[2])changed=true;next.set(args[1],args[2]);}
       else if(sql.startsWith('DELETE FROM employee_permission_overrides')){changed=next.delete(args[1])||changed;}
+      else if(sql.startsWith('INSERT INTO workspace_review_audit')){if(changed)addedHistory.push({department:args[0],payload:args[3]});}
       else throw Error('Unexpected fixture write '+sql);
     }
     persisted.clear();for(const [k,v]of next)persisted.set(k,v);if(changed)revision+='-changed';
+    history.unshift(...addedHistory);
     return statements.map(()=>({success:true,meta:{changes:1}}));
   }};
   const bootstrap={ensureDatabase:async()=>db};
@@ -47,7 +51,7 @@ function fixture({admin=0,overrides={},linked=true,duplicate=false,email='member
   const hydrants=load('app/api/field-hydrants/route.ts',{...deps,'../../hydrant-flow':{},'../../hydrant-lifecycle':{}},'\nexport {access as testAccess};');
   const command=load('app/api/command-center/route.ts',{...deps,'../../command-center-analytics':{buildPayrollDetails:()=>[],buildStaffingDetails:()=>[]},'../../reporting-metrics':load('app/reporting-metrics.ts')});
   const legacySchedule=load('app/api/scheduling/route.ts',{...deps,'../../holidays':{},'../../schedule-eligibility':{},'../../schedule-generator':{},'../../schedule-time':{}});
-  const request=(method='GET',body)=>new Request('https://portal.test/api/permissions',{method,headers:{'oai-authenticated-user-email':employee.email,'content-type':'application/json',origin:'https://portal.test'},...(body?{body:JSON.stringify(body)}:{})});
+  const request=(method='GET',body)=>new Request('https://portal.test/api/permissions',{method,headers:{'oai-authenticated-user-email':employee.email,'x-department-id':'fixture','content-type':'application/json',origin:'https://portal.test'},...(body?{body:JSON.stringify(body)}:{})});
   return{employee,db,api,payroll,scheduler,hydrants,command,legacySchedule,request,persisted,get revision(){return revision;},get batches(){return batches;}};
 }
 
