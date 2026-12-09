@@ -1,7 +1,7 @@
 "use client";
 import { rigQueue, otherRigChecks, rigCheckLabels, rigReportsSavedToday, type CheckType, type RigJob } from "./inventory-rig-queue";
 import { InventoryWorkIcon } from "./inventory-work-icon";
-import ScenarioHelp, {WorkflowPractice} from './scenario-help';
+import { WorkflowPractice } from "./scenario-help";
 import EquipmentContinuity from './equipment-continuity';
 import InventoryContainerContents from "./inventory-container-contents";
 import { isInventoryContainer } from './inventory-container-picker';
@@ -39,7 +39,6 @@ import InventoryCheckJourney from "./inventory-check-journey";
 import { canSubmitInspection, initialCheckSection, inspectionReviewStatus, stockExpiryDays } from "./inventory-check-flow";
 import { assetAttention } from "./inventory-asset-attention";
 import { createInventorySaveReferences } from "./inventory-save-reference";
-import { OperationsOverview } from "./operations-overview";
 import { filterRepairOrders, filterStock, inventoryRefreshInterval, openRepair, recordedRepairCost, repairStage, stockAttention as stockAttentionState, stockGroups, type StockFilter } from "./inventory-workspace-filters";
 import "./inventory/workspace-improvements.css";
 
@@ -458,7 +457,6 @@ export default function InventoryOperations({
   onRecords,
   onNavigate,
   duePrimaryAction,
-  afterDueChecks,
 }: {
   view: OperationsView;
   onSetup: () => void;
@@ -487,7 +485,6 @@ export default function InventoryOperations({
   onBackToDue?: () => void;
   onNavigate?: (view: "equipment" | "service" | "stock") => void;
   duePrimaryAction?: ReactNode;
-  afterDueChecks?: ReactNode;
   onRecords?: (records: Pick<OperationsData, "equipment" | "checks" | "checkItems"> | null) => void;
 }) {
   const [data, setData] = useState<OperationsData>(emptyData);
@@ -1505,7 +1502,7 @@ export default function InventoryOperations({
     });
   }
 
-  if (loading) return <div className="inventory-ops"><div className="ops-state">Loading saved Inventory records…</div>{view === "due" && afterDueChecks}</div>;
+  if (loading) return <div className="inventory-ops"><div className="ops-state">Loading saved Inventory records…</div></div>;
   if ((error || refreshError) && !data.configured) {
     return (
       <div className="inventory-ops"><div className="ops-state ops-error" role="alert">
@@ -1514,12 +1511,12 @@ export default function InventoryOperations({
           {accessRequired ? <Link href="/">Return to department portal</Link> : null}
           <button type="button" onClick={() => void load()}>Try again</button>
         </div>
-      </div>{view === "due" && afterDueChecks}</div>
+      </div></div>
     );
   }
 
   return (
-    <div className="inventory-ops">{view !== "due" && !checkIsOpen && !submittedCheck && !initialRepairNotice && !maintenanceMode && view !== "builder" && <section className="equipment-continuity"><ScenarioHelp page="Inventory"/></section>}
+    <div className="inventory-ops">
       {view !== "due" && !checkIsOpen && !submittedCheck && !initialRepairNotice && !maintenanceMode && view !== "builder" && <p className="ops-refresh-status">Saved snapshot · checks for updates every {inventoryRefreshInterval(view) < 60_000 ? `${inventoryRefreshInterval(view) / 1000} seconds` : `${inventoryRefreshInterval(view) / 60_000} minutes`} while visible.{lastSyncedAt ? ` Last received ${formatDate(lastSyncedAt)}.` : " No successful receipt confirmed yet."}</p>}
       {message && !submittedCheck ? <div className="ops-message" role="status">{message}</div> : null}
       {saveReceipt && !submittedCheck && <div className="ops-save-receipt" role="status">Server confirmed {formatDate(saveReceipt.at)}{saveReceipt.reference && <small>Record: {saveReceipt.reference}</small>}<small>Saved results are not submission, approval, or confirmation that equipment is safe to use.</small></div>}
@@ -1549,7 +1546,6 @@ export default function InventoryOperations({
                 <div><small>Current rig</small><h2 id="rig-check-heading" tabIndex={-1}>{value(dueRig, "name")}</h2><p>{rigSubtitle(dueRig)}</p><p>{refreshError ? "Last received: " : ""}{dueRigRepairs} open work order{dueRigRepairs === 1 ? "" : "s"}</p></div>
                 <button type="button" onClick={() => pickRig("")}>Change rig</button>
               </div>
-              {dueEngine && engineRolesCard}
               {!showAllChecks && <>
                 <dl className="rig-check-summary" aria-label={refreshError ? "Last received check summary" : "Current rig check summary"}>
                   <div><dt>Due today</dt><dd>{rigWork.due.length}</dd></div>
@@ -1589,7 +1585,6 @@ export default function InventoryOperations({
                 </details>}
             </> : <>
               <h2 id="rig-picker-heading" tabIndex={-1}>Choose a rig</h2>
-              {engineRolesCard}
               {previousDueRig && <div className="rig-check-return"><p>Last selected: {value(previousDueRig, "name")}</p><button type="button" onClick={() => pickRig(previousDueRigId)}>Back to that rig</button></div>}
               {data.apparatus.length ? <>
                 <label className="rig-check-search">Find a rig<input type="search" value={unitSearch} onChange={event => setUnitSearch(event.target.value)} placeholder="Unit name, type, station, or status" /></label>
@@ -1620,8 +1615,15 @@ export default function InventoryOperations({
         {(urgentRepairCount > 0 || stockStatusCounts.expired > 0) && <div>{urgentRepairCount > 0 && <button type="button" disabled={!onNavigate} onClick={() => onNavigate?.("service")}>{urgentRepairCount} high / critical repair{urgentRepairCount === 1 ? "" : "s"} →</button>}{stockStatusCounts.expired > 0 && <button type="button" disabled={!onNavigate} onClick={() => onNavigate?.("stock")}>{stockStatusCounts.expired} suppl{stockStatusCounts.expired === 1 ? "y" : "ies"} with expired stock →</button>}</div>}
         <small>Department-wide saved records. Review the original issue and service status before use.</small>
       </section>}
-          {afterDueChecks}
-          <details className="inventory-operating-summary"><summary>More status &amp; help · assets, repairs, supplies</summary><p>In progress includes unfinished apparatus and air-pack checks from all dates. Inventory counts are listed separately below. This screen checks for updates every {inventoryRefreshInterval(view) / 60_000} minutes while visible.</p>{onNavigate && <OperationsOverview data={data} onNavigate={onNavigate} delayed={Boolean(refreshError)} />}<section className="equipment-continuity"><ScenarioHelp page="Inventory"/><details className="scenario-guide"><summary>Practice a check</summary><WorkflowPractice page="Inventory"/></details></section></details>
+          {engineRolesCard && <details className="engine-order-disclosure">
+            <summary>{canSetup && !refreshError ? "Change first-out engine" : "View first-out engine"}</summary>
+            {engineRolesCard}
+          </details>}
+          <details className="scenario-guide"><summary>Practice a check</summary><WorkflowPractice page="Inventory"/></details>
+        </>
+      ) : null}
+
+      {view === "equipment" && (
           <details className="ops-card service-reminders" aria-label="Service reminders">
             <summary>Equipment service reminders · {serviceReminders(data.equipment).length}</summary>
             <header><div><span>PLAN EQUIPMENT SERVICE</span><h2>Service reminders</h2></div></header>
@@ -1633,8 +1635,7 @@ export default function InventoryOperations({
             </article>)}</div>
             {!serviceReminders(data.equipment).length ? <p>No service reminders are due. Set an item’s service schedule under Asset details or Air Packs &amp; Bottles.</p> : null}
           </details>
-        </>
-      ) : null}
+      )}
 
       {view === "inventory" || (view === "builder" && builderTask === "schedules") ? (
         <>

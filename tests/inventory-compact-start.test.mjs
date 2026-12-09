@@ -24,7 +24,7 @@ const compile=path=>ts.transpileModule(readFileSync(new URL(path,import.meta.url
 function walk(node,parents=[],out=[]){if(Array.isArray(node)){node.forEach(item=>walk(item,parents,out));return out;}if(node&&typeof node==='object'){out.push({node,parents});walk(node.props?.children,[...parents,node],out);}return out;}
 const text=node=>Array.isArray(node)?node.map(text).join(''):node&&typeof node==='object'?text(node.props?.children):typeof node==='boolean'?'':String(node??'');
 
-function fixture({critical=true,loading=false,unavailable=false,equipmentRows,canLeave=true,selected=true}={}){
+function fixture({critical=true,loading=false,unavailable=false,equipmentRows,canLeave=true,selected=true,canSetup=true,outOfService=false}={}){
   let state=0,data;
   const navigations=[],opened=[];
   const react={useState(initial){const slot=state++;return[slot===0?data:slot===1?loading:slot===16&&unavailable?'Preview source unavailable':typeof initial==='function'?initial():initial,()=>{}];},useRef:initial=>({current:initial}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn(),useDeferredValue:value=>value};
@@ -35,14 +35,15 @@ function fixture({critical=true,loading=false,unavailable=false,equipmentRows,ca
   const target={exports:{}};
   mods['./inventory-location-filter']=locationFilters;
   new Function('require','module','exports','Date',compile('../app/inventory-operations.tsx'))(name=>mods[name]??{},target,target.exports,Clock);
-  const rig={id:'preview-engine',name:'Preview Engine',status:'in_service'};
-  data={...structuredClone(target.exports.emptyData),configured:!unavailable,apparatus:[rig],equipment:equipmentRows??[{id:'preview-radio',apparatus_id:rig.id,name:'Preview radio',compartment_label:'Preview shelf',check_types:['daily','inventory'],service_status:critical?'out_of_service':'in_service'}],
+  const rig={id:'preview-engine',name:'1203',status:'in_service'};
+  const reserve={id:'preview-reserve',name:'1201',status:outOfService?'out_of_service':'in_service'};
+  data={...structuredClone(target.exports.emptyData),configured:!unavailable,apparatus:[rig,reserve],engineRoles:{first_out:'1203',revision:4},equipment:equipmentRows??[{id:'preview-radio',apparatus_id:rig.id,name:'Preview radio',compartment_label:'Preview shelf',check_types:['daily','inventory'],service_status:critical?'out_of_service':'in_service'}],
     checks:[{id:'preview-daily',apparatus_id:rig.id,check_type:'daily',status:'in_progress',started_at:'2026-10-22T12:00:00Z'},{id:'preview-inventory',apparatus_id:rig.id,check_type:'inventory',status:'in_progress'}],
     checkItems:[{id:'preview-result',check_id:'preview-daily',equipment_id:'preview-radio',result:'pending'}],inspectionSchedules:[{id:'preview-schedule',apparatus_id:rig.id,check_type:'daily',day_of_week:5,active:true}],
     workOrders:critical?[{id:'preview-urgent',status:'open',priority:'high'},{id:'preview-closed',status:'closed',priority:'critical'}]:[],
     stock:critical?[{id:'preview-supply',name:'Preview supply',lot_id:'preview-expired',expires_at:'2020-01-01',quantity_on_hand:2},{id:'preview-zero',name:'Preview empty lot',lot_id:'preview-empty',expires_at:'2020-01-01',quantity_on_hand:0}]:[],
   };
-  const tree=target.exports.default({view:'due',initialDueRigId:selected?rig.id:'',afterDueChecks:jsx.jsx('nav',{'aria-label':'Preview secondary tools'}),onSetup(){},canCheck:true,onNavigate:view=>navigations.push(view),onOpenUnit:(id,type,resume)=>opened.push([id,type,resume])});
+  const tree=target.exports.default({view:'due',initialDueRigId:selected?rig.id:'',onSetup(){},canCheck:true,canSetup,onNavigate:view=>navigations.push(view),onOpenUnit:(id,type,resume)=>opened.push([id,type,resume])});
   return{tree,items:walk(tree),navigations,opened};
 }
 
@@ -52,14 +53,16 @@ test('Due Now picks a rig before showing due work and resumes the exact saved ch
   assert.ok(!unselected.items.some(({node})=>node.props?.id==='rig-due-heading'));
   const f=fixture();
   const card=f.items.find(({node})=>node.props?.className==='ops-card due-now-card rig-check-queue');
-  const summary=f.items.find(({node})=>node.props?.className==='inventory-operating-summary');
-  assert.ok(card);assert.ok(summary);assert.ok(f.items.indexOf(card)<f.items.indexOf(summary));
-  assert.ok(!summary.node.props.open,'noncritical overview starts closed');
+  const engineOrder=f.items.find(({node})=>node.props?.className==='engine-order-disclosure');
+  assert.ok(card);assert.ok(engineOrder);
+  assert.ok(f.items.indexOf(card)<f.items.indexOf(engineOrder),'first-out is below required checks');
+  assert.ok(!engineOrder.parents.includes(card.node),'first-out is not inside the rig header');
+  assert.ok(!engineOrder.node.props.open,'first-out starts collapsed');
+  assert.equal(f.items.some(({node})=>node.props?.className==='inventory-operating-summary'),false);
   assert.match(text(card.node),/Due checks/);assert.match(text(card.node),/Unfinished checks/);
   const resume=f.items.find(({node})=>node.type==='button'&&text(node)==='Continue');assert.ok(resume);assert.equal(resume.node.props.disabled,false);
   resume.node.props.onClick();assert.deepEqual(f.opened,[['preview-engine','daily','preview-daily']]);
   assert.ok(!card.parents.some(parent=>parent.type==='details'),'due work stays outside disclosures');
-  const secondary=f.items.find(({node})=>node.props?.['aria-label']==='Preview secondary tools');assert.ok(f.items.indexOf(card)<f.items.indexOf(secondary),'shell totals and other tools follow required check cards');
 });
 
 test('critical issues remain outside collapsed summaries and use department-wide, deduplicated source counts',()=>{
@@ -71,7 +74,7 @@ test('critical issues remain outside collapsed summaries and use department-wide
   assert.deepEqual(f.navigations,['service','stock']);
   const equipmentLink=walk(warning.node).find(({node})=>node.type==='a');
   assert.equal(equipmentLink.node.props.href,'/inventory?equipment=preview-radio');
-  assert.match(text(equipmentLink.node),/Preview radio/);assert.match(text(equipmentLink.node),/Preview Engine · Preview shelf/);assert.match(text(equipmentLink.node),/Out of service/);
+  assert.match(text(equipmentLink.node),/Preview radio/);assert.match(text(equipmentLink.node),/1203 · Preview shelf/);assert.match(text(equipmentLink.node),/Out of service/);
   const clear=fixture({critical:false});assert.ok(!clear.items.some(({node})=>node.props?.className==='inventory-priority-notice inventory-critical-work'),'absence of saved critical issues does not manufacture a warning');
   assert.ok(clear.items.some(({node})=>node.props?.className==='ops-card due-now-card rig-check-queue'));
 });
@@ -101,30 +104,53 @@ test('opening a warning record honors cancelled unsaved-work navigation',()=>{
   allowed.items.find(({node})=>node.props?.className==='inventory-critical-asset-link').node.props.onClick({preventDefault(){prevented=true;}});assert.equal(prevented,false);
 });
 
-test('loading and initial source failure retain the secondary inventory navigation',()=>{
+test('loading and initial source failure do not expose first-out controls or a false clear',()=>{
   for(const state of [{loading:true},{unavailable:true}]){
-    const f=fixture(state);assert.ok(f.items.some(({node})=>node.props?.['aria-label']==='Preview secondary tools'));
+    const f=fixture(state);assert.ok(!f.items.some(({node})=>node.props?.className==='engine-order-disclosure'));
     assert.ok(!f.items.some(({node})=>node.props?.className==='ops-card due-now-card rig-check-queue'),'no empty or ready due list is shown before source verification');
     assert.match(text(f.tree),state.loading?/Loading saved Inventory records/:/Preview source unavailable/);
   }
 });
 
-test('Due Now shell keeps out-of-service apparatus and source uncertainty visible outside its closed totals',()=>{
+test('Due Now shell keeps its apparatus menu and safety notices without duplicate footer links',()=>{
   const source=readFileSync(new URL('../app/inventory-live.tsx',import.meta.url),'utf8');
   const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   const render=sourceState=>{
     let state=0;
     const suite={configured:true,department:{id:'preview-department',name:'Preview department'},apparatus:[{id:'preview-oos',call_sign:'TEST 1',unit_name:'Preview Engine',status:'out_of_service'}],events:[]};
     const react={useState(initial){const slot=state++;return[slot===7?sourceState:slot===8?suite:typeof initial==='function'?initial():initial,()=>{}];},useRef:initial=>({current:initial}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn()};
-    const mods={react,'react/jsx-runtime':jsx,'./use-permissions':{usePermissions:()=>({verified:true,permissions:['inventory.view','inventory.check'],confirmation:{required:false}})},'./use-unsaved-work':{confirmLeavingWork:()=>true},'./portal-navigation':{portalPageUrl:()=>'/fixture-portal'}};
+    const Nav=()=>null, Guide=()=>null;
+    const mods={react,'react/jsx-runtime':jsx,'./inventory-workspace-navigation':{default:Nav},'./everyday-guide':{default:Guide},'./use-permissions':{usePermissions:()=>({verified:true,permissions:['inventory.view','inventory.check'],confirmation:{required:false}})},'./use-unsaved-work':{confirmLeavingWork:()=>true},'./portal-navigation':{portalPageUrl:()=>'/fixture-portal'}};
     const target={exports:{}};new Function('require','module','exports',code)(name=>mods[name]??{},target,target.exports);
-    return walk(target.exports.default({departmentId:'preview-department',departmentName:'Preview department',permissions:[]}));
+    return {items:walk(target.exports.default({departmentId:'preview-department',departmentName:'Preview department',permissions:[]})),Nav,Guide};
   };
-  const ready=render('ready'),dueChild=ready.find(({node})=>node.props?.view==='due'&&node.props?.afterDueChecks);assert.ok(dueChild,'secondary tools are passed to the position after required check cards');
-  const totals=walk(dueChild.node.props.afterDueChecks).find(({node})=>node.props?.className==='inventory-status-details');assert.ok(totals);assert.equal(totals.node.props.open,false);
-  const header=ready.find(({node})=>node.props?.className==='inventory-command-header');assert.ok(header);assert.ok(!walk(header.node).some(({node})=>node.props?.className==='inventory-status-details'),'totals do not push checks below the fold');
-  const mobile=ready.find(({node})=>node.props?.className==='mobile-nav');assert.equal(walk(mobile.node).find(({node})=>node.props?.['aria-current']==='page').node.props.children[1],'Today','mobile selection has an accessible current-page state');
-  assert.equal(walk(totals.node).filter(({node})=>node.type==='button').length,4,'all original summary actions remain available');
+  const {items:ready,Nav,Guide}=render('ready');
+  assert.equal(ready.filter(({node})=>node.type===Nav).length,1);
+  assert.equal(ready.filter(({node})=>node.type===Guide).length,0);
+  for (const name of ['inventory-secondary-tools','inventory-status-details','inventory-more-tools','rig-check-links','inventory-admin-shortcuts']) {
+    assert.ok(!ready.some(({node})=>node.props?.className===name),name);
+  }
+  const mobile=ready.find(({node})=>node.props?.className==='mobile-nav');assert.equal(walk(mobile.node).find(({node})=>node.props?.['aria-current']==='page').node.props.children[1],'Today');
   const priority=ready.find(({node})=>node.props?.className==='inventory-priority-notice');assert.ok(priority);assert.match(text(priority.node),/1 apparatus out of service or impaired/);assert.match(text(priority.node),/TEST 1/);assert.ok(!priority.parents.some(parent=>parent.type==='details'));
-  const failed=render('unavailable');assert.ok(failed.some(({node,parents})=>node.props?.className==='inventory-priority-notice'&&text(node).includes('could not be refreshed')&&!parents.some(parent=>parent.type==='details')));
+  const failed=render('unavailable').items;assert.ok(failed.some(({node,parents})=>node.props?.className==='inventory-priority-notice'&&text(node).includes('could not be refreshed')&&!parents.some(parent=>parent.type==='details')));
+});
+
+test('first-out is available in one place and keeps permission and out-of-service safeguards',()=>{
+  for (const selected of [false,true]) {
+    const f=fixture({selected});
+    const disclosure=f.items.filter(({node})=>node.props?.className==='engine-order-disclosure');
+    assert.equal(disclosure.length,1);
+    const nested=disclosure[0].node.props.children[1];
+    const card=nested.type(nested.props);
+    const change=walk(card).find(({node})=>node.type==='button');
+    assert.match(text(card),/First out · Engine 1203/);
+    assert.equal(text(change.node),'Move 1201 to first out');
+    assert.equal(change.node.props.disabled,false);
+  }
+  const down=fixture({outOfService:true}).items.find(({node})=>node.props?.className==='engine-order-disclosure').node.props.children[1];
+  assert.equal(walk(down.type(down.props)).find(({node})=>node.type==='button').node.props.disabled,true);
+  const member=fixture({canSetup:false}).items.find(({node})=>node.props?.className==='engine-order-disclosure').node;
+  assert.match(text(member.props.children[0]),/View first-out engine/);
+  const readOnly=member.props.children[1];
+  assert.ok(!walk(readOnly.type(readOnly.props)).some(({node})=>node.type==='button'));
 });

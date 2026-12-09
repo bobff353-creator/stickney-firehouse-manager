@@ -23,7 +23,7 @@ import PortalToolDirectory from "./components/PortalToolDirectory";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import { WorkspaceViewMemory, restoreWorkspaceScroll } from "./workspace-view-state";
 import { portalParentPage } from "./portal-navigation";
-import { WorkspaceGuide } from "./portal-wayfinding";
+import { WorkspaceReturn } from "./portal-wayfinding";
 import AdminTools from "./admin-tools";
 import { inventoryAdminDestination } from "./admin-tasks";
 import { portalWorkflows } from "./portal-workflows";
@@ -851,6 +851,10 @@ export default function PayrollApp({
   const canOpenAccount = visibleNav.includes("My Account");
   const homePage = visibleFeaturedNav[0]?.page ?? visibleNav[0] ?? "My Timesheet";
   const parentPage = portalParentPage(activeNav, homePage, visibleNav);
+  const priorWorkspace = workspaceTrail.at(-1);
+  const returnWorkspace = priorWorkspace && priorWorkspace.page !== activeNav &&
+    (priorWorkspace.page === "Task Queue" || Object.keys(priorWorkspace.record).length > 0)
+    ? priorWorkspace : null;
   useEffect(() => () => restoreScrollRef.current?.(), []);
   useEffect(() => {
     lastPageUrlRef.current = window.location.href;
@@ -1091,7 +1095,8 @@ export default function PayrollApp({
       <a className="portal-skip-link" href="#portal-workspace">Skip to workspace</a>
       <section key={`${access.identity}:${access.revision}:${access.permissions.join(",")}:${activeNav}`} id="portal-workspace" data-page={activeNav} tabIndex={-1} className={`workspace${!["Dashboard", "Operations Board", "Respond", "Daily Log", "Scheduling", "Field Preplans", "Road Closures", "Command Board"].includes(activeNav) ? " bento-rest" : ""}${testMember ? " testing-member-view" : ""}`} onClickCapture={(event) => { if (testMember && (event.target as HTMLElement).closest("button,input,select,textarea") && !(event.target as HTMLElement).closest(".test-view-banner,[data-test-safe],[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }} onSubmitCapture={(event) => { if (testMember && !(event.target as HTMLElement).closest("[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }} onChangeCapture={(event) => { if (testMember && !(event.target as HTMLElement).closest(".test-view-banner,[data-test-safe],[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }}>
         {!tvMode && <nav className="crew-primary-nav" aria-label="Primary crew navigation" data-test-safe>{visibleFeaturedNav.map(item => <button key={item.page} type="button" aria-current={activeNav === item.page ? "page" : undefined} onClick={() => navigate(item.page)}>{item.label}</button>)}<button type="button" onClick={() => setDesktopMenuHidden(false)}>More</button></nav>}
-        {!tvMode && <WorkspaceGuide page={activeNav} home={homePage} allowedPages={visibleNav} permissions={testMember ? [] : viewerPermissions} backLabel={activeNav !== homePage ? portalPageLabel(parentPage) : undefined} onBack={() => { const prior = workspaceTrail[workspaceTrail.length - 1]; navigate(parentPage, undefined, prior?.page === parentPage); }} returnLabel={workspaceTrail.length && workspaceTrail[workspaceTrail.length - 1].page !== parentPage && workspaceTrail[workspaceTrail.length - 1].page !== activeNav ? portalPageLabel(workspaceTrail[workspaceTrail.length - 1].page) : undefined} onReturn={() => { const prior = workspaceTrail[workspaceTrail.length - 1]; if (prior) navigate(prior.page, prior.record, true); }} onNavigate={navigate} setupTools={!tvMode && !testMember && !["Scheduling", "Field Preplans", "Safety Inspections", "Command Board"].includes(activeNav) && <AdminTools page={activeNav} permissions={viewerPermissions} allowedPages={visibleNav} onNavigate={navigate} />} />}
+        {!tvMode && <WorkspaceReturn page={activeNav} returnLabel={returnWorkspace ? portalPageLabel(returnWorkspace.page) : undefined} onReturn={() => { if (returnWorkspace) navigate(returnWorkspace.page, returnWorkspace.record, true); }} />}
+        {!tvMode && !testMember && !["Scheduling", "Field Preplans", "Safety Inspections", "Command Board"].includes(activeNav) && <AdminTools page={activeNav} permissions={viewerPermissions} allowedPages={visibleNav} onNavigate={navigate} />}
 
         {navigationNotice && <div className="error-banner" role="alert">{navigationNotice}</div>}
         {department?.isolated && data && !data.payScales.some(scale => scale.regularRate > 0) && <div className="phone-message" role="status">This is a separate department workspace. No employees or operating records were copied. Configure your department’s pay rates and payroll rules before entering payroll.</div>}

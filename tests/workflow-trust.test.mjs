@@ -46,7 +46,7 @@ test('completion and safe navigation remain distinct from saves',()=>{
   assert.match(log,/useWorkspaceViewState\("daily-log-date"/);
   assert.match(log,/Review &amp; hand off/);
   assert.match(log,/disabled=\{saving \|\| dirty \|\| saveError \|\| !isOnline\}/);
-  assert.match(guide,/returnLabel && onReturn \? onReturn : onBack/);
+  assert.match(guide,/const action = task\?\.onBack \|\| onReturn/);
   assert.doesNotMatch(guide,/onNavigate\(home\)/);
   assert.match(inv,/id="check-completion"/);assert.match(inv,/action: "complete_check"/);
   assert.match(respond,/Upstream CAD connection is not independently verified/);

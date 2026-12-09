@@ -112,3 +112,6 @@
   .app-shell:not(.sidebar-collapsed):not(.tv-shell) .topbar .profile {min-width:0}
   .app-shell:not(.sidebar-collapsed):not(.tv-shell) .topbar .profile-copy {max-width:96px;min-width:0;white-space:normal;overflow-wrap:anywhere}
 }
+
+.workspace-context-return {margin-bottom:12px}
+.workspace-context-return button {min-height:44px;max-width:100%;white-space:normal}
