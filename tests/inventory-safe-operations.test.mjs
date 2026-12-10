@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 const migration=fs.readFileSync(new URL('../supabase/migrations/20261005151249_inventory_phase_two_safe_operations.sql',import.meta.url),'utf8');
 const stockMigration=fs.readFileSync(new URL('../supabase/migrations/20261005154554_inventory_stock_setup_and_restock_atomic.sql',import.meta.url),'utf8');
-const crewReportMigration=fs.readFileSync(new URL('../supabase/migrations/20261209000000_inventory_crew_problem_reports.sql',import.meta.url),'utf8');
+const crewReportMigration=fs.readFileSync(new URL('../supabase/migrations/20261210041833_inventory_crew_problem_reports.sql',import.meta.url),'utf8');
 const dept='14a76771-4c24-481b-8def-e6cce005c17b';
 const foreign='00000000-0000-4000-8000-000000000099';
 const user='00000000-0000-4000-8000-000000000002';
