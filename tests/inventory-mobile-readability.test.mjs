@@ -33,17 +33,19 @@ test("inventory uses its own full-width shell instead of the portal sidebar grid
   assert.match(styles, /\.inventory-app-shell \{ display: block; width: 100%; min-width: 0; min-height: 100vh; \}/);
 });
 
-test("inventory uses one clear workspace header and section bar", async () => {
-  const [styles, inventory] = await Promise.all([
-    readFile(new URL("../app/inventory/inventory.css", import.meta.url), "utf8"),
+test("inventory uses one clear workspace header and responsive workspace navigation", async () => {
+  const [styles, inventory, navigation] = await Promise.all([
+    readFile(new URL("../app/inventory/watchline-workspace.css", import.meta.url), "utf8"),
     readFile(new URL("../app/inventory-live.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/inventory-workspace-navigation.tsx", import.meta.url), "utf8"),
   ]);
 
   assert.match(inventory, /className="inventory-command-hero"/);
-  assert.match(inventory, /aria-label="Inventory sections"/);
+  assert.match(inventory, /<InventoryWorkspaceNavigation/);
+  assert.match(navigation, /aria-label="Apparatus workspaces"/);
   assert.match(inventory, /Saved department records · refresh to check for changes/);
-  assert.match(styles, /\.inventory-section-nav\{/);
-  assert.match(styles, /\.inventory-command-hero\{/);
+  assert.match(styles, /\.inventory-workspace-navigation \{ position:sticky/);
+  assert.match(styles, /\.inventory-command-hero \{/);
 });
 
 test("inventory keeps desktop labels readable and removes the phone stock-table overflow", async () => {

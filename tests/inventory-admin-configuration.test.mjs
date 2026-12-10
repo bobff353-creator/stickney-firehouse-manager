@@ -9,6 +9,7 @@ const portal = await readFile(new URL("../app/payroll-app.tsx", import.meta.url)
 const menu = await readFile(new URL("../app/portal-menu-items.ts", import.meta.url), "utf8");
 const styles = await readFile(new URL("../app/inventory/inventory.css", import.meta.url), "utf8");
 const adminStyles = await readFile(new URL("../app/inventory/apparatus-admin.css", import.meta.url), "utf8");
+const adminNavigation = await readFile(new URL("../app/inventory-admin-navigation.tsx", import.meta.url), "utf8");
 
 test("crew apparatus navigation is distinct from Live Operations without changing Inventory routes", () => {
   assert.match(layout, /Inventory & Apparatus Checks/);
@@ -20,7 +21,7 @@ test("crew apparatus navigation is distinct from Live Operations without changin
 
 test("admin configuration exposes vehicle, check, and equipment location controls", () => {
   for (const label of ["Apparatus & locations", "Checklists & schedules", "Equipment & kits", "Air packs & bottles", "Medication & stock", "Work orders", "Preventive maintenance", "Fleet settings"]) {
-    assert.ok(shell.includes(label), label);
+    assert.ok(adminNavigation.includes(label), label);
   }
   assert.match(shell, /<label>VIN<input name="vin"/);
   assert.match(operations, /Check schedules/);

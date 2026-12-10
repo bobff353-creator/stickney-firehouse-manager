@@ -2,6 +2,7 @@
 import { rigQueue, otherRigChecks, rigCheckLabels, rigReportsSavedToday, type CheckType, type RigJob } from "./inventory-rig-queue";
 import { InventoryWorkIcon } from "./inventory-work-icon";
 import { WorkflowPractice } from "./scenario-help";
+import InventoryChecklistLibrary from "./inventory-checklist-library";
 import InventoryCrewProblem from "./inventory-crew-problem";
 import EquipmentContinuity from './equipment-continuity';
 import InventoryContainerContents from "./inventory-container-contents";
@@ -433,6 +434,7 @@ export default function InventoryOperations({
   view,
   onSetup,
   setupSection,
+  adminWorkspace = false,
   initialApparatusId = "",
   initialDueRigId = "",
   initialEquipmentId = "",
@@ -461,6 +463,7 @@ export default function InventoryOperations({
 }: {
   view: OperationsView;
   onSetup: () => void;
+  adminWorkspace?: boolean;
   setupSection?: "equipment" | "checks" | "settings";
   initialApparatusId?: string;
   initialDueRigId?: string;
@@ -556,7 +559,9 @@ export default function InventoryOperations({
   const [repairEquipment, setRepairEquipment] = useState<Row | null>(null);
   const [setupSearch, setSetupSearch] = useState("");
   const [setupLocation, setSetupLocation] = useState({rigId:'',locationId:'',containerId:''});
-  const [builderTask, setBuilderTask] = useState("items");
+  const [builderTask, setBuilderTask] = useState(setupSection === "checks" ? "library" : "items");
+  const [stockSetupDirty, setStockSetupDirty] = useState(false);
+  const [stockWorkspace, setStockWorkspace] = useState<"supplies" | "add" | "requests">("supplies");
   const [showAllTemplateItems, setShowAllTemplateItems] = useState(false);
   const [scheduleFilter, setScheduleFilter] = useState({rig:'',type:''});
   const [setupLimit, setSetupLimit] = useState(24);
@@ -589,6 +594,7 @@ export default function InventoryOperations({
   const [maintenanceApparatusId, setMaintenanceApparatusId] = useState(maintenanceMode && initialApparatusId ? initialApparatusId : "all");
   const [maintenanceSection, setMaintenanceSection] = useState<"history" | "open" | "reminders">("history");
   const [repairSearch, setRepairSearch] = useState("");
+  const [unassignedOnly, setUnassignedOnly] = useState(false);
   const [repairApparatus, setRepairApparatus] = useState("all");
   const [repairFilter, setRepairFilter] = useState("open");
   const [repairPriority, setRepairPriority] = useState("all");
@@ -1152,7 +1158,7 @@ export default function InventoryOperations({
     return draft.value !== saved.value || draft.comments !== saved.comments;
   });
   const unsavedCheck = unsavedReadings || unsavedScba || unsavedMeters || unsavedVehicleReadings;
-  useUnsavedWork(setupEntryDirty || unsavedCheck || workOrderDirty || noticeSaveState === "unsaved" || noticeSaveState === "failed" || (equipmentDraft.dirty && equipmentDraft.id === value(editingEquipment || {},'id')), Boolean(busy) || noticeSaveState === "saving");
+  useUnsavedWork(stockSetupDirty || setupEntryDirty || unsavedCheck || workOrderDirty || noticeSaveState === "unsaved" || noticeSaveState === "failed" || (equipmentDraft.dirty && equipmentDraft.id === value(editingEquipment || {},'id')), Boolean(busy) || noticeSaveState === "saving");
   const pendingItems = activeChecklistRows.filter((item) => value(item, "result") === "pending").length;
   const submissionReview = inspectionReviewStatus(activeChecklistRows.length, pendingItems, unsavedCheck, Boolean(refreshError), Boolean(busy), canCheck);
   const completedItems = activeChecklistRows.length - pendingItems;
@@ -1303,7 +1309,7 @@ export default function InventoryOperations({
       .map(item => value(item, "parent_equipment_id")).filter(Boolean),
   );
   const setupItems = view === "builder" && builderTask === "items" ? setupLocationFilter.items.filter(item => {
-    if (!showAllTemplateItems && !checklistParentIds.has(value(item, "id")) && !(Array.isArray(item.check_types) && item.check_types.includes(templateType))) return false;
+    if (setupSection !== "equipment" && !showAllTemplateItems && !checklistParentIds.has(value(item, "id")) && !(Array.isArray(item.check_types) && item.check_types.includes(templateType))) return false;
     if (setupQuery && ![item.name, item.barcode, item.compartment_label].some(field => String(field || "").toLowerCase().includes(setupQuery))) return false;
     return !duplicatesOnly || selectedEquipment.some(other => other.id !== item.id && other.compartment_id === item.compartment_id && value(other, "name").trim().toLowerCase() === value(item, "name").trim().toLowerCase());
   }) : [];
@@ -1311,6 +1317,9 @@ export default function InventoryOperations({
   const entryLocation = setupEntry.rig === selectedApparatusId && selectedCompartments.some(item => value(item, "id") === setupEntry.compartment)
     ? setupEntry.compartment : "";
   const containerKinds = ["kit", "bag", "toolbox", "container"];
+  const listedKits = setupSection === "equipment" && builderTask === "kits" ? selectedEquipment.filter(item =>
+    !item.parent_equipment_id && isInventoryContainer(item, data.equipment)
+    && (!setupQuery || [item.name, item.compartment_label].some(field => String(field || "").toLowerCase().includes(setupQuery)))) : [];
   const setupContainers = data.equipment.filter(item => value(item, "apparatus_id") === selectedApparatusId
     && value(item, "compartment_id") === entryLocation && !item.retired_at && !item.parent_equipment_id
     && containerKinds.includes(value(item, "item_type")));
@@ -1320,6 +1329,18 @@ export default function InventoryOperations({
   }
   const entryParent = entryLocation && setupContainers.some(item => value(item, "id") === setupEntry.parent) ? setupEntry.parent : "";
   const entryKind = entryParent || setupEntry.rig !== selectedApparatusId ? "individual" : setupEntry.kind;
+  function openChecklist(type: string, destination: "items" | "scba" | "schedules") {
+    if (!confirmLeavingWork()) return;
+    setSetupEntryDirty(false);
+    setTemplateType(type);
+    setSetupLimit(24);
+    setShowAllTemplateItems(false);
+    setSetupSearch("");
+    setDuplicatesOnly(false);
+    setSetupLocation({ rigId: selectedApparatusId, locationId: "", containerId: "" });
+    if (destination === "schedules") setScheduleFilter({ rig: selectedApparatusId, type });
+    changeBuilderTask(destination);
+  }
   function startSetupEntry(compartment: string, parent = "") {
     if (setupEntryDirty && !confirmLeavingWork()) return;
     equipmentFormRef.current?.reset();
@@ -1346,8 +1367,11 @@ export default function InventoryOperations({
   const maintenanceOrders = useMemo(() => data.workOrders.filter((item) => maintenanceApparatusId === "all" || value(item, "apparatus_id") === maintenanceApparatusId), [data.workOrders, maintenanceApparatusId]);
   const visibleMaintenanceHistory = maintenanceMode ? maintenanceOrders.filter(item => normalizedRepairStatus(item) === "closed") : maintenanceOrders;
   const maintenanceSchedules = maintenanceMode ? equipmentServiceSchedules(data.equipment).filter(({ item }) => maintenanceApparatusId === "all" || item.apparatus_id === maintenanceApparatusId) : [];
-  const filteredRepairs = filterRepairOrders(data.workOrders, { query: repairSearch, apparatus: repairApparatus, status: repairFilter, priority: repairPriority }).filter(item=>!linkedRepairId||value(item,'id')===linkedRepairId);
   const openRepairs = data.workOrders.filter(openRepair);
+  const unassignedRepairs = openRepairs.filter(item => !item.assigned_to && !value(item, "assigned_employee_ids") && !value(item, "assigned_employee_names"));
+  const unassignedRepairIds = new Set(unassignedRepairs.map(item => value(item,"id")));
+  const filteredRepairs = filterRepairOrders(data.workOrders, { query: repairSearch, apparatus: repairApparatus, status: repairFilter, priority: repairPriority })
+    .filter(item => (!linkedRepairId || value(item,"id") === linkedRepairId) && (!unassignedOnly || unassignedRepairIds.has(value(item,"id"))));
   const openEquipmentIds = useMemo(() => new Set([...data.exceptions, ...data.workOrders.filter(openRepair)].filter(row => !["resolved", "cancelled"].includes(value(row, "status"))).map(row => value(row, "equipment_id")).filter(Boolean)), [data.exceptions, data.workOrders]);
   const attentionForAsset = (item: Row) => assetAttention(item, Date.now(), openEquipmentIds.has(value(item, "id")));
   const dueEquipment = useMemo(() => new Set(serviceReminders(data.equipment).map(({ item }) => value(item, "id"))), [data.equipment]);
@@ -1525,7 +1549,10 @@ export default function InventoryOperations({
     event.preventDefault();
     const form = event.currentTarget;
     void action(name, payload).then((saved) => {
-      if (saved) form.reset();
+      if (saved) {
+        form.reset();
+        if (name === "stock") setStockSetupDirty(false);
+      }
     });
   }
 
@@ -1955,11 +1982,40 @@ export default function InventoryOperations({
         <>
         {!setupSection && engineRolesCard}
         <section ref={builderTopRef} className="ops-card inventory-builder-toolbar">
-          <header><h2>{setupSection === "equipment" ? "Equipment & kits" : "Checklists & schedules"}</h2></header>
-          <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setSetupEntryDirty(false); setSelectedApparatusId(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label><label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setSetupEntryDirty(false);setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label></div>
-          <nav className="inventory-task-nav" aria-label="Checklist administration tasks">{[["items",setupSection === "checks" ? "Checklist items" : "Find or edit items"],["add",setupSection === "checks" ? "Add checklist item" : "Add item"],["schedules","Check schedules"],["scba","Air pack setup"],["approvals",`Location requests (${pendingLocationChanges.length})`],["preview","Member preview"]].filter(([id]) => !setupSection || (setupSection === "checks" ? ["items", "add", "schedules", "scba", "preview"].includes(id) : ["items", "add", "approvals", "preview"].includes(id))).map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => changeBuilderTask(id)}>{label}</button>)}</nav>
+          <header><h3>{setupSection === "equipment" ? "Find equipment by rig" : "Choose checklist scope"}</h3></header>
+          <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setSetupEntryDirty(false); setSelectedApparatusId(event.target.value); onRigSelected?.(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label>{setupSection !== "equipment" && builderTask !== "library" && <label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setSetupEntryDirty(false);setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}</div>
+          <nav className="inventory-task-nav" aria-label="Checklist administration tasks">{[["library","Checklist library"],["items",setupSection === "checks" ? "Checklist items" : "Equipment directory"],["kits","Kits & containers"],["add",setupSection === "checks" ? "Add checklist item" : "Add item"],["schedules","Check schedules"],["scba","Air pack setup"],["approvals",`Location requests (${pendingLocationChanges.length})`],["preview","Member preview"]].filter(([id]) => !setupSection ? id !== "library" && id !== "kits" : (setupSection === "checks" ? ["library", "items", "add", "schedules", "scba", "preview"].includes(id) : ["items", "kits", "add", "approvals"].includes(id))).map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => changeBuilderTask(id)}>{label}</button>)}</nav>
         </section>
-        {templateType === "weekly" && builderTask === "items" && selectedEquipment.some(item => meterTemplate(item.meter_template)) && <details className="ops-card"><summary>Gas meter checklist templates</summary>{selectedEquipment.filter(item => meterTemplate(item.meter_template)).map(item => <MeterTemplateEditor key={value(item,"id")} item={item} apparatus={value(selectedApparatus || {},"name")} onSave={saveMeterTemplate} />)}</details>}
+        {setupSection === "checks" && builderTask === "library" && selectedApparatus && <InventoryChecklistLibrary
+          rig={value(selectedApparatus, "name")}
+          rows={inspectionTypes.map(([id, name]) => {
+            const windows = data.inspectionSchedules.filter(row => row.apparatus_id === selectedApparatusId && row.check_type === id);
+            const items = id === "air_pack" ? (selectedScbaTemplate && selectedScbaTemplate.active !== false
+              ? airCheckLines(selectedScbaTemplate, data.equipment, selectedApparatusId).length : 0)
+              : inventoryPreviewItems(selectedEquipment.filter(item => matchesWeeklyRole(item, id, engineWeeklyRole(selectedApparatus.name, roles))), data.compartments, selectedApparatusId, id).length;
+            return { id, name, items, activeWindows: windows.filter(row => row.active !== false).length, savedWindows: windows.length };
+          })}
+          onEdit={type => openChecklist(type, type === "air_pack" ? "scba" : "items")}
+          onSchedule={type => openChecklist(type, "schedules")}
+        />}
+        {setupSection === "equipment" && builderTask === "kits" && <section className="ops-card setup-kit-directory">
+          <header><h3>Kits, bags & tool boxes</h3></header>
+          <label>Find a container<input type="search" value={setupSearch} onChange={event => setSetupSearch(event.target.value)} placeholder="Name or compartment" /></label>
+          <div className="setup-library-rows">{listedKits.map(item => {
+            const id = value(item, "id");
+            const contents = selectedEquipment.filter(child => child.parent_equipment_id === id).length;
+            return <article key={id} className="setup-library-row">
+              <div><h4>{value(item, "name")}</h4><p>{value(item, "compartment_label") || "Location not recorded"} · {contents} inside</p></div>
+              <div className="setup-library-actions">
+                <button type="button" onClick={() => openEquipmentEditor(item, "contents")} aria-label={`Manage contents of ${value(item, "name")}`}>View contents</button>
+                {selectedCompartments.some(location => location.id === item.compartment_id) && containerKinds.includes(value(item, "item_type")) &&
+                  <button type="button" className="ops-primary" onClick={() => startSetupEntry(value(item, "compartment_id"), id)} aria-label={`Add item to ${value(item, "name")}`}>Add item inside</button>}
+              </div>
+            </article>;
+          })}</div>
+          {!listedKits.length && <p role="status">No containers match this rig and search.</p>}
+        </section>}
+        {setupSection !== "equipment" && templateType === "weekly" && builderTask === "items" && selectedEquipment.some(item => meterTemplate(item.meter_template)) && <details className="ops-card"><summary>Gas meter checklist templates</summary>{selectedEquipment.filter(item => meterTemplate(item.meter_template)).map(item => <MeterTemplateEditor key={value(item,"id")} item={item} apparatus={value(selectedApparatus || {},"name")} onSave={saveMeterTemplate} />)}</details>}
         {builderTask === "preview" && !refreshError ? <section className="ops-card inventory-member-preview" aria-label="Read-only member checklist preview"><header><div><span>MEMBER PREVIEW · NO RECORDS CREATED</span><h2>{selectedApparatus ? value(selectedApparatus,"name") : "Apparatus"} · {formatStatus(templateType)}{templateType === "weekly" && roles && (selectedApparatus?.name === "1201" || selectedApparatus?.name === "1203") ? ` · ${roleLabel(selectedApparatus.name)}` : ""}</h2><p>Shows the saved template using the member checklist layout. Unsaved edits are not included. Result controls are disabled; this does not start or complete a check.</p></div><button type="button" onClick={() => changeBuilderTask(templateType === "air_pack" ? "scba" : "items")}>Back to editing</button></header>
           {templateType === "air_pack" ? <div>{selectedScbaTemplate && value(selectedScbaTemplate,"apparatus_id") === selectedApparatusId && selectedScbaTemplate.active !== false ? <fieldset disabled className="inventory-preview-fieldset">{airCheckLines(selectedScbaTemplate, data.equipment, selectedApparatusId).map((entry, index) => ({ ...entry, id: `preview-air-${index}`, result: "pending" })).map(entry => <ScbaEntryEditor key={entry.id} entry={entry} busy={false} canCheck={false} onSave={async()=>false} />)}</fieldset> : <p>No saved air pack template for this apparatus.</p>}</div> : (() => { const items = inventoryPreviewItems(data.equipment.filter(item => matchesWeeklyRole(item, templateType, engineWeeklyRole(selectedApparatus?.name, roles))),data.compartments,selectedApparatusId,templateType); return items.length ? <div className="check-location-items"><InventoryGroupedChecklist items={items} equipment={data.equipment} groupJumpBag={ambulanceJumpBagChecklist(selectedApparatus?.name, templateType)} preview renderItem={item=>renderActiveItem(item,true)}/></div> : <div className="ops-empty"><strong>No items on this saved checklist.</strong><p>Add an item or change its Required check parameters.</p></div>; })()}
         </section> : null}
@@ -1981,7 +2037,7 @@ export default function InventoryOperations({
           <header><div><span>ADMIN · WEEKLY SCBA CHECKLISTS</span><h2>Air pack positions, RIT bag, and spare bottles by rig</h2></div><b>{data.scbaTemplates.length} configured</b></header>
           <p className="scba-template-note">Every configured rig is included except the UTV and 1211. Changes apply to future weekly air-pack checks; saved reports keep the values recorded at the time of inspection.</p>
           {selectedScbaApparatus ? <>
-            <label className="unit-picker">Apparatus<select value={value(selectedScbaApparatus, "id")} onChange={(event) => setSelectedApparatusId(event.target.value)}>{eligibleScbaApparatus.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")} · {value(item, "asset_type")}</option>)}</select></label>
+            <label className="unit-picker">Apparatus<select value={value(selectedScbaApparatus, "id")} onChange={(event) => { if (confirmLeavingWork()) { setSelectedApparatusId(event.target.value); onRigSelected?.(event.target.value); } }}>{eligibleScbaApparatus.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")} · {value(item, "asset_type")}</option>)}</select></label>
             <ScbaTemplateEditor key={`${value(selectedScbaApparatus, "id")}-${value(selectedScbaTemplate || {}, "updated_at")}`} apparatus={selectedScbaApparatus} template={selectedScbaTemplate} busy={Boolean(busy)} onSave={(payload) => action(`scba-template-${value(selectedScbaApparatus, "id")}`, payload)} />
           </> : <div className="ops-empty"><strong>This apparatus does not use the weekly SCBA template.</strong><p>Choose an eligible rig above. The UTV and 1211 are excluded.</p></div>}
         </section>
@@ -2056,7 +2112,7 @@ export default function InventoryOperations({
           {setupLocationFilter.locationId&&<p className="ops-help">{setupLocationFilter.containers.length?'Choose a bag, kit or tool box to see that container and its contents.':'No bags, kits or tool boxes are saved in this location.'}</p>}
           {setupLocationFilter.locations.some(location => location.id === setupLocationFilter.locationId) && setupSection !== "checks" && <button type="button" onClick={() => startSetupEntry(setupLocationFilter.locationId)}>Add item in this compartment</button>}
           <details className="inventory-admin-filters"><summary>Item filters</summary>
-            <label><input type="checkbox" checked={showAllTemplateItems} onChange={event => { setShowAllTemplateItems(event.target.checked); setSetupLimit(24); }} /> Include items from other checklists</label>
+            {setupSection !== "equipment" && <label><input type="checkbox" checked={showAllTemplateItems} onChange={event => { setShowAllTemplateItems(event.target.checked); setSetupLimit(24); }} /> Include items from other checklists</label>}
             <label><input type="checkbox" checked={duplicatesOnly} onChange={event => { setDuplicatesOnly(event.target.checked); setSetupLimit(24); }} /> Matching names in the same compartment</label>
           </details>
           <div className="inventory-filter-summary"><p role="status">{setupItems.length} {setupItems.length===1?'item':'items'} match</p><button type="button" onClick={()=>{setSetupLocation({rigId:selectedApparatusId,locationId:'',containerId:''});setSetupSearch('');setDuplicatesOnly(false);setShowAllTemplateItems(false);setSetupLimit(24);}}>Clear item filters</button></div>
@@ -2158,8 +2214,8 @@ export default function InventoryOperations({
             {!maintenanceOrders.some(openRepair) && <p>No open work for this selection.</p>}
           </section>}
           {maintenanceMode && repairPath !== "work" && maintenanceSection === "reminders" && <section className="ops-card">
-            <header><h2>Equipment service reminders</h2>{canSetup && <button type="button" onClick={onSetup}>Inventory setup</button>}</header>
-            <p>{canSetup ? "Open an item in Inventory setup to add a reminder." : "Inventory admins can add and edit equipment reminders."}</p>
+            <header><h2>Equipment service reminders</h2>{canSetup && <button type="button" onClick={onSetup}>{adminWorkspace ? "Equipment & kits" : "Inventory setup"}</button>}</header>
+            <p>{canSetup ? `Open an item in ${adminWorkspace ? "Equipment & kits" : "Inventory setup"} to add a reminder.` : "Inventory admins can add and edit equipment reminders."}</p>
             <div className="maintenance-open-list">{maintenanceSchedules.map(({item, due, reminder, status}) => <article key={value(item, "id")}>
               <h3>{value(item, "name")}</h3>
               <p>{value(data.apparatus.find(rig => rig.id === item.apparatus_id) || {}, "name")} · {status === "overdue" ? "Overdue" : status === "due" ? "Due today" : "Upcoming"} · {serviceDateLabel(due)}</p>
@@ -2169,7 +2225,12 @@ export default function InventoryOperations({
             {!maintenanceSchedules.length && <p>No equipment service schedules for this selection.</p>}
           </section>}
           {!canManageRepairs && <section className="ops-card"><h2>Need to report a problem?</h2><p>{canCheck ? "During a check, choose Issue on the affected item, add the required note and photo, and choose the employees to assign the in-app notice to." : "You have read-only access. Contact your officer or an inventory administrator to record the problem."} Standalone repair notices and maintenance changes require repair-management access. For urgent safety problems, contact the officer directly using department procedure.</p></section>}
-          {canManageRepairs && !initialRepairNotice && !maintenanceMode && <section className="ops-card"><h2>Start a repair or service request</h2><p>Report a new deficiency to assign employees and create its repair record. Use a work order for planned service or maintenance. For an issue already reported by an inspection, update its existing record below instead.</p><div className="repair-start-actions"><button type="button" className="ops-primary" aria-pressed={repairPath === "notice"} onClick={() => changeRepairPath(repairPath === "notice" ? null : "notice")}>Report a problem</button><button type="button" aria-pressed={repairPath === "work"} onClick={() => changeRepairPath(repairPath === "work" ? null : "work")}>Plan service / maintenance</button>{onMaintenance && <button type="button" onClick={onMaintenance}>Maintenance history &amp; reminders</button>}</div></section>}
+          {adminWorkspace && canManageRepairs && !maintenanceMode && <nav className="inventory-task-nav setup-local-nav" aria-label="Work order setup sections">
+            <button type="button" aria-pressed={!repairPath} onClick={() => changeRepairPath(null)}>Repair board</button>
+            <button type="button" aria-pressed={repairPath === "notice"} onClick={() => changeRepairPath("notice")}>New report</button>
+            <button type="button" aria-pressed={repairPath === "work"} onClick={() => changeRepairPath("work")}>Plan service</button>
+          </nav>}
+          {canManageRepairs && !adminWorkspace && !initialRepairNotice && !maintenanceMode && <section className="ops-card"><h2>Start a repair or service request</h2><p>Report a new deficiency to assign employees and create its repair record. Use a work order for planned service or maintenance. For an issue already reported by an inspection, update its existing record below instead.</p><div className="repair-start-actions"><button type="button" className="ops-primary" aria-pressed={repairPath === "notice"} onClick={() => changeRepairPath(repairPath === "notice" ? null : "notice")}>Report a problem</button><button type="button" aria-pressed={repairPath === "work"} onClick={() => changeRepairPath(repairPath === "work" ? null : "work")}>Plan service / maintenance</button>{onMaintenance && <button type="button" onClick={onMaintenance}>Maintenance history &amp; reminders</button>}</div></section>}
           {canManageRepairs && repairPath === "notice" ? <section className={`ops-card${initialRepairNotice ? " crew-writeup-form" : ""}`}>
             <header><h2>Write up a problem</h2></header>
             {!data.apparatus.length ? <div className="ops-empty"><strong>No apparatus added</strong><button onClick={onSetup}>Build Fleet &amp; Inventory</button></div> : <form className="ops-form ops-form-wide" onChange={() => setNoticeSaveState("unsaved")} onSubmit={(event) => {
@@ -2233,24 +2294,25 @@ export default function InventoryOperations({
               <button className="ops-primary" disabled={Boolean(busy)}>Open work order</button>
             </form>
           </section> : null}
-          {!maintenanceMode && <><section className="ops-card assigned-repairs">
+          {!maintenanceMode && (!adminWorkspace || !repairPath) && <>{!adminWorkspace && <section className="ops-card assigned-repairs">
             <header><div><span>MY ASSIGNED REPAIRS</span><h2>Repairs assigned to this employee</h2></div><b>{myOpenRepairs.length} open</b></header>
             {myOpenRepairs.length ? <div className="ops-list">{myOpenRepairs.map((item) => <article key={value(item, "id")}><div><strong>{value(item, "summary")}</strong><small>{value(item, "apparatus_name")} · Opened {formatDate(item.opened_at)}</small></div><span className={`priority-${value(item, "priority")}`}>{value(item, "priority")} · {formatStatus(normalizedRepairStatus(item))}</span><p>{value(item, "details")}</p>{canManageRepairs ? <><RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} /><RepairCompletionForm item={item} busy={Boolean(busy)} onComplete={action} /></> : null}</article>)}</div> : <div className="ops-empty"><strong>No repairs assigned to you</strong><p>Open notices assigned to this employee will appear here and on the home page.</p></div>}
-          </section>
+          </section>}
           <section className="ops-card repair-workspace">
-            <header><div><span>ALL REPAIR RECORDS</span><h2>Repair board</h2><p>Find the vehicle or problem, then update its existing repair. Completed records and documents remain in Maintenance history below.</p></div><b>{openRepairs.length} open</b></header>
+            <header><div><span>ALL REPAIR RECORDS</span><h2>Repair board</h2><p>Find the vehicle or problem, then update its existing repair. {adminWorkspace ? "Find service history and documents in Preventive maintenance." : "Find completed records in Maintenance history."}</p></div><b>{openRepairs.length} open</b></header>
             <nav className="inventory-attention-cards" aria-label="Repair overview">
-              <button type="button" aria-pressed={repairFilter === "open" && repairPriority === "all"} onClick={() => { setRepairFilter("open"); setRepairPriority("all"); }}><strong>{openRepairs.length}</strong><span>Open repairs</span></button>
-              <button type="button" aria-pressed={repairFilter === "waiting_parts"} onClick={() => { setRepairFilter("waiting_parts"); setRepairPriority("all"); }}><strong>{data.workOrders.filter(item => normalizedRepairStatus(item) === "waiting_parts").length}</strong><span>Waiting for parts</span></button>
-              <button type="button" aria-pressed={repairFilter === "closed"} onClick={() => { setRepairFilter("closed"); setRepairPriority("all"); }}><strong>{data.workOrders.filter(item => normalizedRepairStatus(item) === "closed").length}</strong><span>Completed repairs</span></button>
+              <button type="button" aria-pressed={!unassignedOnly && repairFilter === "open" && repairPriority === "all"} onClick={() => { setUnassignedOnly(false); setRepairFilter("open"); setRepairPriority("all"); }}><strong>{openRepairs.length}</strong><span>Open repairs</span></button>
+              <button type="button" aria-pressed={!unassignedOnly && repairFilter === "waiting_parts"} onClick={() => { setUnassignedOnly(false); setRepairFilter("waiting_parts"); setRepairPriority("all"); }}><strong>{data.workOrders.filter(item => normalizedRepairStatus(item) === "waiting_parts").length}</strong><span>Waiting for parts</span></button>
+              <button type="button" aria-pressed={!unassignedOnly && repairFilter === "closed"} onClick={() => { setUnassignedOnly(false); setRepairFilter("closed"); setRepairPriority("all"); }}><strong>{data.workOrders.filter(item => normalizedRepairStatus(item) === "closed").length}</strong><span>Completed repairs</span></button>
             </nav>
+            {adminWorkspace && <button className="setup-unassigned" type="button" aria-pressed={unassignedOnly} onClick={() => { setUnassignedOnly(!unassignedOnly); setRepairFilter("open"); }}>Unassigned work ({unassignedRepairs.length})</button>}
             <p className="inventory-filter-help">Overview counts cover all apparatus. The filters below narrow the board.</p>
             <div className="inventory-filter-toolbar">
               <label>Find a repair<input type="search" value={repairSearch} onChange={event => setRepairSearch(event.target.value)} placeholder="Problem, unit, assignee, shop or invoice" /></label>
               <label>Repair apparatus<select value={repairApparatus} onChange={event => setRepairApparatus(event.target.value)}><option value="all">All apparatus</option>{data.apparatus.map(item => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")}</option>)}</select></label>
-              <label>Repair status<select value={repairFilter} onChange={event => setRepairFilter(event.target.value)}><option value="open">All open repairs</option><option value="all">All records</option>{repairStages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+              <label>Repair status<select value={repairFilter} onChange={event => { setUnassignedOnly(false); setRepairFilter(event.target.value); }}><option value="open">All open repairs</option><option value="all">All records</option>{repairStages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
               <label>Repair priority<select value={repairPriority} onChange={event => setRepairPriority(event.target.value)}><option value="all">All priorities</option>{["critical", "high", "medium", "routine"].map(priority => <option key={priority} value={priority}>{formatStatus(priority)}</option>)}</select></label>
-              <button type="button" onClick={() => { setRepairSearch(""); setRepairApparatus("all"); setRepairFilter("open"); setRepairPriority("all"); }}>Reset to open repairs</button>
+              <button type="button" onClick={() => { setUnassignedOnly(false); setRepairSearch(""); setRepairApparatus("all"); setRepairFilter("open"); setRepairPriority("all"); }}>Reset to open repairs</button>
             </div>
             {linkedRepairId&&<p role="status">Showing the repair opened from its saved record link. <button type="button" onClick={()=>setLinkedRepairId('')}>Show all repairs</button></p>}
             <p role="status">{filteredRepairs.length} of {data.workOrders.length} repair records shown</p>
@@ -2260,7 +2322,7 @@ export default function InventoryOperations({
             })}</div> : <div className="ops-empty"><strong>{data.workOrders.length ? "No repairs match these filters" : "No repair records yet"}</strong><p>{data.workOrders.length ? "Change the apparatus, status, or priority, or reset to open repairs." : "Failed inspections and assigned repair notices create records automatically."}</p></div>}
           </section>
           </>}
-          {canManageRepairs && (!maintenanceMode || maintenanceSection === "history" && repairPath !== "work") && <section className="ops-card apparatus-maintenance-history">
+          {canManageRepairs && ((!adminWorkspace && !maintenanceMode) || maintenanceMode && maintenanceSection === "history" && repairPath !== "work") && <section className="ops-card apparatus-maintenance-history">
             <header><div><span>PERMANENT APPARATUS RECORD</span><h2>Maintenance history</h2><p>Filter by apparatus to review every repair, who performed it, costs, parts, mileage, and uploaded documents.</p></div><b>{visibleMaintenanceHistory.length} records</b></header>
             {!maintenanceMode && <label className="maintenance-apparatus-filter">Apparatus<select value={maintenanceApparatusId} onChange={(event) => setMaintenanceApparatusId(event.target.value)}><option value="all">All apparatus</option>{data.apparatus.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")}</option>)}</select></label>}
             {visibleMaintenanceHistory.length ? <div className="maintenance-timeline">{visibleMaintenanceHistory.map((item) => {
@@ -2320,7 +2382,13 @@ export default function InventoryOperations({
 
       {view === "stock" ? (
         <>
-          <section className="ops-card stock-workspace"><header><div><span>MEDS &amp; STATION STOCK</span><h2>Find supply → Choose lot → Record use or receipt</h2></div></header>
+          {adminWorkspace && <nav className="inventory-task-nav setup-local-nav" aria-label="Stock setup sections">
+            {([["supplies", "Supplies & lots"], ["add", "Add supply"], ["requests", "Restock requests"]] as const).map(([id, label]) =>
+              <button type="button" key={id} aria-pressed={stockWorkspace === id} onClick={() => {
+                if (id !== stockWorkspace && confirmLeavingWork()) setStockWorkspace(id);
+              }}>{label}</button>)}
+          </nav>}
+          <section className="ops-card stock-workspace" hidden={adminWorkspace && stockWorkspace !== "supplies"}><header><div><span>MEDS &amp; STATION STOCK</span><h2>Find supply → Choose lot → Record use or receipt</h2></div></header>
             <p>Use the actual package lot and location. Restock requests go to administrators for approval; requesting or approving stock does not add it to the shelf. No external notification is sent from this screen.</p>
             <nav className="inventory-attention-cards" aria-label="Supply overview">
               {([["all", stockRows.length, "All supplies"], ["low", stockStatusCounts.low, "At reorder point"], ["expired", stockStatusCounts.expired, "Have expired stock"], ["expiring", stockStatusCounts.expiring, "Expire within 30 days"]] as const).map(([id, count, label]) => <button type="button" key={id} aria-pressed={stockFilter === id} onClick={() => { setStockFilter(id); setStockLocation("all"); setStockSearch(""); }}><strong>{count}</strong><span>{label}</span></button>)}
@@ -2333,10 +2401,10 @@ export default function InventoryOperations({
               <button type="button" onClick={() => { setStockFilter("all"); setStockSearch(""); setStockLocation("all"); }}>Clear supply filters</button>
             </div>
           </section>
-          {canSetup ? <details className="ops-card">
-            <summary>Admin: add a supply record</summary>
-            <header><div><span>ADD SUPPLY</span><h2>Create a real station stock record</h2></div></header>
-            <form className="ops-form ops-form-wide" onSubmit={(event) => {
+          {canSetup ? <details className="ops-card" hidden={adminWorkspace && stockWorkspace !== "add"} open={adminWorkspace || undefined}>
+            <summary>Add a supply record</summary>
+            <header><div><h2>New station supply</h2></div></header>
+            <form className="ops-form ops-form-wide" onChange={() => { if (adminWorkspace) setStockSetupDirty(true); }} onSubmit={(event) => {
               const form = new FormData(event.currentTarget);
               submit(event, "stock", { action: "create_stock_item", name: form.get("name"), sku: form.get("sku"), barcode: form.get("barcode"), unit: form.get("unit"), parLevel: form.get("parLevel"), reorderPoint: form.get("reorderPoint"), quantity: form.get("quantity"), locationId: form.get("locationId"), lotNumber: form.get("lotNumber"), expiresAt: form.get("expiresAt"), expirationTracked: Boolean(form.get("expirationTracked")) });
             }}>
@@ -2354,7 +2422,7 @@ export default function InventoryOperations({
               <button className="ops-primary" disabled={Boolean(busy)}>Add supply</button>
             </form>
           </details> : null}
-          <section className="ops-card">
+          <section className="ops-card" hidden={adminWorkspace && stockWorkspace !== "supplies"}>
             <header><div><span>STATION STOCK</span><h2>Current quantities</h2><p>Totals include all recorded lots. A location filter finds supplies held there; each card keeps its department-wide total.</p></div><b role="status">{visibleStockRows.length} of {stockRows.length} supplies</b></header>
             {visibleStockRows.length ? <div className="stock-grid">{visibleStockRows.map((item) => {
               const selectedLot = selectedStockLots[value(item.row, "id")] || (item.lots.length === 1 ? value(item.lots[0], "lot_id") : "");
@@ -2387,7 +2455,7 @@ export default function InventoryOperations({
               </article>;
             })}</div> : <div className="ops-empty"><strong>{stockRows.length ? "No supplies match these filters" : "No stock records yet"}</strong><p>{stockRows.length ? "Clear the search or show All supplies to see more records." : "An administrator can add the first supply and its actual on-hand quantity."}</p></div>}
           </section>
-          {canSetup ? <section className="ops-card restock-approval-card">
+          {canSetup ? <section className="ops-card restock-approval-card" hidden={adminWorkspace && stockWorkspace !== "requests"}>
             <header><div><span>RESTOCK APPROVALS</span><h2>Request to fulfillment</h2></div><b>{data.restockRequests.filter((item) => value(item, "transaction_type") !== "restock_fulfilled").length} open</b></header>
             {data.restockRequests.length ? <div className="ops-list">{data.restockRequests.map((request) => <article key={value(request, "id")}><div><strong>{value(request, "stock_item_name")}</strong><small>{value(request, "quantity")} {value(request, "unit")} requested · {formatDate(request.performed_at)}</small></div><span>{formatStatus(request.transaction_type)}</span><p>{value(request, "reason")}</p>{value(request, "transaction_type") === "restock_requested" ? <button disabled={Boolean(busy)} onClick={() => void action(`approve-${value(request, "id")}`, { action: "approve_restock", requestId: value(request, "id") })}>Approve request</button> : value(request, "transaction_type") === "restock_approved" ? <button disabled={Boolean(busy)} onClick={() => void action(`fulfill-${value(request, "id")}`, { action: "fulfill_restock", requestId: value(request, "id") })}>Mark fulfilled</button> : null}</article>)}</div> : <div className="ops-empty"><strong>No restock requests</strong><p>Crew supply requests will appear here for approval and fulfillment.</p></div>}
           </section> : null}

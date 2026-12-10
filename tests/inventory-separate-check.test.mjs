@@ -3,10 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const shell = await readFile(new URL("../app/inventory-live.tsx", import.meta.url), "utf8");
+const navigation = await readFile(new URL("../app/inventory-workspace-navigation.tsx", import.meta.url), "utf8");
 const operations = await readFile(new URL("../app/inventory-operations.tsx", import.meta.url), "utf8");
 
 test("inventory is a separate top-level apparatus workflow", () => {
-  assert.match(shell, /\["inventory", "Inventory counts"\]/);
+  assert.match(navigation, /\["inventory", "Inventory counts"\]/);
   assert.match(shell, /view === "inventory"/);
   assert.match(shell, /Inventory checks by apparatus/);
 });

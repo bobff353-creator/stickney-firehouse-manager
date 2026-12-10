@@ -15,6 +15,59 @@
   color: var(--crew-ink, #13253a);
 }
 
+.apparatus-admin-group {
+  display: grid;
+  gap: .25rem;
+  padding: .35rem .15rem;
+}
+
+.apparatus-admin-group + .apparatus-admin-group {
+  border-top: 1px solid var(--crew-line);
+}
+
+.apparatus-admin-group-label {
+  margin: 0;
+  padding: .25rem .55rem;
+  color: var(--crew-muted);
+  font-size: .78rem;
+  font-weight: 750;
+}
+
+.inventory-app-shell .apparatus-admin-picker { display: none; }
+
+.apparatus-admin-heading {
+  padding: .85rem 1rem;
+  margin-bottom: .85rem;
+  border: 1px solid var(--crew-line);
+  border-left: 4px solid var(--crew-red);
+  border-radius: .6rem;
+  background: var(--crew-card);
+  color: var(--crew-ink);
+}
+
+.apparatus-admin-heading :is(h2, p) { margin: 0; }
+.apparatus-admin-heading p { padding: 0; }
+.apparatus-admin-heading h2 { margin-block: .2rem .4rem; }
+
+.setup-library-rows { display: grid; gap: .55rem; margin-block: .7rem; }
+
+.setup-library-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .75rem;
+  border: 1px solid var(--crew-line);
+  border-radius: .55rem;
+  padding: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.setup-library-row :is(h4, p) { margin: 0; }
+.setup-library-actions, .setup-local-nav { display: flex; flex-wrap: wrap; gap: .4rem; }
+.setup-library-actions button { min-height: 44px; }
+.apparatus-admin-panel [hidden] { display: none !important; }
+.setup-unassigned[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -4px; }
+
 .inventory-app-shell .apparatus-admin-menu button {
   min-height: 44px;
   padding: .55rem .75rem;
@@ -50,5 +103,11 @@
 
 @media (max-width: 900px) {
   .inventory-app-shell .apparatus-admin-layout { grid-template-columns: minmax(0, 1fr); }
-  .inventory-app-shell .apparatus-admin-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inventory-app-shell .apparatus-admin-menu .apparatus-admin-group { display: none; }
+  .inventory-app-shell .apparatus-admin-picker { display: grid; gap: .25rem; padding: .2rem .4rem; }
+  .inventory-app-shell .apparatus-admin-picker select { width: 100%; }
+}
+
+@media (max-width: 560px) {
+  .setup-library-row { grid-template-columns: minmax(0, 1fr); }
 }

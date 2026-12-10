@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import PortalModuleMenu from "./components/PortalModuleMenu";
 import InventoryOperations from "./inventory-operations";
+import { ApparatusSetupHeading, ApparatusSetupNavigation, type ApparatusSetupArea } from "./inventory-admin-navigation";
 import InventoryWorkspaceNavigation from "./inventory-workspace-navigation";
 import { inventoryWorkspaceUrl, type InventoryWorkspaceView } from "./inventory-workspace-model";
 import TaskQueueReturn from './task-queue-return';
@@ -419,7 +420,8 @@ export default function Inventory360({
   }, []);
   const [toast, setToast] = useState("");
   const [scanRequest, setScanRequest] = useState(0);
-  const [setupWorkspace, setSetupWorkspace] = useState<"apparatus" | "equipment" | "checks" | "repairs" | "maintenance" | "stock" | "settings" | "air">("checks");
+  const [setupRigId, setSetupRigId] = useState(initialApparatusId);
+  const [setupWorkspace, setSetupWorkspace] = useState<ApparatusSetupArea>("checks");
   const workspaceHeadingRef = useRef<HTMLElement>(null);
   const previousView = useRef(view);
   useEffect(() => {
@@ -1002,22 +1004,11 @@ export default function Inventory360({
       {view === "setup" && canSetup ? (
         <section className="setup-page">
           <div className="apparatus-admin-layout">
-            <nav className="apparatus-admin-menu" aria-label="Administrator configuration workspaces">
-              {([
-                ["checks", "Checklists & schedules"],
-                ["apparatus", "Apparatus & locations"],
-                ["equipment", "Equipment & kits"],
-                ["air", "Air packs & bottles"],
-                ["stock", "Medication & stock"],
-                ["repairs", "Work orders"],
-                ["maintenance", "Preventive maintenance"],
-                ["settings", "Fleet settings"],
-              ] as const).filter(([id]) => canManageRepairs || (id !== "repairs" && id !== "maintenance")).map(([id, label]) =>
-                <button type="button" key={id} aria-current={setupWorkspace === id ? "page" : undefined} onClick={() => {
-                  if (confirmLeavingWork()) setSetupWorkspace(id);
-                }}>{label}</button>)}
-            </nav>
+            <ApparatusSetupNavigation current={setupWorkspace} canManageRepairs={canManageRepairs} onSelect={area => {
+              if (area !== setupWorkspace && confirmLeavingWork()) setSetupWorkspace(area);
+            }} />
             <div className="apparatus-admin-panel">
+              <ApparatusSetupHeading area={setupWorkspace}/>
               {setupWorkspace === "apparatus" && (twinState === "loading" ? (
                 <OperationalState title="Checking Inventory storage" kind="loading">
                   Verifying the department&apos;s digital-twin database and media bindings.
@@ -1037,13 +1028,14 @@ export default function Inventory360({
                 />
               ))}
               {setupWorkspace !== "apparatus" && ((setupWorkspace !== "repairs" && setupWorkspace !== "maintenance") || canManageRepairs) && (
-                <InventoryOperations key={setupWorkspace}
+                <InventoryOperations key={setupWorkspace} adminWorkspace
                   view={setupWorkspace === "repairs" || setupWorkspace === "maintenance" ? "service" : setupWorkspace === "stock" ? "stock" : setupWorkspace === "air" ? "air" : "builder"}
                   setupSection={setupWorkspace === "equipment" || setupWorkspace === "checks" || setupWorkspace === "settings" ? setupWorkspace : undefined}
                   maintenanceMode={setupWorkspace === "maintenance"}
-                  initialApparatusId={selectedApparatusId}
+                  initialApparatusId={setupRigId || selectedApparatusId}
+                  onRigSelected={setSetupRigId}
                   onRecords={receiveOperations}
-                  onSetup={() => { if (confirmLeavingWork()) setSetupWorkspace("apparatus"); }}
+                  onSetup={() => { if (confirmLeavingWork()) setSetupWorkspace(setupWorkspace === "maintenance" ? "equipment" : "apparatus"); }}
                   onAir={() => { if (confirmLeavingWork()) setSetupWorkspace("air"); }}
                   onMaintenance={() => { if (confirmLeavingWork()) setSetupWorkspace("maintenance"); }}
                   onRepairs={() => { if (confirmLeavingWork()) setSetupWorkspace("repairs"); }}
