@@ -47,6 +47,7 @@ import '../../app/inventory/apparatus-admin.css';
 if (!['127.0.0.1', 'localhost'].includes(location.hostname)) throw Error('Local fixtures only');
 const performanceAudit = new URLSearchParams(location.search).has('performance');
 const containerAudit = new URLSearchParams(location.search).has('containers');
+const compartmentAudit = new URLSearchParams(location.search).has('compartments');
 const key=containerAudit ? 'fictional-container-audit-v1' : performanceAudit ? 'fictional-inventory-performance-v1' : 'fictional-inventory-workflow-v2';
 const rig={id:'fixture-engine',name:'TEST ONLY Engine',asset_type:'engine',status:'in_service'};
 const cabinet={id:'fixture-cabinet',apparatus_id:rig.id,label:'Driver side cabinet',side:'driver',sort_order:1};
@@ -61,6 +62,7 @@ const equipment=[
 const template={id:'fixture-template',apparatus_id:rig.id,active:true,pack_positions:['Officer seat'],include_rit:true,spare_bottle_count:1};
 const initial={configured:true,apparatus:[rig,{...rig,id:'fixture-ambulance',name:'TEST ONLY Ambulance',asset_type:'ambulance'}],compartments:[cabinet],equipment,retiredEquipment:[],checks:[],checkItems:[],exceptions:[],workOrders:[],workOrderDocuments:[],inspectionSchedules:[],stock:[{id:'fixture-stock',name:'TEST Gloves',unit:'boxes',par_level:5,reorder_point:2,lot_id:'fixture-lot',quantity_on_hand:2,lot_number:'TEST-LOT'}],restockRequests:[],locationChanges:[],scbaTemplates:[template],scbaEntries:[],photos:[],hotspots:[]};
 const data:any=JSON.parse(sessionStorage.getItem(key)||JSON.stringify(initial));
+if (compartmentAudit) data.compartments.push({ ...cabinet, id: 'fixture-ambulance-cabinet', apparatus_id: 'fixture-ambulance', label: 'Ambulance supply cabinet' });
 if(containerAudit && !data.equipment.some((item:any)=>item.id==='fixture-toolbox')){
  data.compartments.push({...cabinet,id:'fixture-rear',label:'Rear compartment'});
  data.equipment.push({...base,id:'fixture-toolbox',name:'TEST Tool box',item_type:'toolbox'},{...base,id:'fixture-ems-bag',name:'TEST EMS bag',item_type:'bag'});
@@ -273,7 +275,12 @@ window.fetch=async(input,init)=>{
   const check=reports.find((c:any)=>c.id===checkId);
   return check?Response.json({check,items:data.checkItems.filter((i:any)=>i.check_id===checkId),scbaEntries:[],relatedNotices:[]}):bad('Report not found',404);
  }
- if(url.startsWith('/api/operations')||url.startsWith('/api/digital-twin'))return Response.json(data);
+ if(url.startsWith('/api/digital-twin')){
+  const apparatusId = new URL(url, location.origin).searchParams.get('apparatusId');
+  if (compartmentAudit && apparatusId) await new Promise(resolve => setTimeout(resolve, 450));
+  return Response.json({ configured: true, apparatus: data.apparatus, compartments: data.compartments.filter((item:any) => item.apparatus_id === apparatusId), photos: [], hotspots: [] });
+ }
+ if(url.startsWith('/api/operations'))return Response.json(data);
  if(url.startsWith('/api/suite-context'))return Response.json({configured:true,department:{id:'fixture',name:'FICTIONAL TEST DEPARTMENT'},apparatus:data.apparatus.map((r:any)=>({...r,unit_name:r.name,unit_type:r.asset_type,call_sign:r.name})),events:[]});
  if(url.startsWith('/api/dashboard'))return Response.json({viewer:{employeeId:'fixture-member'}});
  if(url.startsWith('/api/permissions'))return Response.json({viewerPermissions:['inventory.view','inventory.check',...(admin?['inventory.repairs.manage','inventory.setup.manage']:[])],identity:'fixture:member',confirmation:{required:false,version:null,exempt:false},employees:[{id:'fixture-member',name:'Fictional crew'}]});
