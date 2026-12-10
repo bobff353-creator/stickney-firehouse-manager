@@ -13,7 +13,7 @@ const code=ts.transpileModule(readFileSync('app/api/operations/route.ts','utf8')
 function fixture(options={}){
  const rows=[{id:'box',department_id:'dept',apparatus_id:'rig',compartment_id:'place',item_type:'toolbox',name:'Box',retired_at:null,updated_at:'v1'},{id:'tool',department_id:'dept',apparatus_id:'rig',compartment_id:'place',parent_equipment_id:null,item_type:'individual',name:'Hammer',quantity_required:1,retired_at:null,updated_at:'v1',service_notes:'Keep service notes',check_types:['inventory'],serial_number:'Keep serial'}];
  const queries=[],history=[{equipment_id:'tool',equipment_name:'Original hammer',result:'pass'}];
- const db={from(table){const query={table,filters:[],changes:null};queries.push(query);const builder={select(){return builder;},eq(k,v){query.filters.push([k,v]);return builder;},is(k,v){return builder.eq(k,v);},update(changes){query.changes=changes;return builder;},async insert(record){if(rows.some(row=>row.id===record.id))return {error:{code:'23505'}};rows.push(record);return {error:options.insertRace?{code:'23505'}:null};},async maybeSingle(){assert.ok(query.filters.some(([k,v])=>k==='department_id'&&v==='dept'),'every lookup/write is department scoped');const row=table==='inventory_compartments'?{id:'place',apparatus_id:'rig'}:rows.find(r=>query.filters.every(([k,v])=>r[k]===v));if(!row)return {data:null};if(query.changes){if(options.race)return {data:null};if(options.fail)return {error:Error('Fixture write failure')};Object.assign(row,query.changes);}return {data:structuredClone(row)};}};return builder;}};
+ const db={from(table){const query={table,filters:[],changes:null};queries.push(query);const builder={select(){return builder;},eq(k,v){query.filters.push([k,v]);return builder;},is(k,v){return builder.eq(k,v);},update(changes){query.changes=changes;return builder;},async insert(record){if(rows.some(row=>row.id===record.id))return {error:{code:'23505'}};rows.push({retired_at:null,...record});return {error:options.insertRace?{code:'23505'}:null};},async maybeSingle(){assert.ok(query.filters.some(([k,v])=>k==='department_id'&&v==='dept'),'every lookup/write is department scoped');const row=table==='inventory_compartments'?{id:'place',apparatus_id:'rig'}:rows.find(r=>query.filters.every(([k,v])=>r[k]===v));if(!row)return {data:null};if(query.changes){if(options.race)return {data:null};if(options.fail)return {error:Error('Fixture write failure')};Object.assign(row,query.changes);}return {data:structuredClone(row)};}};return builder;}};
  const imports={'../../inventory-vehicle-readings':vehicleReadings, '../../inventory-drug-model':drug,'../../inventory-check-recurrence':recurrence,'../../inventory-index':index,'../../lib/private-packet-response':{privatePacketResponse},'../../inventory-service-schedule':{serviceScheduleInput},'../../inventory-air-input':{airAssetInput,airSaveError},'../../lib/supabase-server':{createInventorySupabaseClient:async()=>db},'../../lib/inventory-session':{verifyInventoryRequest:async()=>({ok:true,context:{department:{id:'dept'},user:{id:'user',email:'fixture@example.test'}}}),sameOriginInventoryRequest:()=>!options.foreignOrigin,canMutateInventory:(_c,p)=>{assert.equal(p,'inventory.setup.manage');return !options.member;},sessionFailureResponse:()=>Response.json({}, {status:401})}};
  const exports={};new Function('require','exports',code)(n=>{assert.ok(n in imports,n);return imports[n];},exports);
  return {rows,queries,history,post:body=>exports.POST(new Request('https://fixture.test/api/operations',{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}}))};
@@ -68,4 +68,22 @@ test('full equipment editor and new contained equipment retain validated per-uni
  const create={action:'create_equipment',compartmentId:'place',parentEquipmentId:'box',name:'New two units',quantityRequired:2,responseType:'equipment_readings',requiredFields:['expiration_date','fill_level'],itemType:'individual',createAttemptId:'f5b18662-1852-470a-b220-c2035070f995'};
  assert.equal((await f.post(create)).status,201);assert.equal((await f.post(create)).status,200);assert.deepEqual(f.rows.at(-1).check_fields,['expiration_date','fill_level']);
  assert.equal((await f.post({...create,requiredFields:['psi']})).status,409);
+});
+
+test('setup saves a kit, then a dated item inside it, without rewriting history', async () => {
+ const f=fixture(), history=structuredClone(f.history);
+ const kit={action:'create_equipment',compartmentId:'place',name:'Demo AED kit',itemType:'kit',quantityRequired:1,checkTypes:['inventory'],createAttemptId:'a2da98e1-a822-4890-8e49-95427cdb7710'};
+ assert.equal((await f.post(kit)).status,201);
+ assert.equal((await f.post(kit)).status,200);
+ const item={...kit,name:'Demo adult pads',itemType:'individual',quantityRequired:2,createAttemptId:'bc4637cb-bc60-4ccb-a00a-ff587fa51d5d',parentEquipmentId:kit.createAttemptId,expirationDate:'2027-12-31',responseType:'equipment_readings',requiredFields:['expiration_date']};
+ for(const invalid of [{expirationDate:'2027-12'},{expirationDate:'2027-02-29'},{quantityRequired:1.5},{quantityRequired:101}]) {
+  assert.equal((await f.post({...item,...invalid})).status,400);
+ }
+ assert.equal((await f.post(item)).status,201);
+ const saved=f.rows.at(-1);
+ assert.equal(saved.parent_equipment_id,kit.createAttemptId);
+ assert.equal(saved.expiration_date,'2027-12-31');
+ assert.deepEqual(saved.check_fields,['expiration_date']);
+ assert.equal(saved.response_type,'equipment_readings');
+ assert.deepEqual(f.history,history);
 });

@@ -1,4 +1,4 @@
-import {drugSchema,drugModes,itemCheckFields} from "../../inventory-drug-model";
+import {drugSchema,drugModes,itemCheckFields,validDrugDate} from "../../inventory-drug-model";
 import { savedVehicleReading, vehicleReading, vehicleReadingResult } from "../../inventory-vehicle-readings";
 import { createInventorySupabaseClient } from "../../lib/supabase-server";
 import { privatePacketResponse } from '../../lib/private-packet-response';
@@ -637,6 +637,11 @@ export async function POST(request: Request) {
         const name=clean(body.name),quantity=Number(body.quantityRequired);
         if(!name||!Number.isInteger(quantity)||quantity<1)return privateJson({error:'Enter a name and whole quantity of at least 1.'},400);
         changes.name=name;changes.quantity_required=quantity;
+        if (body.expirationDate !== undefined) {
+          const date = clean(body.expirationDate, 40);
+          if (date && !validDrugDate(date)) return privateJson({ error: 'Enter a valid expiration date.' }, 400);
+          changes.expiration_date = date || null;
+        }
         if(body.responseType!==undefined){
           if(!(drugModes as readonly unknown[]).includes(body.responseType)|| (body.responseType!=='pass_fail'&&quantity>100))return privateJson({error:'Choose a valid check entry. Reading-based items support quantities from 1 to 100.'},400);
           changes.response_type=body.responseType;
@@ -674,7 +679,10 @@ export async function POST(request: Request) {
       if(!(drugModes as readonly unknown[]).includes(body.responseType||'pass_fail') || (body.parentEquipmentId&&body.responseType&&body.responseType!=='pass_fail'&&Number(body.quantityRequired)>100))return privateJson({error:'Choose a valid check entry and a quantity from 1 to 100 for reading-based items.'},400);
       if(body.requiredFields!==undefined&&(!Array.isArray(body.requiredFields)||body.requiredFields.length>itemCheckFields.length||body.requiredFields.some((field:unknown)=>!itemCheckFields.some(([key])=>key===field))))return privateJson({error:'Choose valid required item fields.'},400);
       const createAttemptId = clean(body.createAttemptId, 80).toLowerCase();
-      if (createAttemptId && (!parentEquipmentId || !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(createAttemptId))) return privateJson({ error: 'Choose a valid contained-item create request.' }, 400);
+      if (createAttemptId && !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(createAttemptId)) return privateJson({ error: 'Choose a valid equipment create request.' }, 400);
+      const expirationDate = clean(body.expirationDate, 40);
+      if (expirationDate && !validDrugDate(expirationDate)) return privateJson({ error: 'Enter a valid expiration date.' }, 400);
+      if (body.responseType === 'equipment_readings' && (!Number.isInteger(Number(body.quantityRequired)) || Number(body.quantityRequired) < 1 || Number(body.quantityRequired) > 100)) return privateJson({ error: 'Enter a whole quantity from 1 to 100 for per-item readings.' }, 400);
       const record = {
         id: createAttemptId || crypto.randomUUID(),
         department_id: departmentId,
@@ -696,7 +704,7 @@ export async function POST(request: Request) {
         parent_equipment_id: parentEquipmentId,
         purchase_date: clean(body.purchaseDate, 40) || null,
         in_service_date: clean(body.inServiceDate, 40) || null,
-        expiration_date: clean(body.expirationDate, 40) || null,
+        expiration_date: expirationDate || null,
         response_type: clean(body.responseType, 40) || "pass_fail",
         ...(body.requiredFields!==undefined?{check_fields:[...new Set(body.requiredFields)]}:{}),
         service_status: "in_service",

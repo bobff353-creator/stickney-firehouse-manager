@@ -581,7 +581,6 @@ export default function InventoryOperations({
       target?.scrollIntoView({ block: "start", behavior: "auto" });
     });
   };
-  const [equipmentCreateDirty, setEquipmentCreateDirty] = useState(false);
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [repairPath, setRepairPath] = useState<"notice" | "work" | null>(initialRepairNotice && canManageRepairs ? "notice" : null);
   const [noticeSaveState, setNoticeSaveState] = useState<"unsaved" | "saving" | "saved" | "failed" | null>(null);
@@ -606,6 +605,10 @@ export default function InventoryOperations({
   const [mountedSections, setMountedSections] = useState<{checkId:string; sections:string[]}>({checkId:'',sections:[]});
   const [crewPreview, setCrewPreview] = useState<{ rig: string; type: CheckType } | null>(null);
   const equipmentFormRef = useRef<HTMLFormElement>(null);
+  const [setupEntry, setSetupEntry] = useState({ rig: "", compartment: "", parent: "", kind: "individual" });
+  const [setupEntryDirty, setSetupEntryDirty] = useState(false);
+  const setupCreateAttempt = useRef<{ draft: string; id: string } | null>(null);
+  const [recentSetupContainer, setRecentSetupContainer] = useState<Row | null>(null);
   const equipmentEditorRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (!editingEquipment) return;
@@ -1149,7 +1152,7 @@ export default function InventoryOperations({
     return draft.value !== saved.value || draft.comments !== saved.comments;
   });
   const unsavedCheck = unsavedReadings || unsavedScba || unsavedMeters || unsavedVehicleReadings;
-  useUnsavedWork(unsavedCheck || equipmentCreateDirty || workOrderDirty || noticeSaveState === "unsaved" || noticeSaveState === "failed" || (equipmentDraft.dirty && equipmentDraft.id === value(editingEquipment || {},'id')), Boolean(busy) || noticeSaveState === "saving");
+  useUnsavedWork(setupEntryDirty || unsavedCheck || workOrderDirty || noticeSaveState === "unsaved" || noticeSaveState === "failed" || (equipmentDraft.dirty && equipmentDraft.id === value(editingEquipment || {},'id')), Boolean(busy) || noticeSaveState === "saving");
   const pendingItems = activeChecklistRows.filter((item) => value(item, "result") === "pending").length;
   const submissionReview = inspectionReviewStatus(activeChecklistRows.length, pendingItems, unsavedCheck, Boolean(refreshError), Boolean(busy), canCheck);
   const completedItems = activeChecklistRows.length - pendingItems;
@@ -1305,6 +1308,27 @@ export default function InventoryOperations({
     return !duplicatesOnly || selectedEquipment.some(other => other.id !== item.id && other.compartment_id === item.compartment_id && value(other, "name").trim().toLowerCase() === value(item, "name").trim().toLowerCase());
   }) : [];
   const selectedCompartments = data.compartments.filter((item) => value(item, "apparatus_id") === selectedApparatusId);
+  const entryLocation = setupEntry.rig === selectedApparatusId && selectedCompartments.some(item => value(item, "id") === setupEntry.compartment)
+    ? setupEntry.compartment : "";
+  const containerKinds = ["kit", "bag", "toolbox", "container"];
+  const setupContainers = data.equipment.filter(item => value(item, "apparatus_id") === selectedApparatusId
+    && value(item, "compartment_id") === entryLocation && !item.retired_at && !item.parent_equipment_id
+    && containerKinds.includes(value(item, "item_type")));
+  if (recentSetupContainer && value(recentSetupContainer, "apparatus_id") === selectedApparatusId
+    && value(recentSetupContainer, "compartment_id") === entryLocation && !data.equipment.some(item => value(item, "id") === value(recentSetupContainer, "id"))) {
+    setupContainers.push(recentSetupContainer);
+  }
+  const entryParent = entryLocation && setupContainers.some(item => value(item, "id") === setupEntry.parent) ? setupEntry.parent : "";
+  const entryKind = entryParent || setupEntry.rig !== selectedApparatusId ? "individual" : setupEntry.kind;
+  function startSetupEntry(compartment: string, parent = "") {
+    if (setupEntryDirty && !confirmLeavingWork()) return;
+    equipmentFormRef.current?.reset();
+    setSetupEntryDirty(false);
+    setSetupEntry({ rig: selectedApparatusId, compartment, parent, kind: "individual" });
+    changeBuilderTask("add");
+    window.requestAnimationFrame(() => equipmentFormRef.current?.querySelector<HTMLInputElement>('input[name="name"]')?.focus());
+  }
+
   const configuredItemsFor = (checkType: string) => {
     if (checkType === "air_pack") {
       const template = data.scbaTemplates.find((item) => value(item, "apparatus_id") === selectedApparatusId && item.active !== false);
@@ -1501,10 +1525,7 @@ export default function InventoryOperations({
     event.preventDefault();
     const form = event.currentTarget;
     void action(name, payload).then((saved) => {
-      if (saved) {
-        form.reset();
-        if (name === "equipment") setEquipmentCreateDirty(false);
-      }
+      if (saved) form.reset();
     });
   }
 
@@ -1935,7 +1956,7 @@ export default function InventoryOperations({
         {!setupSection && engineRolesCard}
         <section ref={builderTopRef} className="ops-card inventory-builder-toolbar">
           <header><h2>{setupSection === "equipment" ? "Equipment & kits" : "Checklists & schedules"}</h2></header>
-          <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setEquipmentCreateDirty(false); setSelectedApparatusId(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label><label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setEquipmentCreateDirty(false);setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label></div>
+          <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setSetupEntryDirty(false); setSelectedApparatusId(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label><label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setSetupEntryDirty(false);setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label></div>
           <nav className="inventory-task-nav" aria-label="Checklist administration tasks">{[["items",setupSection === "checks" ? "Checklist items" : "Find or edit items"],["add",setupSection === "checks" ? "Add checklist item" : "Add item"],["schedules","Check schedules"],["scba","Air pack setup"],["approvals",`Location requests (${pendingLocationChanges.length})`],["preview","Member preview"]].filter(([id]) => !setupSection || (setupSection === "checks" ? ["items", "add", "schedules", "scba", "preview"].includes(id) : ["items", "add", "approvals", "preview"].includes(id))).map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => changeBuilderTask(id)}>{label}</button>)}</nav>
         </section>
         {templateType === "weekly" && builderTask === "items" && selectedEquipment.some(item => meterTemplate(item.meter_template)) && <details className="ops-card"><summary>Gas meter checklist templates</summary>{selectedEquipment.filter(item => meterTemplate(item.meter_template)).map(item => <MeterTemplateEditor key={value(item,"id")} item={item} apparatus={value(selectedApparatus || {},"name")} onSave={saveMeterTemplate} />)}</details>}
@@ -1965,23 +1986,64 @@ export default function InventoryOperations({
           </> : <div className="ops-empty"><strong>This apparatus does not use the weekly SCBA template.</strong><p>Choose an eligible rig above. The UTV and 1211 are excluded.</p></div>}
         </section>
         <section className="ops-card" hidden={builderTask !== "add"}>
-          <header><h2>Add an item</h2></header>
-          {!selectedCompartments.length ? <div className="ops-empty"><strong>No compartments configured for this apparatus</strong><p>Create a compartment for {selectedApparatus ? value(selectedApparatus, "name") : "the selected apparatus"} before adding equipment.</p></div> : <form key={`${selectedApparatusId}-${templateType}`} ref={equipmentFormRef} className="ops-form ops-form-wide" onChange={() => setEquipmentCreateDirty(true)} onSubmit={(event) => {
-            const form = new FormData(event.currentTarget);
-            submit(event, "equipment", { action: "create_equipment", compartmentId: form.get("compartmentId"), name: form.get("name"), manufacturer: form.get("manufacturer"), model: form.get("model"), serialNumber: form.get("serialNumber"), barcode: form.get("barcode"), quantityRequired: form.get("quantityRequired"), equipmentCategory: form.get("equipmentCategory"), responseType: form.get("responseType"), checkTypes: form.getAll("checkTypes") });
+          <header><h2>Add inventory by compartment</h2></header>
+          {!selectedCompartments.length ? <div className="ops-empty"><strong>No compartments configured for this apparatus</strong><p>Create a compartment for {selectedApparatus ? value(selectedApparatus, "name") : "the selected apparatus"} before adding equipment.</p></div> : <form key={`${selectedApparatusId}-${templateType}`} ref={equipmentFormRef} className="ops-form ops-form-wide inventory-setup-entry" onInput={() => setSetupEntryDirty(true)} onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const fields = new FormData(form);
+            const requireExpiration = fields.has("requireExpiration") || Boolean(fields.get("expirationDate"));
+            const payload = {
+              action: "create_equipment", compartmentId: entryLocation, parentEquipmentId: entryParent || null,
+              name: String(fields.get("name") || "").trim(), itemType: entryKind, quantityRequired: Number(fields.get("quantityRequired")),
+              equipmentCategory: fields.get("equipmentCategory"), manufacturer: fields.get("manufacturer"),
+              model: fields.get("model"), serialNumber: fields.get("serialNumber"), barcode: fields.get("barcode"),
+              expirationDate: fields.get("expirationDate"), checkTypes: fields.getAll("checkTypes"),
+              responseType: requireExpiration && fields.get("responseType") !== "medication" ? "equipment_readings" : fields.get("responseType"),
+              ...(requireExpiration && fields.get("responseType") !== "medication" ? { requiredFields: ["expiration_date"] } : {}),
+            };
+            const draft = JSON.stringify(payload);
+            if (setupCreateAttempt.current?.draft !== draft) setupCreateAttempt.current = { draft, id: crypto.randomUUID() };
+            const id = setupCreateAttempt.current.id;
+            if (!await action("equipment", { ...payload, createAttemptId: id })) return;
+            setupCreateAttempt.current = null;
+            form.reset();
+            setSetupEntryDirty(false);
+            if (containerKinds.includes(entryKind)) {
+              setRecentSetupContainer({ id, name: payload.name, item_type: entryKind, compartment_id: entryLocation, apparatus_id: selectedApparatusId });
+              setSetupEntry({ rig: selectedApparatusId, compartment: entryLocation, parent: id, kind: "individual" });
+            }
+            form.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
           }}>
-            <label>Required equipment location<select name="compartmentId" required>{selectedCompartments.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "label")} · {value(item, "side")}</option>)}</select></label>
-            <label>Equipment or check item name<input name="name" required /></label>
-            <label>Type<select name="equipmentCategory"><option value="vehicle">Vehicle</option><option value="air_pack">Air pack</option><option value="equipment">Equipment</option></select></label>
-            <label>Manufacturer<input name="manufacturer" /></label>
-            <label>Model<input name="model" /></label>
-            <label>Serial number<input name="serialNumber" /></label>
-            <label>Barcode / asset tag<input name="barcode" /></label>
-            <label>Required quantity<input name="quantityRequired" type="number" min="1" defaultValue="1" /></label>
-            <label>Logging method<select name="responseType" defaultValue={templateType==="drug"?"medication":"pass_fail"}><option value="pass_fail">Pass / fail</option><option value="medication">Medication count, expirations & locations</option><option value="quantity">Quantity count</option><option value="expiration_date">Expiration date</option><option value="numeric">Numeric reading</option><option value="mileage">Mileage / odometer</option><option value="text">Text entry</option></select></label>
-            <fieldset className="ops-check-grid ops-span-2"><legend>Required check parameters</legend>{inspectionTypes.map(([id, label]) => <label key={id}><input type="checkbox" name="checkTypes" value={id} defaultChecked={id === templateType} /> {label}</label>)}</fieldset>
-            <button className="ops-scan-button" type="button" onClick={() => { setScannerTarget("create"); setScannerOpen(true); }}>Scan barcode</button>
-            <button className="ops-primary" disabled={Boolean(busy)}>Add to Inventory</button>
+            <fieldset className="ops-form ops-form-wide ops-span-2" disabled={Boolean(busy)}>
+              <legend>Where is it stored?</legend>
+              <label>Compartment<select name="compartmentId" required value={entryLocation} onChange={(event) => setSetupEntry({ rig: selectedApparatusId, compartment: event.target.value, parent: "", kind: "individual" })}><option value="">Choose a compartment</option>{selectedCompartments.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{[value(item, "label"), value(item, "side")].filter(Boolean).join(" · ")}</option>)}</select></label>
+              <label>Inside a kit, bag or container<select name="parentEquipmentId" value={entryParent} disabled={!entryLocation} onChange={(event) => setSetupEntry({ rig: selectedApparatusId, compartment: entryLocation, parent: event.target.value, kind: "individual" })}><option value="">Loose in this compartment</option>{setupContainers.map(item => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")}</option>)}</select></label>
+            </fieldset>
+            <fieldset className="ops-form ops-form-wide ops-span-2" disabled={Boolean(busy)}>
+              <legend>What are you adding?</legend>
+              <label>Item kind<select name="itemType" value={entryKind} disabled={Boolean(entryParent)} onChange={(event) => setSetupEntry({ rig: selectedApparatusId, compartment: entryLocation, parent: "", kind: event.target.value })}><option value="individual">Individual item</option><option value="kit">Kit</option><option value="bag">Bag</option><option value="toolbox">Tool box</option><option value="container">Other container</option></select></label>
+              <label>Item name<input name="name" required maxLength={180} /></label>
+              <label>Required quantity<input name="quantityRequired" type="number" min="1" step="1" defaultValue="1" required /></label>
+              {containerKinds.includes(entryKind) ? <p className="ops-help">Save the container first, then add its contents without leaving this screen.</p> : <>
+                <label>Expiration date (if known)<input name="expirationDate" type="date" aria-describedby="setup-expiration-help" /></label>
+                <label className="inventory-setup-expiration-toggle"><input type="checkbox" name="requireExpiration" /> Require expiration date entry on each assigned check</label>
+                <p className="ops-help" id="setup-expiration-help">Adding a date also requires an expiration entry on checks. Only enter a full date from the label; don’t guess a day.</p>
+              </>}
+              <details className="ops-span-2">
+                <summary>More settings: barcode, asset details and checklists</summary>
+                <div className="ops-form ops-form-wide">
+                  <label>Equipment category<select name="equipmentCategory" defaultValue="equipment"><option value="equipment">Equipment</option><option value="vehicle">Vehicle</option><option value="air_pack">Air pack</option></select></label>
+                  <label>Manufacturer<input name="manufacturer" /></label>
+                  <label>Model<input name="model" /></label>
+                  <label>Serial number<input name="serialNumber" /></label>
+                  <label>Barcode / asset tag<input name="barcode" /></label>
+                  <label>Logging method<select name="responseType" defaultValue={templateType==="drug"?"medication":"pass_fail"}><option value="pass_fail">Pass / fail</option><option value="medication">Medication count, expirations &amp; locations</option><option value="quantity">Quantity count</option><option value="numeric">Numeric reading</option><option value="mileage">Mileage / odometer</option><option value="text">Text entry</option></select></label>
+                  <fieldset className="ops-check-grid ops-span-2"><legend>Include in these checklists</legend>{inspectionTypes.map(([id, label]) => <label key={id}><input type="checkbox" name="checkTypes" value={id} defaultChecked={id === templateType} /> {label}</label>)}</fieldset>
+                  <button className="ops-scan-button" type="button" onClick={() => { setScannerTarget("create"); setScannerOpen(true); }}>Scan barcode</button>
+                </div>
+              </details>
+            </fieldset>
+            <button className="ops-primary" disabled={Boolean(busy) || !entryLocation}>{busy === "equipment" ? "Saving…" : containerKinds.includes(entryKind) ? "Save and add contents" : entryParent ? "Add to container" : "Add item"}</button>
           </form>}
         </section>
         <section className="ops-card inventory-admin-list" hidden={builderTask !== "items"}>
@@ -1992,6 +2054,7 @@ export default function InventoryOperations({
             <label>Bag, kit or tool box<select value={setupLocationFilter.containerId} disabled={!setupLocationFilter.locationId} onChange={event=>{setSetupLocation({rigId:selectedApparatusId,locationId:setupLocationFilter.locationId,containerId:event.target.value});setSetupLimit(24);}}><option value="">{setupLocationFilter.locationId?'All items in this location':'Choose a compartment / location first'}</option><option value="loose">Not inside another item</option>{setupLocationFilter.containers.map(container=><option key={value(container,'id')} value={value(container,'id')}>{value(container,'name')} · {['bag','kit','toolbox','container'].includes(value(container,'item_type'))?formatStatus(container.item_type):'Contains items'}</option>)}</select></label>
           </div>
           {setupLocationFilter.locationId&&<p className="ops-help">{setupLocationFilter.containers.length?'Choose a bag, kit or tool box to see that container and its contents.':'No bags, kits or tool boxes are saved in this location.'}</p>}
+          {setupLocationFilter.locations.some(location => location.id === setupLocationFilter.locationId) && setupSection !== "checks" && <button type="button" onClick={() => startSetupEntry(setupLocationFilter.locationId)}>Add item in this compartment</button>}
           <details className="inventory-admin-filters"><summary>Item filters</summary>
             <label><input type="checkbox" checked={showAllTemplateItems} onChange={event => { setShowAllTemplateItems(event.target.checked); setSetupLimit(24); }} /> Include items from other checklists</label>
             <label><input type="checkbox" checked={duplicatesOnly} onChange={event => { setDuplicatesOnly(event.target.checked); setSetupLimit(24); }} /> Matching names in the same compartment</label>
@@ -2001,6 +2064,7 @@ export default function InventoryOperations({
             {setupItems.slice(0, setupLimit).map(item => <article key={value(item, "id")}>
               <div><h3>{value(item, "name")}</h3><p>{value(item, "compartment_label") || "Location not assigned"} · Qty {value(item, "quantity_required") || "1"}</p></div>
               <button type="button" aria-label={`Edit ${value(item, "name")}`} onClick={() => openEquipmentEditor(item, setupSection === "checks" ? "checks" : "basics")}>Edit</button>
+              {setupSection !== "checks" && !item.parent_equipment_id && containerKinds.includes(value(item, "item_type")) && <button type="button" aria-label={`Add item to ${value(item, "name")}`} onClick={() => startSetupEntry(value(item, "compartment_id"), value(item, "id"))}>Add item inside</button>}
               {isInventoryContainer(item,data.equipment) && <button type="button" aria-label={`Manage contents of ${value(item,'name')}`} onClick={()=>openEquipmentEditor(item,'contents')}>Add / manage contents</button>}
             </article>)}
           </div>
