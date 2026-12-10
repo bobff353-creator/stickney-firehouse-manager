@@ -156,7 +156,7 @@ window.fetch=async(input,init)=>{
    const item=data.equipment.find((row:any)=>row.id===b.equipmentId),parent=data.equipment.find((row:any)=>row.id===b.containerId);
    if(!admin||!item||!parent)return bad('No editable item',403);
    if(item.updated_at!==b.expectedUpdatedAt)return bad('This item changed. Refresh contents.',409);
-   if(b.operation==='edit'){item.name=b.name;item.quantity_required=b.quantityRequired;if(b.responseType)item.response_type=b.responseType;if(b.requiredFields)item.check_fields=b.requiredFields;}
+   if(b.operation==='edit'){item.name=b.name;item.quantity_required=b.quantityRequired;if(b.responseType)item.response_type=b.responseType;if(b.requiredFields)item.check_fields=b.requiredFields;if(b.expirationDate!==undefined)item.expiration_date=b.expirationDate||null;}
    else {if(b.operation==='add'&&item.compartment_id!==parent.compartment_id)return bad('Different compartment');item.parent_equipment_id=b.operation==='add'?parent.id:null;}
    item.updated_at=stamp();return ok({equipment:item});
   }
@@ -164,7 +164,7 @@ window.fetch=async(input,init)=>{
    if(!admin)return bad('Administrator only',403);
    const previous=data.equipment.find((item:any)=>item.id===b.createAttemptId);
    if(previous)return previous.name===b.name&&previous.quantity_required===b.quantityRequired?ok({equipment:previous,replayed:true}):bad('Create request details changed',409);
-   const item={...base,id:b.createAttemptId||crypto.randomUUID(),name:b.name,quantity_required:b.quantityRequired,item_type:b.itemType,parent_equipment_id:b.parentEquipmentId,check_types:b.checkTypes,response_type:b.responseType||'pass_fail',check_fields:b.requiredFields||[],updated_at:stamp()};data.equipment.push(item);persist();
+   const item={...base,id:b.createAttemptId||crypto.randomUUID(),name:b.name,quantity_required:b.quantityRequired,expiration_date:b.expirationDate||null,item_type:b.itemType,parent_equipment_id:b.parentEquipmentId,check_types:b.checkTypes,response_type:b.responseType||'pass_fail',check_fields:b.requiredFields||[],updated_at:stamp()};data.equipment.push(item);persist();
    const lose=document.getElementById('lose-create') as HTMLInputElement|null;if(lose?.checked){lose.checked=false;return bad('Simulated lost confirmation after saving',503);}
    return ok({equipment:item});
   }
