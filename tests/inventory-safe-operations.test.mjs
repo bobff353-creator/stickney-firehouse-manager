@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 const migration=fs.readFileSync(new URL('../supabase/migrations/20261005151249_inventory_phase_two_safe_operations.sql',import.meta.url),'utf8');
 const stockMigration=fs.readFileSync(new URL('../supabase/migrations/20261005154554_inventory_stock_setup_and_restock_atomic.sql',import.meta.url),'utf8');
+const crewReportMigration=fs.readFileSync(new URL('../supabase/migrations/20261209000000_inventory_crew_problem_reports.sql',import.meta.url),'utf8');
 const dept='14a76771-4c24-481b-8def-e6cce005c17b';
 const foreign='00000000-0000-4000-8000-000000000099';
 const user='00000000-0000-4000-8000-000000000002';
@@ -24,7 +25,7 @@ async function setup(){
  CREATE TABLE public.departments(id uuid PRIMARY KEY);
  INSERT INTO public.departments VALUES('${dept}'),('${foreign}');
  CREATE TABLE public.inventory_apparatus_profiles(id uuid PRIMARY KEY,department_id uuid,name text);
- CREATE TABLE public.inventory_equipment(id uuid PRIMARY KEY,department_id uuid,apparatus_id uuid,retired_at timestamptz,service_status text,updated_at timestamptz);
+ CREATE TABLE public.inventory_equipment(id uuid PRIMARY KEY,department_id uuid,apparatus_id uuid,retired_at timestamptz,service_status text,updated_at timestamptz,name text);
  CREATE TABLE public.inventory_stock_items(id uuid PRIMARY KEY,department_id uuid,name text,sku text,barcode text,unit text,par_level integer,reorder_point integer,expiration_tracked boolean);
  CREATE TABLE public.inventory_stock_lots(id uuid PRIMARY KEY,department_id uuid,stock_item_id uuid,quantity_on_hand integer,location_id text,location_type text,lot_number text,expires_at date);
  CREATE TABLE public.inventory_transactions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),department_id uuid,stock_item_id uuid,stock_lot_id uuid,transaction_type text,quantity integer,to_location_id text,reason text,performed_by uuid);
@@ -32,7 +33,7 @@ async function setup(){
  CREATE TABLE public.inventory_readiness_exceptions(id uuid PRIMARY KEY,department_id uuid,apparatus_id uuid,result text,priority text,notes text,status text,out_of_service boolean,opened_by text,issue_categories text[],assigned_employee_ids text[],assigned_employee_names text[],evidence_photo_id uuid,resolved_at timestamptz,resolved_by text,resolution_notes text);
  CREATE TABLE public.inventory_work_orders(id uuid PRIMARY KEY,department_id uuid,apparatus_id uuid,equipment_id uuid,status text,priority text,summary text,details text,assigned_to text,assigned_employee_ids text[],assigned_employee_names text[],opened_by text,service_type text,odometer integer,linked_exception_id uuid,closed_at timestamptz,repair_date date,repair_cost numeric,vendor text,invoice_number text,resolution_notes text,closed_by text,labor_hours numeric,performed_by text,parts_used text,next_service_due_date date,next_service_due_mileage integer);
  INSERT INTO public.inventory_apparatus_profiles VALUES('${rig}','${dept}','Preview-only apparatus');
- INSERT INTO public.inventory_equipment VALUES('${equip}','${dept}','${rig}',null,'in_service',now());
+ INSERT INTO public.inventory_equipment VALUES('${equip}','${dept}','${rig}',null,'in_service',now(),'Preview-only air pack');
  INSERT INTO public.inventory_stock_items(id,department_id,name,unit) VALUES('${item}','${dept}','Preview-only supply','units');
  INSERT INTO public.inventory_stock_lots(id,department_id,stock_item_id,quantity_on_hand,location_id) VALUES('${lot}','${dept}','${item}',5,'Preview-only station');
  GRANT USAGE ON SCHEMA public,auth,private TO authenticated;
@@ -40,10 +41,41 @@ async function setup(){
  for(const table of ['inventory_stock_items','inventory_apparatus_profiles','inventory_equipment','inventory_stock_lots','inventory_transactions','inventory_deficiency_photos','inventory_readiness_exceptions','inventory_work_orders']) {
   await pg.exec(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY; CREATE POLICY tenant ON public.${table} TO authenticated USING(private.inventory_can_access(department_id)) WITH CHECK(private.inventory_can_write(department_id));`);
  }
- await pg.exec(migration); await pg.exec(stockMigration);
+ await pg.exec(migration); await pg.exec(stockMigration); await pg.exec(crewReportMigration);
  await pg.exec("SET fixture.server='yes'; SET fixture.permissions='inventory.check,inventory.repairs.manage,inventory.setup.manage'; SET ROLE authenticated;");
  return pg;
 }
+test('crew problem reports link real subjects and retry safely without managing repairs', async () => {
+ const pg = await setup();
+ try {
+  const ref = randomUUID();
+  const report = (equipmentId = null, stockItemId = null, id = ref, department = dept, notes = 'Preview-only problem', apparatusId = rig) =>
+   pg.query('SELECT public.inventory_report_problem($1,$2,$3,$4,$5,$6,$7) saved',
+    [department,id,apparatusId,equipmentId,stockItemId,'high',notes]).then(result => result.rows[0].saved);
+  await pg.exec("SET fixture.permissions='inventory.check'");
+  const saved = await report(equip);
+  assert.equal((await report(equip)).workOrderId, saved.workOrderId);
+  assert.equal((await report(equip)).replayed, true);
+  await assert.rejects(report(equip, null, ref, dept, 'Different details'), /different report details/);
+  await assert.rejects(report(equip, item, randomUUID()), /one item/);
+  await assert.rejects(report(randomUUID(), null, randomUUID()), /active equipment/i);
+  await assert.rejects(report(null, randomUUID(), randomUUID()), /saved department supply/);
+  await assert.rejects(report(null, null, randomUUID(), foreign), /permission required/);
+  await assert.rejects(report(null, null, randomUUID(), dept, 'Preview-only report', randomUUID()), /saved department rig/);
+  await assert.rejects(save(pg, 'create_work_order', {apparatusId:rig,summary:'Preview-only plan'}), /Permission for this operation/);
+  const medication = await report(null, item, randomUUID());
+  const rows = (await pg.query('SELECT id,equipment_id,stock_item_id,status,assigned_to FROM inventory_work_orders')).rows;
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.find(row => row.id === saved.workOrderId), {id:saved.workOrderId,equipment_id:equip,stock_item_id:null,status:'new',assigned_to:null});
+  assert.equal(rows.find(row => row.id === medication.workOrderId).stock_item_id, item);
+  assert.equal((await pg.query('SELECT service_status FROM inventory_equipment')).rows[0].service_status, 'in_service');
+  assert.equal((await pg.query('SELECT quantity_on_hand FROM inventory_stock_lots')).rows[0].quantity_on_hand, 5);
+  await pg.exec("SET fixture.server='no'");
+  await assert.rejects(report(null,null,randomUUID()), /permission required/);
+  await pg.exec("SET fixture.server='yes'; SET fixture.permissions='inventory.view'");
+  await assert.rejects(report(null,null,randomUUID()), /permission required/);
+ } finally { await pg.close(); }
+});
 const save=(pg,action,input,id=randomUUID(),department=dept)=>pg.query('SELECT public.inventory_apply_operation($1,$2,$3,$4) saved',[department,id,action,input]).then(result=>result.rows[0].saved);
 const stock={lotId:lot,delta:-1,reason:'Preview-only use'};
 const create={apparatusId:rig,equipmentId:equip,summary:'Preview-only repair',serviceType:'repair'};

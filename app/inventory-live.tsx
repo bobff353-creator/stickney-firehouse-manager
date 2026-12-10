@@ -393,7 +393,8 @@ export default function Inventory360({
 
   function reportRigProblem() {
     if (!confirmLeavingWork()) return;
-    setStartRepairNotice(canManageRepairs);
+    window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, "service", selectedApparatusId));
+    setStartRepairNotice(canCheck || canManageRepairs);
     setViewState("service");
   }
   const [fleetFilter, setFleetFilter] = useState<FleetFilter>("all");
@@ -418,7 +419,7 @@ export default function Inventory360({
   }, []);
   const [toast, setToast] = useState("");
   const [scanRequest, setScanRequest] = useState(0);
-  const [setupWorkspace, setSetupWorkspace] = useState<"apparatus" | "equipment" | "checks">("checks");
+  const [setupWorkspace, setSetupWorkspace] = useState<"apparatus" | "equipment" | "checks" | "repairs" | "maintenance" | "stock" | "settings" | "air">("checks");
   const workspaceHeadingRef = useRef<HTMLElement>(null);
   const previousView = useRef(view);
   useEffect(() => {
@@ -546,13 +547,13 @@ export default function Inventory360({
   }, [loadSuite,access.confirmation?.required]);
 
   useEffect(() => {
-    if (!accessAllowed || access.confirmation?.required !== false || !["apparatus", "setup"].includes(view) || view === "setup" && !canSetup) return;
+    if (!accessAllowed || access.confirmation?.required !== false || (view !== "apparatus" && (view !== "setup" || !canSetup || setupWorkspace !== "apparatus"))) return;
     const controller = new AbortController();
     void loadTwin(undefined, controller.signal);
     // All other workspaces receive the already-loaded child records below.
     if (view === "apparatus") void loadFleetOperations(controller.signal);
     return () => controller.abort();
-  }, [view, accessAllowed, access.confirmation?.required, canSetup, loadTwin, loadFleetOperations]);
+  }, [view, accessAllowed, access.confirmation?.required, canSetup, setupWorkspace, loadTwin, loadFleetOperations]);
 
   const linkedTwinCount = suite.apparatus.filter((unit) => (
     Boolean(matchingTwin(unit, twinData.apparatus))
@@ -608,7 +609,7 @@ export default function Inventory360({
 
   const activeDepartmentName = suite.department?.name || departmentName;
   const activeWorkspace = workspaceCopy[view];
-  const crewWriteup = view === "service" && startRepairNotice && canManageRepairs;
+  const crewWriteup = view === "service" && (startRepairNotice || (!canManageRepairs && !initialWorkOrderId)) && (canCheck || canManageRepairs);
   const adminFlow = view === "setup" && canSetup || view === "maintenance" && canManageRepairs;
   const crewFlow = true;
   const today = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "America/Chicago" }).format(new Date());
@@ -616,7 +617,7 @@ export default function Inventory360({
 
   function refreshWorkspace() {
     void loadSuite();
-    if (["apparatus", "setup"].includes(view)) void loadTwin(selectedApparatusId || undefined);
+    if (view === "apparatus" || view === "setup" && setupWorkspace === "apparatus") void loadTwin(selectedApparatusId || undefined);
     if (view === "apparatus") void loadFleetOperations();
     window.dispatchEvent(new Event("firehouse:inventory-refresh"));
     showToast("Refresh requested. Check each section’s connection status before relying on its records.");
@@ -672,7 +673,7 @@ export default function Inventory360({
         </div>
       </header>
 
-      <InventoryWorkspaceNavigation current={view} canSetup={canSetup} canManageRepairs={canManageRepairs} onNavigate={setView} />
+      <InventoryWorkspaceNavigation current={view} canCheck={canCheck} canSetup={canSetup} canManageRepairs={canManageRepairs} onNavigate={setView} />
       <section ref={workspaceHeadingRef} className="inventory-command-header" aria-labelledby="inventory-workspace-title">
         {view === "due" && <div className="inventory-due-toolbar crew-due-title">
           <div><p>{today}</p><h1 id="inventory-workspace-title">Today’s checks</h1></div>
@@ -683,7 +684,7 @@ export default function Inventory360({
           <button className="rig-check-back" type="button" onClick={() => setView("due")}>← Back to due checks</button>
         </>}
         {adminFlow && <div className="inventory-due-toolbar crew-due-title">
-          <div><button type="button" className="rig-check-back" onClick={() => setView("due")}>← Back to checks</button><h1 id="inventory-workspace-title">{view === "setup" ? "Inventory setup" : "Maintenance"}</h1></div>
+          <div><button type="button" className="rig-check-back" onClick={() => setView("due")}>← Back to checks</button><h1 id="inventory-workspace-title">{view === "setup" ? "Apparatus setup" : "Maintenance"}</h1></div>
           <button type="button" onClick={refreshWorkspace}><InventoryWorkIcon name="refresh" />Refresh</button>
         </div>}
         {!adminFlow && !["due", "check"].includes(view) && <>
@@ -718,7 +719,7 @@ export default function Inventory360({
             onAir={() => setView("air")}
             onSetup={() => setView("setup")}
             duePrimaryAction={<button className="rig-check-writeup" type="button" onClick={reportRigProblem}>
-              <InventoryWorkIcon name="repair" />{canManageRepairs ? "Write up a problem" : "Report a problem or view repairs"}
+              <InventoryWorkIcon name="repair" />{canCheck || canManageRepairs ? "Report a problem" : "View repairs"}
             </button>}
             canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup}
           />
@@ -980,7 +981,7 @@ export default function Inventory360({
         </section>
       ) : null}
 
-      {view === "stock" ? (
+      {view === "stock" && canSetup ? (
         <section className="page">
           <div className="page-heading compact">
             <div>
@@ -997,26 +998,27 @@ export default function Inventory360({
         <InventoryOperations view="service" maintenanceMode initialApparatusId={selectedApparatusId} onAir={() => setView("air")} onSetup={() => setView("setup")} onRepairs={() => setView("service")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
       </section>}
 
-      {(view === "setup" && !canSetup || view === "maintenance" && !canManageRepairs) && <section className="page"><OperationalState title="Administration access is required" kind="unavailable" action={<button type="button" onClick={() => setView("due")}>Back to Today</button>}>Your account can use the crew workspaces. Ask an authorized administrator to manage this setup.</OperationalState></section>}
+      {(view === "setup" && !canSetup || view === "maintenance" && !canManageRepairs || view === "stock" && !canSetup) && <section className="page"><OperationalState title="Administration access is required" kind="unavailable" action={<button type="button" onClick={() => setView("due")}>Back to Today</button>}>Your account can use the crew workspaces. Ask an authorized administrator to manage this setup.</OperationalState></section>}
       {view === "setup" && canSetup ? (
         <section className="setup-page">
-          <header className="setup-intro">
-            <nav className="setup-workspace-tabs" aria-label="Administrator configuration workspaces">
-              <button type="button" className={setupWorkspace === "apparatus" ? "active" : ""} aria-current={setupWorkspace === "apparatus" ? "page" : undefined} onClick={() => { if (confirmLeavingWork()) setSetupWorkspace("apparatus"); }}>
-                <b>Apparatus &amp; locations</b><small>Identity, status, VIN, compartments, photos, and hotspots</small>
-              </button>
-              <button type="button" className={setupWorkspace === "equipment" ? "active" : ""} aria-current={setupWorkspace === "equipment" ? "page" : undefined} onClick={() => { if (confirmLeavingWork()) setSetupWorkspace("equipment"); }}>
-                <b>Equipment &amp; kits</b><small>Items, toolboxes, bags and location requests</small>
-              </button>
-              <button type="button" className={setupWorkspace === "checks" ? "active" : ""} aria-current={setupWorkspace === "checks" ? "page" : undefined} onClick={() => { if (confirmLeavingWork()) setSetupWorkspace("checks"); }}>
-                <b>Checklists &amp; schedules</b><small>Due times, air pack setup and member preview</small>
-              </button>
-              {canManageRepairs && <button type="button" onClick={() => setView("maintenance")}><b>Repairs &amp; maintenance</b><small>History, work orders, and reminders</small></button>}
+          <div className="apparatus-admin-layout">
+            <nav className="apparatus-admin-menu" aria-label="Administrator configuration workspaces">
+              {([
+                ["checks", "Checklists & schedules"],
+                ["apparatus", "Apparatus & locations"],
+                ["equipment", "Equipment & kits"],
+                ["air", "Air packs & bottles"],
+                ["stock", "Medication & stock"],
+                ["repairs", "Work orders"],
+                ["maintenance", "Preventive maintenance"],
+                ["settings", "Fleet settings"],
+              ] as const).filter(([id]) => canManageRepairs || (id !== "repairs" && id !== "maintenance")).map(([id, label]) =>
+                <button type="button" key={id} aria-current={setupWorkspace === id ? "page" : undefined} onClick={() => {
+                  if (confirmLeavingWork()) setSetupWorkspace(id);
+                }}>{label}</button>)}
             </nav>
-          </header>
-          <div className="capture-workspace">
-            <div className="setup-workspace-panel" hidden={setupWorkspace !== "apparatus"}>
-              {twinState === "loading" ? (
+            <div className="apparatus-admin-panel">
+              {setupWorkspace === "apparatus" && (twinState === "loading" ? (
                 <OperationalState title="Checking Inventory storage" kind="loading">
                   Verifying the department&apos;s digital-twin database and media bindings.
                 </OperationalState>
@@ -1033,10 +1035,21 @@ export default function Inventory360({
                   onFleetReload={loadSuite}
                   notify={showToast}
                 />
+              ))}
+              {setupWorkspace !== "apparatus" && ((setupWorkspace !== "repairs" && setupWorkspace !== "maintenance") || canManageRepairs) && (
+                <InventoryOperations key={setupWorkspace}
+                  view={setupWorkspace === "repairs" || setupWorkspace === "maintenance" ? "service" : setupWorkspace === "stock" ? "stock" : setupWorkspace === "air" ? "air" : "builder"}
+                  setupSection={setupWorkspace === "equipment" || setupWorkspace === "checks" || setupWorkspace === "settings" ? setupWorkspace : undefined}
+                  maintenanceMode={setupWorkspace === "maintenance"}
+                  initialApparatusId={selectedApparatusId}
+                  onRecords={receiveOperations}
+                  onSetup={() => { if (confirmLeavingWork()) setSetupWorkspace("apparatus"); }}
+                  onAir={() => { if (confirmLeavingWork()) setSetupWorkspace("air"); }}
+                  onMaintenance={() => { if (confirmLeavingWork()) setSetupWorkspace("maintenance"); }}
+                  onRepairs={() => { if (confirmLeavingWork()) setSetupWorkspace("repairs"); }}
+                  canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup}
+                />
               )}
-            </div>
-            <div className="setup-workspace-panel" hidden={setupWorkspace === "apparatus"}>
-              <InventoryOperations key={setupWorkspace === "equipment" ? "equipment" : "checks"} setupSection={setupWorkspace === "equipment" ? "equipment" : "checks"} onRecords={receiveOperations} view="builder" onSetup={() => setView("setup")} onAir={() => setView("air")} initialApparatusId={selectedApparatusId} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
             </div>
           </div>
         </section>
@@ -1044,7 +1057,7 @@ export default function Inventory360({
 
       <nav className="mobile-nav" aria-label="Mobile inventory sections">
         {(crewFlow ? [
-          ["due", "Today"], ["fleet", "Checks"], ["service", "Repairs"], ["equipment", "Equipment"],
+          ["due", "Today"], ["fleet", "Checks"], ["service", canManageRepairs ? "Repairs" : canCheck ? "Report problem" : "Repairs"], ["reports", "Reports"],
         ] as const : ([
           ["due", "Due"],
           ["fleet", "Checks"],
@@ -1060,7 +1073,7 @@ export default function Inventory360({
             aria-current={view === id || (view === "check" && id === "fleet") ? "page" : undefined}
             onClick={() => setView(id)}
           >
-            {crewFlow ? <InventoryWorkIcon name={id === "due" ? "home" : id === "fleet" ? "check" : id === "service" ? "repair" : "equipment"} /> : <InventoryNavIcon view={id} />}
+            {crewFlow ? <InventoryWorkIcon name={id === "due" ? "home" : id === "fleet" ? "check" : id === "service" ? "repair" : id === "reports" ? "check" : "equipment"} /> : <InventoryNavIcon view={id} />}
             {label}
           </button>
         ))}

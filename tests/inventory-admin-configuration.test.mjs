@@ -8,6 +8,7 @@ const layout = await readFile(new URL("../app/inventory/layout.tsx", import.meta
 const portal = await readFile(new URL("../app/payroll-app.tsx", import.meta.url), "utf8");
 const menu = await readFile(new URL("../app/portal-menu-items.ts", import.meta.url), "utf8");
 const styles = await readFile(new URL("../app/inventory/inventory.css", import.meta.url), "utf8");
+const adminStyles = await readFile(new URL("../app/inventory/apparatus-admin.css", import.meta.url), "utf8");
 
 test("crew apparatus navigation is distinct from Live Operations without changing Inventory routes", () => {
   assert.match(layout, /Inventory & Apparatus Checks/);
@@ -18,27 +19,28 @@ test("crew apparatus navigation is distinct from Live Operations without changin
 });
 
 test("admin configuration exposes vehicle, check, and equipment location controls", () => {
-  assert.match(shell, /Apparatus &amp; locations/);
-  assert.match(shell, /Checklists &amp; schedules/);
-  assert.match(shell, /Equipment &amp; kits/);
-  assert.match(shell, /Repairs &amp; maintenance/);
-  assert.match(shell, /Identity, status, VIN, compartments, photos, and hotspots/);
-  assert.match(shell, /Due times, air pack setup and member preview/);
+  for (const label of ["Apparatus & locations", "Checklists & schedules", "Equipment & kits", "Air packs & bottles", "Medication & stock", "Work orders", "Preventive maintenance", "Fleet settings"]) {
+    assert.ok(shell.includes(label), label);
+  }
+  assert.match(shell, /<label>VIN<input name="vin"/);
+  assert.match(operations, /Check schedules/);
+  assert.match(operations, /Read-only member checklist preview/);
   assert.match(operations, /Apparatus and compartment/);
   assert.match(operations, /Required check parameters/);
 });
 
 test("administrator setup avoids a single scroll-of-death workspace", () => {
   assert.match(shell, /const \[setupWorkspace, setSetupWorkspace\]/);
-  assert.match(shell, /hidden=\{setupWorkspace !== "apparatus"\}/);
-  assert.match(shell, /hidden=\{setupWorkspace === "apparatus"\}/);
+  assert.match(shell, /setupWorkspace === "apparatus" &&/);
+  assert.match(shell, /setupWorkspace !== "apparatus" &&/);
+  assert.match(shell, /key=\{setupWorkspace\}/);
   assert.match(shell, /const \[builderStep, setBuilderStep\]/);
   assert.match(shell, /className="builder-section-nav"/);
   assert.match(shell, /hidden=\{builderStep !== "identity"\}/);
   assert.match(shell, /hidden=\{builderStep !== "compartments"\}/);
   assert.match(shell, /hidden=\{builderStep !== "photos"\}/);
   assert.match(shell, /hidden=\{builderStep !== "hotspots"\}/);
-  assert.match(styles, /\.setup-workspace-tabs/);
+  assert.match(adminStyles, /\.apparatus-admin-layout/);
   assert.match(styles, /\.builder-section\[hidden\]\{display:none!important\}/);
 });
 
@@ -46,8 +48,8 @@ test("crew landing page exposes a short operational workflow", () => {
   assert.match(operations, /Choose a rig/);
   assert.match(operations, /Due checks/);
   assert.match(operations, /Unfinished checks/);
-  assert.match(shell, /Daily Log · Officer sign-in\/out/);
-  assert.match(shell, /Live Operations Board/);
+  assert.match(shell, /canCheck \|\| canManageRepairs \? "Report a problem"/);
+  assert.match(shell, /\["reports", "Reports"\]/);
 });
 
 test("equipment directory opens a safe summary before administrator editing", () => {

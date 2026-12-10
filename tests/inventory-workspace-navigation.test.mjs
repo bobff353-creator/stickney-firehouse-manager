@@ -27,8 +27,9 @@ test('workspace addresses survive refresh and do not reopen the prior check or e
 });
 
 test('workspace navigation retains crew destinations while hiding administration and maintenance management without grants', () => {
-  const member = renderToStaticMarkup(createElement(Navigation, { current: 'check', canSetup: false, canManageRepairs: false, onNavigate() {} }));
-  for (const label of ['Today','Checks','Repairs','Equipment','Saved reports','Inventory counts','Air packs &amp; bottles','Meds &amp; stock','Apparatus status','Readiness updates']) assert.ok(member.includes(label), label);
+  const member = renderToStaticMarkup(createElement(Navigation, { current: 'check', canCheck: true, canSetup: false, canManageRepairs: false, onNavigate() {} }));
+  for (const label of ['Today','Checks','Report a problem','Saved reports']) assert.ok(member.includes(label), label);
+  for (const label of ['Equipment','Inventory counts','Air packs &amp; bottles','Meds &amp; stock','Readiness updates']) assert.ok(!member.includes(label), label);
   assert.equal(member.includes('Setup'), false);
   assert.equal(member.includes('Maintenance'), false);
   assert.match(member, /aria-current="page"[^>]*>[^]*?Checks/);

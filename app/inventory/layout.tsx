@@ -9,6 +9,7 @@ import "./readability.css";
 import "./rig-checks.css";
 import "./watchline-admin.css";
 import "./watchline-workspace.css";
+import "./apparatus-admin.css";
 
 export const metadata = {
   title: "Inventory & Apparatus Checks | Stickney Firehouse Manager",

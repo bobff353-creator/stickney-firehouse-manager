@@ -1,0 +1,54 @@
+.inventory-app-shell .apparatus-admin-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.inventory-app-shell .apparatus-admin-menu {
+  display: grid;
+  gap: .25rem;
+  padding: .5rem;
+  border: 1px solid var(--crew-line, #718196);
+  border-radius: .75rem;
+  background: var(--crew-card, #fff);
+  color: var(--crew-ink, #13253a);
+}
+
+.inventory-app-shell .apparatus-admin-menu button {
+  min-height: 44px;
+  padding: .55rem .75rem;
+  border: 1px solid transparent;
+  border-radius: .45rem;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow.inventory-watchline .apparatus-admin-menu button[aria-current="page"] {
+  background: #8e1931;
+  color: #fff;
+  border-color: #b64b60;
+}
+
+.inventory-app-shell .apparatus-admin-menu button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+
+.inventory-app-shell .apparatus-admin-panel,
+.inventory-app-shell .apparatus-admin-panel > .inventory-ops {
+  min-width: 0;
+}
+
+.inventory-app-shell .crew-writeup-form :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 900px) {
+  .inventory-app-shell .apparatus-admin-layout { grid-template-columns: minmax(0, 1fr); }
+  .inventory-app-shell .apparatus-admin-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -5,6 +5,7 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import Inventory from '../../app/inventory-live';
+import { inventoryWorkspaceView } from '../../app/inventory-workspace-model';
 import InventoryOperations from '../../app/inventory-operations';
 import {drugErrors,drugIssues,drugSchema,drugSummary} from '../../app/inventory-drug-model';
 import {airCheckLines} from '../../app/inventory-air-checks';
@@ -41,6 +42,7 @@ import '../../app/inventory/readability.css';
 import '../../app/inventory/rig-checks.css';
 import '../../app/inventory/watchline-admin.css';
 import '../../app/inventory/watchline-workspace.css';
+import '../../app/inventory/apparatus-admin.css';
 
 if (!['127.0.0.1', 'localhost'].includes(location.hostname)) throw Error('Local fixtures only');
 const performanceAudit = new URLSearchParams(location.search).has('performance');
@@ -141,6 +143,15 @@ window.fetch=async(input,init)=>{
   }
   const b=JSON.parse(String(init.body));
   document.getElementById('audit-writes')!.textContent=`Test writes: ${++writes} · ${b.action}`;
+  if(b.action==='report_problem' && url==='/api/operations'){
+   const apparatus=data.apparatus.find((r:any)=>r.id===b.apparatusId);
+   const subject=(b.equipmentId&&data.equipment.find((r:any)=>r.id===b.equipmentId&&r.apparatus_id===b.apparatusId))||
+     (b.stockItemId&&data.stock.find((r:any)=>r.id===b.stockItemId))||apparatus;
+   if(!apparatus||!subject||!b.operationId||!b.notes)return bad('Select a rig and enter a problem.');
+   const workOrderId='fixture-report-'+b.operationId;
+   if(!data.workOrders.some((r:any)=>r.id===workOrderId))data.workOrders.push({id:workOrderId,apparatus_id:b.apparatusId,apparatus_name:apparatus.name,summary:subject.name+' · Crew report',details:b.notes,priority:b.priority,status:'new'});
+   return ok({requestId:b.operationId,workOrderId});
+  }
   if(url.startsWith('/api/operations/drugs')){
    const item=data.checkItems.find((row:any)=>row.id===b.id),schema=drugSchema(item?.drug_schema);
    if(!item||!schema)return bad('No saved reading format');
@@ -278,4 +289,4 @@ createRoot(document.getElementById('root')!).render(<><aside style={{padding:8,b
 <button onClick={()=>{revision++;data.equipment[1].name=`TEST Portable radio revision ${revision}`;refreshFixture();}}>Change saved fixture</button>
 <button onClick={()=>{nextReadStatus=503;refreshFixture();}}>Fail next refresh test</button>
 <button onClick={()=>{nextReadStatus=403;refreshFixture();}}>Deny next refresh test</button></div>}
-</aside>{performanceAudit?<main className="inventory-app-shell inventory-portal-refresh"><section className="page"><InventoryOperations view="check" initialApparatusId={rig.id} initialCheckType="daily" onSetup={()=>{}} canCheck canSetup canManageRepairs onRecords={receiveRecords}/></section></main>:<Inventory departmentId="fixture" departmentName="FICTIONAL TEST DEPARTMENT" initialEquipmentId={new URLSearchParams(location.search).get('equipment')||''} permissions={admin?['inventory.check','inventory.repairs.manage','inventory.setup.manage']:['inventory.check']}/>}</>);
+</aside>{performanceAudit?<main className="inventory-app-shell inventory-portal-refresh"><section className="page"><InventoryOperations view="check" initialApparatusId={rig.id} initialCheckType="daily" onSetup={()=>{}} canCheck canSetup canManageRepairs onRecords={receiveRecords}/></section></main>:<Inventory departmentId="fixture" departmentName="FICTIONAL TEST DEPARTMENT" initialView={inventoryWorkspaceView(new URLSearchParams(location.search).get("view"))} initialEquipmentId={new URLSearchParams(location.search).get('equipment')||''} permissions={admin?['inventory.check','inventory.repairs.manage','inventory.setup.manage']:['inventory.check']}/>}</>);

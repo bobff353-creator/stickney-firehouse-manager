@@ -334,7 +334,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json() as Record<string, unknown>;
     const action = clean(body.action, 60);
-    const requiredPermission = ["start_check", "record_check_item", "record_scba_entry", "bulk_record_check_items", "complete_check", "adjust_stock", "request_restock", "request_location_change"].includes(action)
+    const requiredPermission = ["start_check", "record_check_item", "record_scba_entry", "bulk_record_check_items", "complete_check", "adjust_stock", "request_restock", "request_location_change", "report_problem"].includes(action)
       ? "inventory.check" as const
       : ["create_notice", "create_work_order", "close_work_order", "update_work_order_status", "set_equipment_status", "log_air_maintenance"].includes(action)
         ? "inventory.repairs.manage" as const
@@ -346,6 +346,33 @@ export async function POST(request: Request) {
     const actorId = session.context.user.id;
     const actor = session.context.user.email;
     const supabase = await createInventorySupabaseClient();
+
+    if (action === "report_problem") {
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const requestId = clean(body.operationId, 80).toLowerCase();
+      const apparatusId = clean(body.apparatusId, 80);
+      const equipmentId = clean(body.equipmentId, 80);
+      const stockItemId = clean(body.stockItemId, 80);
+      const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+      const priority = clean(body.priority, 20);
+      if (!uuid.test(requestId) || !uuid.test(apparatusId) || (equipmentId && !uuid.test(equipmentId))
+        || (stockItemId && !uuid.test(stockItemId)) || (equipmentId && stockItemId)
+        || !["routine", "medium", "high", "critical"].includes(priority) || !notes || notes.length > 1000) {
+        return privateJson({ error: "Choose a rig, the item if applicable, a priority, and problem details." }, 400);
+      }
+      const { data, error } = await supabase.rpc("inventory_report_problem", {
+        p_department_id: departmentId, p_request_id: requestId, p_apparatus_id: apparatusId,
+        p_equipment_id: equipmentId || null, p_stock_item_id: stockItemId || null, p_priority: priority, p_notes: notes,
+      });
+      if (error) {
+        const status = error.code === "42501" ? 403 : error.code === "P0002" ? 404 : error.code === "40001" ? 409 : error.code === "22023" ? 400 : 503;
+        return privateJson({ error: status === 503 ? "The report save wasn’t confirmed. Retry with these same details." : error.message }, status);
+      }
+      if (data?.requestId !== requestId || !uuid.test(data?.workOrderId || "")) {
+        return privateJson({ error: "The work order wasn’t confirmed. Retry with these same details." }, 503);
+      }
+      return privateJson(data, data.replayed ? 200 : 201);
+    }
 
     if (action === "set_first_out") {
       if (!["1201", "1203"].includes(String(body.firstOut)) || typeof body.revision !== "number" || !Number.isSafeInteger(body.revision) || body.revision < 0) {
