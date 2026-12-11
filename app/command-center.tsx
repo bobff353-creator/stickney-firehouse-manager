@@ -5,9 +5,8 @@ import { readPortalJson } from "./portal-status";
 import { ChiefReport, type ReportData, type ReportNavigation } from './chief-report';
 import { callHour, metricSources, trendPeriodKeys } from './reporting-metrics';
 import { ResponseTypePanel } from "./response-type-panel";
-import ReadinessReview from './readiness-review';
-import ReportLibrary from './report-library';
 import OperationalPrograms from './operational-programs';
+import { pageSlug } from "./portal-navigation";
 
 type Daily = { date: string; staffingGaps: number; overtimeHours: number; aoHours: number; calls: number; equipmentIssues: number; payrollCost: number };
 type StaffingDetail = { date: string; shiftKey: string; shiftLabel: string; timeRange: string; filled: number; required: number; gaps: number; holidayName: string | null };
@@ -94,13 +93,30 @@ export default function CommandCenter({ onNavigate, preview=false }: { onNavigat
   const [error, setError] = useState("");
   const [callBreakdownOpen, setCallBreakdownOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState<"staffing" | "payroll" | null>(null);
+  const [linkedProgram, setLinkedProgram] = useState<"outreach" | "replacement" | null>(null);
+  const [replacementVisited, setReplacementVisited] = useState(false);
+  const [reportLinked, setReportLinked] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     try { const result = await readPortalJson<Data>("/api/command-center", "Unable to load trends"); setData(result); setError(""); }
     catch (caught) { setError(`${caught instanceof Error ? caught.message : "Trends unavailable"}. Displayed trends may be out of date. Retry to check again.`); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      const program = params.get("programKind");
+      const hasRecord = params.has("programRecord") || params.has("programEquipment");
+      if (!preview && hasRecord && (program === "outreach" || program === "replacement")) {
+        setLinkedProgram(program);
+        if (program === "outreach") return;
+        setReplacementVisited(true);
+      }
+      setReportLinked(params.has("reportStart") || params.has("reportEnd"));
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load, preview]);
   const buckets = useMemo(() => {
     const map = new Map<string, Daily>();
     if (data) for (const date of trendPeriodKeys(data.coverage.latest, mode)) map.set(date, {date, staffingGaps:0, overtimeHours:0, aoHours:0, calls:0, equipmentIssues:0, payrollCost:0});
@@ -180,13 +196,31 @@ export default function CommandCenter({ onNavigate, preview=false }: { onNavigat
   }, [buckets, data]);
   const labels = buckets.map((bucket) => bucketLabel(bucket.date, mode));
 
+  if (!preview && linkedProgram === "outreach") return <section className="command-center-page">
+    <a href={`/?page=${pageSlug("Command Center")}&display=portal`}>← Back to Command Center</a>
+    <OperationalPrograms kind="outreach"/>
+  </section>;
+
   return <section className="command-center-page">
-    <header className="standard-page-header command-center-header"><div><span className="page-icon">⌁</span><div><p className="eyebrow">Department analytics</p><h1>Department Command Center</h1><p>Operational readiness, activity, and payroll trends from official department records.</p></div></div><div className="trend-toggle"><button className={mode === "weekly" ? "active" : ""} onClick={() => setMode("weekly")}>Weekly</button><button className={mode === "monthly" ? "active" : ""} onClick={() => setMode("monthly")}>Monthly</button></div></header>
+    <header className="standard-page-header command-center-header">
+      <div><span className="page-icon" aria-hidden="true">⌁</span><div><h1>Department Command Center</h1><p>Staffing, response, equipment and payroll trends.</p></div></div>
+      <div className="trend-toggle" role="group" aria-label="Trend period">
+        <button type="button" aria-pressed={mode === "weekly"} className={mode === "weekly" ? "active" : ""} onClick={() => setMode("weekly")}>Weekly</button>
+        <button type="button" aria-pressed={mode === "monthly"} className={mode === "monthly" ? "active" : ""} onClick={() => setMode("monthly")}>Monthly</button>
+      </div>
+    </header>
+    {!preview && <details className="command-report-disclosure command-replacement-disclosure" open={linkedProgram === "replacement" || undefined}
+      onToggle={event => { if (event.currentTarget.open) setReplacementVisited(true); }}>
+      <summary><strong>Equipment replacement plans &amp; reports</strong></summary>
+      {replacementVisited && <OperationalPrograms kind="replacement"/>}
+    </details>}
     {error && <div className="error-banner"><span>{error}</span><button onClick={() => void load()}>Retry</button></div>}
-    {!preview&&<ReadinessReview/>}
-    {!preview&&<><ReportLibrary/><details><summary>Outreach events &amp; reports</summary><OperationalPrograms kind="outreach"/></details><details><summary>Equipment replacement plans &amp; reports</summary><OperationalPrograms kind="replacement"/></details></>}
     {loading ? <div className="command-center-loading">{metricInfo.map((item) => <i key={item.key}/>)}</div> : data ? <>
-      <details className="command-report-disclosure"><summary><strong>Detailed chief report &amp; exports</strong><span>Choose dates, trace totals, print or download</span></summary><ChiefReport key={data.generatedAt} data={data} stale={!!error} onNavigate={onNavigate}/></details><section className="fiscal-pay-card"><div><span>Fiscal year pay to date</span><strong>{data.sources.payroll === 'ready' ? money(data.fiscalYear.payToDate || 0) : data.sources.payroll === 'restricted' ? 'Restricted' : 'Unavailable'}</strong><small>Calculated department gross pay recorded from {data?.fiscalYear ? shortDate(data.fiscalYear.startDate) : "May 1"} through today</small></div><b>FY {data?.fiscalYear ? `${data.fiscalYear.startDate.slice(0, 4)}–${data.fiscalYear.endDate.slice(2, 4)}` : "—"}</b></section>
+      <details className="command-report-disclosure" open={reportLinked || undefined}>
+        <summary><strong>Detailed chief report &amp; exports</strong><span>Choose dates, trace totals, print or download</span></summary>
+        <ChiefReport key={data.generatedAt} data={data} stale={!!error} onNavigate={onNavigate}/>
+      </details>
+      <section className="fiscal-pay-card"><div><span>Fiscal year pay to date</span><strong>{data.sources.payroll === 'ready' ? money(data.fiscalYear.payToDate || 0) : data.sources.payroll === 'restricted' ? 'Restricted' : 'Unavailable'}</strong><small>Calculated department gross pay recorded from {data?.fiscalYear ? shortDate(data.fiscalYear.startDate) : "May 1"} through today</small></div><b>FY {data?.fiscalYear ? `${data.fiscalYear.startDate.slice(0, 4)}–${data.fiscalYear.endDate.slice(2, 4)}` : "—"}</b></section>
       <div className="trend-card-grid">{metricInfo.map((item) => {
         const sourceState = data.sources[metricSources[item.key]];
         if (sourceState !== 'ready') return <article className="trend-card metric-unavailable" key={item.key}><header><span>{item.label}</span></header><strong>{sourceState === 'restricted' ? 'Restricted' : 'Unavailable'}</strong><p>{sourceState === 'restricted' ? 'Your account does not have access to this source.' : 'This source could not load. Retry to review it.'}</p></article>;

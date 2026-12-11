@@ -17,6 +17,7 @@
   .app-shell:not(.tv-shell) .portal-footer .footer-links button {min-height:44px;padding:8px 10px;white-space:normal}
   .app-shell:not(.tv-shell) .portal-footer > p {padding-top:10px}
   #portal-workspace .command-report-disclosure {border:1px solid #607895;border-radius:12px;background:#141e30;color:#f1f5f9;min-width:0}
+  #portal-workspace .command-replacement-disclosure {margin:16px 0 10px}
   #portal-workspace .command-report-disclosure > summary {padding:14px 16px;cursor:pointer;min-height:48px;line-height:1.5}
   #portal-workspace .command-report-disclosure > summary span {display:block;margin-left:18px;color:#b5c4d8;font-size:14px}
   #portal-workspace .command-report-disclosure > .chief-report {margin:0;border:0;border-top:1px solid #607895;border-radius:0 0 12px 12px}
@@ -56,9 +57,9 @@
 }
 /* A collapsed on-screen report must still print its full saved content. */
 @media print {
-  #portal-workspace .command-center-page > .command-report-disclosure {display:block!important;border:0}
-  #portal-workspace .command-report-disclosure::details-content {display:block;content-visibility:visible;block-size:auto}
-  #portal-workspace .command-report-disclosure > summary {display:none!important}
+  #portal-workspace .command-center-page > .command-report-disclosure:has(>.chief-report) {display:block!important;border:0}
+  #portal-workspace .command-report-disclosure:has(>.chief-report)::details-content {display:block;content-visibility:visible;block-size:auto}
+  #portal-workspace .command-report-disclosure:has(>.chief-report) > summary {display:none!important}
   #portal-workspace .command-report-disclosure > .chief-report {display:block!important}
 }
 @media screen {
