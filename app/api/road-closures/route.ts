@@ -6,7 +6,7 @@ import { hasPermission } from "../../server-permissions";
 type Point = { lat: number; lng: number };
 type ClosureRow = {
   id: string; roadName: string; reason: string; pathJson: string;
-  detourLatitude: number; detourLongitude: number; status: "active" | "cleared";
+  detourLatitude: number | null; detourLongitude: number | null; status: "active" | "cleared";
   startedAt: string; expectedClearAt: string | null; createdBy: string;
   clearedBy: string | null; clearedAt: string | null; clearNote: string;
 };
@@ -14,6 +14,7 @@ type ClosureRow = {
 function point(value: unknown): Point | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as Record<string, unknown>;
+  if (candidate.lat == null || candidate.lng == null) return null;
   const lat = Number(candidate.lat), lng = Number(candidate.lng);
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
@@ -21,7 +22,8 @@ function point(value: unknown): Point | null {
 function serialize(row: ClosureRow) {
   let path: Point[] = [];
   try { path = (JSON.parse(row.pathJson) as unknown[]).map(point).filter((item): item is Point => Boolean(item)); } catch { path = []; }
-  return { ...row, path, detourPoint: { lat: Number(row.detourLatitude), lng: Number(row.detourLongitude) }, pathJson: undefined };
+  const detourPoint = point({ lat: row.detourLatitude, lng: row.detourLongitude });
+  return { ...row, path, detourPoint, pathJson: undefined };
 }
 
 async function closureRows(db: Awaited<ReturnType<typeof ensureDatabase>>) {
@@ -66,8 +68,8 @@ export async function POST(request: Request) {
     if (body.action === "clear") {
       const id = String(body.id || "").trim(), clearNote = String(body.clearNote || "").trim().slice(0, 500);
       if (!id) return Response.json({ error: "Choose a road closure to reopen." }, { status: 400 });
-      await db.prepare("UPDATE road_closures SET status='cleared', cleared_by=?, cleared_at=CURRENT_TIMESTAMP, clear_note=?, updated_by=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='active'").bind(actor, clearNote, actor, id).run();
-    } else {
+      await db.prepare("UPDATE road_closures SET status='cleared', cleared_by=?, cleared_at=now(), clear_note=?, updated_by=?, updated_at=now() WHERE id=? AND status='active'").bind(actor, clearNote, actor, id).run();
+    } else if (body.action === "create") {
       const roadName = String(body.roadName || "").trim().slice(0, 120);
       const reason = String(body.reason || "").trim().slice(0, 500);
       const path = Array.isArray(body.path) ? body.path.map(point).filter((item): item is Point => Boolean(item)).slice(0, 80) : [];
@@ -75,10 +77,12 @@ export async function POST(request: Request) {
       const expectedClearAt = String(body.expectedClearAt || "").trim();
       if (!roadName) return Response.json({ error: "Enter the road name." }, { status: 400 });
       if (path.length < 2) return Response.json({ error: "Trace at least two points along the closed road." }, { status: 400 });
-      if (!detourPoint) return Response.json({ error: "Select a safe bypass point for responding crews." }, { status: 400 });
+      if (body.detourPoint != null && !detourPoint) return Response.json({ error: "Choose a valid bypass point or leave it blank." }, { status: 400 });
       if (expectedClearAt && !Number.isFinite(Date.parse(expectedClearAt))) return Response.json({ error: "Enter a valid expected reopening time." }, { status: 400 });
-      await db.prepare("INSERT INTO road_closures (id,road_name,reason,path_json,detour_latitude,detour_longitude,status,started_at,expected_clear_at,created_by,updated_by) VALUES (?,?,?,?,?,?,'active',CURRENT_TIMESTAMP,?,?,?)")
-        .bind(randomUUID(), roadName, reason, JSON.stringify(path), detourPoint.lat, detourPoint.lng, expectedClearAt || null, actor, actor).run();
+      await db.prepare("INSERT INTO road_closures (id,road_name,reason,path_json,detour_latitude,detour_longitude,expected_clear_at,created_by,updated_by) VALUES (?,?,?,?,?,?,?,?,?)")
+        .bind(randomUUID(), roadName, reason, JSON.stringify(path), detourPoint?.lat ?? null, detourPoint?.lng ?? null, expectedClearAt || null, actor, actor).run();
+    } else {
+      return Response.json({ error: "Choose a road closure action." }, { status: 400 });
     }
     const rows = await closureRows(db);
     return Response.json({ ok: true, closures: rows.results.map(serialize) }, { headers: { "Cache-Control": "private, no-store, max-age=0" } });
