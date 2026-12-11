@@ -144,7 +144,7 @@ test("Command Board is under Field, permission gated, durable, and contains no c
   assert.match(page, /icb-add-unit-form/);
   assert.match(page, /add-manual-unit/);
   assert.match(page, /icb-rehab-chief-suggestions/);
-  assert.match(page, /Select or type chief name\/unit/);
+  assert.match(page, /<input list="icb-rehab-chief-suggestions"[^\n]+placeholder="Name or unit"/);
   assert.match(page, /icb-idle-body/);
   assert.match(page, /icb-panel-toggle/);
   assert.match(page, /dropUnitOnSide/);

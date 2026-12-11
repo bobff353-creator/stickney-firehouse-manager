@@ -265,7 +265,11 @@
 .activeBoard :global(.icb-reference-left) { grid-template-rows:auto auto minmax(180px,1fr); gap:12px; }
 .activeBoard :global(.icb-reference-center) { grid-template-rows:minmax(380px,1fr) auto; gap:12px; }
 .activeBoard :global(.icb-reference-right) { grid-template-rows:minmax(220px,auto) minmax(130px,auto) minmax(240px,1fr); gap:12px; }
-.activeBoard :global(.icb-lower-center) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; min-height:180px; }
+.activeBoard :global(.icb-lower-center) { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:auto; align-items:start; gap:12px; }
+.centerDisclosure > header { height:auto; min-height:46px; padding-block:0; gap:8px; }
+.centerDisclosure > header :global(.icb-panel-toggle) { flex:1; min-height:44px; }
+.centerDisclosure > header small:not(:global(.ready)) { color:#c8d6e7; }
+.centerDisclosure > [hidden] { display:none; }
 .activeBoard :global(.icb-command-positions),.activeBoard :global(.icb-command-grid) { height:auto; }
 .activeBoard :global(.icb-command-grid) { gap:10px; padding:10px; }
 .activeBoard :global(.icb-command-grid label) { min-width:0; }
@@ -275,10 +279,81 @@
 .activeBoard :global(.icb-command-grid label > span),.activeBoard :global(.icb-rehab-fields label > span),.activeBoard :global(.icb-rit-fields label > span) { color:#bacadc; font-size:11px; line-height:1.35; }
 .activeBoard :global(.icb-rehab-fields),.activeBoard :global(.icb-rit-fields) { height:auto; min-height:140px; }
 .activeBoard :global(.icb-rehab-fields input),.activeBoard :global(.icb-rit-fields select),.activeBoard :global(.icb-rehab-fields > button),.activeBoard :global(.icb-rit-fields > button) { min-height:44px; height:auto; font-size:12px; }
-.activeBoard > :global(.command-custom-view) { margin:0; padding:12px; }
+.activeBoard > :global(.command-custom-view) { margin:0; padding:0; }
+.activeBoard > :global(.command-custom-view:not([open])) { align-self:flex-start; }
+.activeBoard > :global(.command-custom-view > summary) {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  min-height:44px;
+  padding:0 12px;
+  font-size:13px;
+  font-weight:700;
+  cursor:pointer;
+  list-style:none;
+}
+.activeBoard > :global(.command-custom-view > summary::-webkit-details-marker) { display:none; }
+.activeBoard > :global(.command-custom-view > summary::before) { content:"+" / ""; color:#c9ff2f; font-size:16px; }
+.activeBoard > :global(.command-custom-view[open] > summary::before) { content:"−" / ""; }
+.activeBoard :global(.command-tool-options) { border-top:1px solid #607895; padding:12px; }
 .activeBoard > :global(.icb-reference-footer) { min-height:44px; flex-wrap:wrap; gap:10px; font-size:11px; }
 .activeBoard :global(.icb-footer-actions) { flex-wrap:wrap; }
 .activeBoard :global(.icb-footer-actions button) { min-height:36px; }
+
+/* The command board has a dark surface under either portal theme. */
+.activeBoard:global(.icb-reference) {
+  --command-control-bg:#1b2b43;
+  --command-control-ink:#f3f6fb;
+  --command-control-label:#c8d6e7;
+  --command-control-border:#829ab5;
+  --command-control-focus:#92c8ff;
+}
+.activeBoard:global(.icb-reference) :global(:is(select, input:not([type="checkbox"]):not([type="radio"]), textarea)) {
+  color-scheme:dark;
+  background:var(--command-control-bg);
+  color:var(--command-control-ink);
+  border-color:var(--command-control-border);
+  font-size:14px;
+}
+.activeBoard:global(.icb-reference) :global(select :is(option, optgroup)) {
+  background:#17263b;
+  color:var(--command-control-ink);
+}
+.activeBoard:global(.icb-reference) :global(select option:checked) {
+  background:#36577a;
+  color:#fff;
+}
+.activeBoard:global(.icb-reference) :global(:is(select, input, textarea, button, summary):focus-visible) {
+  outline:2px solid var(--command-control-focus);
+  outline-offset:2px;
+}
+.activeBoard:global(.icb-reference) :global(:is(input, textarea)::placeholder) {
+  color:var(--command-control-label);
+  opacity:1;
+}
+.activeBoard :global(:is(.icb-interval, .icb-radio, .icb-building-settings label, .icb-hazard-editor label, .icb-quick-editor-grid label) > span) {
+  color:var(--command-control-label);
+  font-size:11px;
+  line-height:1.35;
+}
+.activeBoard :global(.icb-building-settings select) { min-width:6.5rem; }
+.activeBoard :global(.icb-building-settings .icb-basement) { color:var(--command-control-label); }
+.activeBoard :global(:is(.command-custom-view, .command-evidence)) {
+  background:#192b42;
+  color:var(--command-control-ink);
+  border-color:var(--command-control-border);
+}
+.activeBoard :global(.command-evidence a) { color:#b8e5ff!important; }
+.activeBoard :global(.icb-assignment-list article > button:not(.confirmed)) {
+  background:var(--command-control-bg);
+  border-color:var(--command-control-border);
+  color:var(--command-control-ink);
+}
+.activeBoard :global(.icb-assignment-list article > button:not(:disabled):hover) {
+  background:#30465e;
+}
+.activeBoard :global(.icb-assignment-list article small),
+.activeBoard :global(.icb-quick-editor-grid label > span) { color:var(--command-control-label); }
 @media(max-width:1080px) {
   .activeBoard > :global(.icb-reference-grid) { min-height:0; flex:none; }
   .activeBoard :global(.icb-reference-header) { position:static; }
