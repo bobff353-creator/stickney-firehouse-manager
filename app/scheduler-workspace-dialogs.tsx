@@ -12,6 +12,7 @@ import {
   reminderAudience,
   reminderExplanation,
   reminderTimings,
+  scheduleReminderTypes,
 } from "./scheduler-reminders";
 import {
   clearedForPosition,
@@ -41,7 +42,7 @@ export type ScheduleDialogState =
   | { kind: "review"; request: WorkspaceRequest }
   | { kind: "pattern"; shift?: ScheduleShift }
   | { kind: "detail"; date: string }
-  | { kind: "reminder"; rule: ScheduleReminder };
+  | { kind: "reminder"; rule?: ScheduleReminder };
 type Props = {
   state: ScheduleDialogState;
   data: LiveSchedule;
@@ -65,7 +66,7 @@ const titles = {
   review: "Request details",
   pattern: "Recurring schedule",
   detail: "Add special detail",
-  reminder: "Scheduling alert",
+  reminder: "Schedule reminder",
 };
 export function ScheduleDialog(props: Props) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -1052,22 +1053,44 @@ function PatternForm({
     </form>
   );
 }
-function ReminderForm({
+function ReminderForm({ rule, data, ...props }: FormProps & { rule?: ScheduleReminder }) {
+  const [choice, setChoice] = useState("");
+  const [selection, setSelection] = useState<{ type: string; label: string; rule?: ScheduleReminder } | null>(null);
+  if (rule) return <ReminderRuleForm rule={rule} type={rule.type} label={rule.label} {...props} />;
+  if (selection) return <ReminderRuleForm {...selection} {...props} />;
+  const event = scheduleReminderTypes.find(item => item.type === choice);
+  const existing = data.reminderRules.find(item => item.type === choice);
+  return <form onSubmit={e => {
+    e.preventDefault();
+    if (event) setSelection({ type: event.type, label: existing?.label || event.label, rule: existing });
+  }}>
+    <label>What should the reminder be about?<select required value={choice} onChange={e => setChoice(e.target.value)}>
+      <option value="">Choose an event</option>
+      {scheduleReminderTypes.map(item => <option key={item.type} value={item.type}>{item.label}</option>)}
+    </select></label>
+    {existing && <p className="sf-help">This event already has a reminder. Open it to add or change its timings.</p>}
+    <Footer close={props.close} disabled={props.disabled || !event} label={existing ? "Edit existing reminder" : "Set reminder timing"} />
+  </form>;
+}
+
+function ReminderRuleForm({
   rule,
+  type,
+  label,
   disabled,
   act,
   close,
-}: FormProps & { rule: ScheduleReminder }) {
+}: Omit<FormProps, "data"> & { rule?: ScheduleReminder; type: string; label: string }) {
   const saved: string[] = (() => {
     try {
-      const value = JSON.parse(rule.offsets);
+      const value = JSON.parse(rule?.offsets ?? "[]");
       return Array.isArray(value) ? value : [];
     } catch {
       return [];
     }
   })();
-  const [enabled, setEnabled] = useState(!!rule.enabled),
-    [push, setPush] = useState(!!rule.pushEnabled),
+  const [enabled, setEnabled] = useState(!!rule?.enabled),
+    [push, setPush] = useState(!!rule?.pushEnabled),
     [offsets, setOffsets] = useState(saved);
   const timings = [...new Set([...reminderTimings, ...saved])];
   return (
@@ -1077,7 +1100,8 @@ function ReminderForm({
         if (
           await act({
             action: "saveReminderRule",
-            id: rule.id,
+            id: rule?.id,
+            type,
             enabled,
             pushEnabled: push,
             offsets,
@@ -1086,10 +1110,10 @@ function ReminderForm({
           close();
       }}
     >
-      <h3>{rule.label}</h3>
-      <p>{reminderExplanation(rule.type)}</p>
-      <p className="sf-help">To: {reminderAudience(rule.type)}</p>
-      <label className="sf-check">
+      <h3>{label}</h3>
+      <p>{reminderExplanation(type)}</p>
+      <p className="sf-help">To: {reminderAudience(type)}</p>
+      {rule && <><label className="sf-check">
         <input
           type="checkbox"
           checked={enabled}
@@ -1104,7 +1128,7 @@ function ReminderForm({
           onChange={(e) => setPush(e.target.checked)}
         />{" "}
         Send push notifications
-      </label>
+      </label></>}
       <fieldset>
         <legend>When to send</legend>
         {timings.map((t) => (
@@ -1125,10 +1149,9 @@ function ReminderForm({
         ))}
       </fieldset>
       <p className="sf-help">
-        Members need notifications enabled on their devices. Existing email and
-        text settings are managed by the delivery configuration.
+        {rule ? "Members need notifications enabled on their devices. This rule only controls push delivery." : "New reminders are saved with delivery off. You can review the saved rule before enabling push."}
       </p>
-      <Footer close={close} disabled={disabled} label="Save alert rule" />
+      <Footer close={close} disabled={disabled || (!offsets.length && (!rule || enabled && push))} label={rule ? "Save reminder" : "Create reminder"} />
     </form>
   );
 }

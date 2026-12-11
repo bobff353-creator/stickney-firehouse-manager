@@ -267,7 +267,9 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
       state.searches[floor] = { ...(state.searches[floor] ?? {}), primary: "in_progress" };
       summary = `${unitId} assigned to Primary Search on ${floor}; primary search started`;
     } else {
-      summary = `${unitId} assigned to ${state.units[unitId].assignment}${floor ? ` on ${floor}` : ""}${state.units[unitId].side ? ` Side ${state.units[unitId].side}` : ""}`;
+      const side = state.units[unitId].side;
+      const location = [floor ? `on ${floor}` : side ? "outside on" : "", side ? `Side ${side}` : ""].filter(Boolean).join(" ");
+      summary = `${unitId} assigned to ${state.units[unitId].assignment}${location ? ` ${location}` : ""}`;
     }
   } else if (mutation.action === "set-par-interval") {
     const interval = Number(mutation.intervalMinutes);

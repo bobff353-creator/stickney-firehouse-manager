@@ -3,7 +3,7 @@ import { sameOriginAuthRequest } from "../../request-security";
 import { hasAnyPermission } from "../../server-permissions";
 import { hasPermission } from "../../server-permissions";
 import { staffingRoles } from "../../staffing-eligibility";
-import { validReminderTiming, reminderAudience } from "../../scheduler-reminders";
+import { validReminderTiming, reminderAudience, scheduleReminderTypes } from "../../scheduler-reminders";
 import { scheduleSchedulerPushDelivery } from "../../scheduler-push-worker";
 import { webPushPublicConfig } from "../../cad-push";
 import { shiftHasNotStarted } from "../../scheduler-member-view";
@@ -1044,9 +1044,17 @@ async function awardOtOffer(db: Db, payload: Record<string, unknown>, requireAdm
 async function saveReminderRule(db: Db, payload: Record<string, unknown>, requireAdmin: () => void) {
   requireAdmin();
   const id = String(payload.id ?? "");
-  if (!id) return bad("Choose a reminder rule.");
   const offsets = [...new Set(Array.isArray(payload.offsets) ? payload.offsets.map(String).map((s) => s.trim()).filter(Boolean) : [])];
   if (offsets.length > 12 || offsets.some(value => !validReminderTiming(value))) return bad("Use immediate, 1–168 hours before, or 1–60 days before. Choose up to 12 timings.");
+  if (!id) {
+    const type = scheduleReminderTypes.find(item => item.type === payload.type);
+    if (!type || !offsets.length) return bad("Choose a reminder event and at least one timing.");
+    const created = await db.prepare(`INSERT INTO station_reminder_rules (id,type,label,offsets,target,enabled,push_enabled,email_enabled,text_enabled)
+      SELECT ?,?,?,?,?,0,0,0,0 WHERE NOT EXISTS (SELECT 1 FROM station_reminder_rules WHERE type=?)
+      ON CONFLICT (id) DO NOTHING`)
+      .bind(type.id, type.type, type.label, JSON.stringify(offsets), reminderAudience(type.type), type.type).run();
+    return created.meta.changes ? ok() : bad("This event already has a reminder. Refresh and edit the saved rule.", 409);
+  }
   if (payload.pushEnabled && payload.enabled && !offsets.length) return bad("Add at least one timing before enabling push reminders.");
   const rule = await db.prepare("SELECT type FROM station_reminder_rules WHERE id=?").bind(id).first<{ type: string }>();
   if (!rule) return bad("That reminder rule no longer exists.", 404);

@@ -158,7 +158,7 @@ const data = {
   reminderRules: [
     {
       id: "fixture-rule",
-      type: "open_shift",
+      type: "open_shift_blast",
       label: "Open positions",
       offsets: '["immediate","1 day before"]',
       pushEnabled: 1,

@@ -24,7 +24,7 @@ test('scheduler reminder migration, recipients, due clock and durable worker',as
  CREATE TABLE firehouse.rank_permissions(rank text,permission_key text,allowed int,PRIMARY KEY(rank,permission_key));
  CREATE TABLE firehouse.employee_permission_overrides(employee_id text,permission_key text,effect text,PRIMARY KEY(employee_id,permission_key));
  CREATE TABLE firehouse.push_subscriptions(id text PRIMARY KEY,user_id text,department_id text,endpoint text UNIQUE,p256dh text,auth text,active bigint,failure_count bigint DEFAULT 0,last_success_at text,last_error text,updated_at text);
- CREATE TABLE firehouse.station_reminder_rules(id text PRIMARY KEY,type text,offsets text,enabled int,updated_at text,target text DEFAULT '');
+ CREATE TABLE firehouse.station_reminder_rules(id text PRIMARY KEY,type text,label text DEFAULT '',offsets text,enabled int,updated_at text,target text DEFAULT '',email_enabled int DEFAULT 0,text_enabled int DEFAULT 0);
  CREATE TABLE firehouse.station_shift_types(id text PRIMARY KEY,start_time text,end_time text,active int);
  CREATE TABLE firehouse.station_schedule_entries(id text PRIMARY KEY,entry_date text,shift_type_id text);
  CREATE TABLE firehouse.station_shift_slots(id text PRIMARY KEY,entry_id text,role text,employee_id text,status text,start_time text DEFAULT '',end_time text DEFAULT '');
@@ -139,6 +139,13 @@ test('scheduler reminder migration, recipients, due clock and durable worker',as
   assert.equal((await save({offsets:['whenever']})).status,400);assert.equal((await save({offsets:[]})).status,400);assert.equal((await save({id:'missing'})).status,404);
   assert.equal((await save({pushEnabled:false})).status,200);assert.equal((await pg.query("SELECT push_enabled FROM firehouse.station_reminder_rules WHERE id='open'")).rows[0].push_enabled,0);
   assert.equal((await save({target:'Everyone including other departments'})).status,200);assert.match((await pg.query("SELECT target FROM firehouse.station_reminder_rules WHERE id='open'")).rows[0].target,/eligible/);
+  assert.equal((await save({id:undefined,type:'request_deadline'})).status,409);
+  assert.equal((await save({id:undefined,type:'unsupported'})).status,400);
+  await pg.exec("DELETE FROM firehouse.station_reminder_rules WHERE id='deadline'");
+  assert.equal((await save({id:undefined,type:'request_deadline',emailEnabled:true,textEnabled:true})).status,200);
+  const saved=(await pg.query("SELECT enabled,push_enabled,email_enabled,text_enabled FROM firehouse.station_reminder_rules WHERE id='station-request-deadline'")).rows[0];
+  assert.deepEqual(saved,{enabled:0,push_enabled:0,email_enabled:0,text_enabled:0});
+  assert.equal((await save({id:undefined,type:'request_deadline'})).status,409);
  });
  } finally {await pg.close();}
 });

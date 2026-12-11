@@ -79,6 +79,7 @@ type AssignmentDraft = {
   side: IncidentCommandState["units"][string]["side"];
   crewStrength: number | null;
 };
+type BuildingSide = Exclude<AssignmentDraft["side"], "">;
 type HazardStatusDraft = {
   hazardId: string;
   status: TacticalHazard["status"];
@@ -383,9 +384,11 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     setAssignmentDraft(null);
     void mutate({ action: "assign-unit", ...assignmentDraft, customAssignment: writeIn?.label });
   };
-  const placeUnit = (side: "" | "A" | "B" | "C" | "D") => {
-    if (!selectedUnit) return setNotice("Select an on-scene unit first.");
-    openAssignmentEditor(selectedUnit, { floor: activeLevel, side, status: "On scene" });
+  const placeUnitOutside = (unitId: string, side: BuildingSide) => {
+    if (commandDisabled) return;
+    if (!unitId) return setNotice("Select a unit, then tap an outside side.");
+    if (!onSceneUnits.includes(unitId)) return setNotice("Only an incident unit can be placed on a building side.");
+    openAssignmentEditor(unitId, { floor: "", side, status: "On scene" });
   };
   const dropUnitOnFloor = (event: DragEvent<HTMLElement>, level: string) => {
     event.preventDefault();
@@ -394,11 +397,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     setSelectedLevel(level);
     openAssignmentEditor(unitId, { status: "On scene", floor: level, side: "" });
   };
-  const dropUnitOnSide = (event: DragEvent<HTMLButtonElement>, side: "A" | "B" | "C" | "D") => {
+  const dropUnitOnSide = (event: DragEvent<HTMLElement>, side: BuildingSide) => {
     event.preventDefault();
-    const unitId = event.dataTransfer.getData("text/plain");
-    if (!onSceneUnits.includes(unitId)) return setNotice("Only an on-scene incident unit can be placed on a building side.");
-    openAssignmentEditor(unitId, { status: "On scene", floor: activeLevel, side });
+    placeUnitOutside(event.dataTransfer.getData("text/plain"), side);
   };
   const dropUnitInRehab = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
@@ -416,6 +417,25 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const openHazardStatusEditor = (hazard: TacticalHazard) => {
     if (commandDisabled) return;
     setHazardStatusDraft({ hazardId: hazard.id, status: hazard.status, mitigationNote: hazard.mitigationNote });
+  };
+  const outsideSide = (side: BuildingSide) => {
+    const outsideUnits = unitsAtLevel("").filter(([, unit]) => unit.side === side);
+    const hazard = hazardForSide(side);
+    return <div className={styles.outsideSide} data-side={side} onDragOver={event => {
+      if (commandDisabled) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+    }} onDrop={event => dropUnitOnSide(event, side)}>
+      <button type="button" className="icb-side" disabled={commandDisabled} aria-label={`Outside Side ${side}${side === "A" ? ", address side" : ""}`}
+        onClick={() => placeUnitOutside(selectedUnit, side)}><b>{side}</b><span>{side === "A" ? "Outside · address side" : "Outside"}</span></button>
+      {outsideUnits.length > 0 && <ul className={styles.outsideUnits} aria-label={`Units outside Side ${side}`}>
+        {outsideUnits.map(([unitId, unit]) => <li key={unitId}><button type="button" disabled={commandDisabled} draggable={!commandDisabled}
+          onDragStart={event => startUnitDrag(event, unitId)} onClick={() => openAssignmentEditor(unitId)} title={unit.assignment} aria-label={`${unitId} · ${unit.assignment}`}>
+          {unitId}
+        </button></li>)}
+      </ul>}
+      {hazard && <button type="button" className={styles.outsideHazard} disabled={commandDisabled} aria-label={`Edit Side ${side} hazard`} onClick={() => openHazardStatusEditor(hazard)}>!</button>}
+    </div>;
   };
   const saveHazardStatus = () => {
     if (!hazardStatusDraft) return;
@@ -645,9 +665,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           <div className="icb-unit-cards">{onSceneUnits.map((unitId, index) => {
             const unit = state.units[unitId];
             const draggable = !commandDisabled;
-            return <button key={unitId} draggable={draggable} title={draggable ? "Drag this on-scene unit to a tactical floor" : undefined} style={{ "--unit-color": ["#d9932f", "#32a975", "#28a9d1"][index % 3] } as CSSProperties} className={selectedUnit === unitId ? "selected" : ""} onDragStart={(event) => { if (!draggable) return event.preventDefault(); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", unitId); setSelectedUnit(unitId); }} onClick={() => setSelectedUnit(unitId)}><strong>{unitId}</strong><span>{unit?.status || "Responding"}</span><i /></button>;
+            return <button key={unitId} draggable={draggable} title={draggable ? "Drag to a floor or an outside side" : undefined} style={{ "--unit-color": ["#d9932f", "#32a975", "#28a9d1"][index % 3] } as CSSProperties} className={selectedUnit === unitId ? "selected" : ""} onDragStart={(event) => startUnitDrag(event, unitId)} onClick={() => setSelectedUnit(unitId)}><strong>{unitId}</strong><span>{unit?.status || "Responding"}</span><i /></button>;
           })}</div>
-          <div className="icb-stage-strip"><span>DRAG A UNIT, OR TAP IT THEN TAP A FLOOR / SIDE</span>{stagedUnits.map((unitId) => <button type="button" key={unitId} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} onClick={() => setSelectedUnit(unitId)} draggable={!commandDisabled} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", unitId); setSelectedUnit(unitId); }}>{unitId}</button>)}{stagedUnits.length === 0 && <small>Select a unit card above</small>}</div>
+          <div className="icb-stage-strip"><span>DRAG A UNIT TO A FLOOR OR OUTSIDE SIDE. ON TOUCH, SELECT A UNIT AND TAP A SIDE.</span>{stagedUnits.map((unitId) => <button type="button" key={unitId} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} onClick={() => setSelectedUnit(unitId)} draggable={!commandDisabled} onDragStart={(event) => startUnitDrag(event, unitId)}>{unitId}</button>)}{stagedUnits.length === 0 && <small>Select a unit card above</small>}</div>
           </>}
         </section>
 
@@ -657,7 +677,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             const unit = state.units[unitId];
             const confirmed = state.par.confirmations[unitId];
             return <article key={unitId} className={selectedUnit === unitId ? "selected" : ""} onClick={() => setSelectedUnit(unitId)}>
-              <div><strong>{unitId}</strong><small>{unit ? `${unit.floor || "No level"} · ${unit.side ? `Side ${unit.side}` : "No side"}` : "Not assigned"}</small></div>
+              <div><strong>{unitId}</strong><small>{unit ? `${unit.floor || (unit.side ? "Outside" : "No level")} · ${unit.side ? `Side ${unit.side}` : "No side"}` : "Not assigned"}</small></div>
               <button type="button" className="icb-edit-assignment" disabled={commandDisabled} onClick={(event) => { event.stopPropagation(); openAssignmentEditor(unitId); }}>{unit?.assignment || "Assign unit"}</button>
               <button className={confirmed ? "confirmed" : ""} disabled={criticalDisabled || Boolean(confirmed)} onClick={(event) => { event.stopPropagation(); void mutate({ action: "confirm-par-unit", unitId }); }}>{confirmed ? "PAR ✓" : "PAR"}</button>
             </article>;
@@ -685,9 +705,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             <button type="submit">Place Hazard</button><button type="button" onClick={() => setHazardEditorOpen(false)}>Cancel</button>
           </form>}
 
-          <div className="icb-building-orientation">
-            <button className="icb-side side-c" disabled={commandDisabled} onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropUnitOnSide(event, "C")} onClick={() => placeUnit("C")}><b>C</b><span>SIDE C</span>{hazardForSide("C") && <i role="button" tabIndex={0} title="Edit Side C hazard" onClick={(event) => { event.stopPropagation(); openHazardStatusEditor(hazardForSide("C")!); }}>!</i>}</button>
-            <button className="icb-side side-b" disabled={commandDisabled} onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropUnitOnSide(event, "B")} onClick={() => placeUnit("B")}><b>B</b><span>SIDE B</span>{hazardForSide("B") && <i role="button" tabIndex={0} title="Edit Side B hazard" onClick={(event) => { event.stopPropagation(); openHazardStatusEditor(hazardForSide("B")!); }}>!</i>}</button>
+          <div className={`icb-building-orientation ${styles.outsideOrientation}`}>
+            {outsideSide("C")}
+            {outsideSide("B")}
             <div className="icb-building-stack" aria-label="Selectable stacked building floors">
               {levels.map((level, index) => {
                 const floorUnits = unitsAtLevel(level);
@@ -698,10 +718,10 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
                 </div>;
               })}
             </div>
-            <button className="icb-side side-d" disabled={commandDisabled} onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropUnitOnSide(event, "D")} onClick={() => placeUnit("D")}><b>D</b><span>SIDE D</span>{hazardForSide("D") && <i role="button" tabIndex={0} title="Edit Side D hazard" onClick={(event) => { event.stopPropagation(); openHazardStatusEditor(hazardForSide("D")!); }}>!</i>}</button>
-            <button className="icb-side side-a" disabled={commandDisabled} onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropUnitOnSide(event, "A")} onClick={() => placeUnit("A")}><b>A</b><span>A · ADDRESS SIDE</span>{hazardForSide("A") && <i role="button" tabIndex={0} title="Edit Side A hazard" onClick={(event) => { event.stopPropagation(); openHazardStatusEditor(hazardForSide("A")!); }}>!</i>}</button>
+            {outsideSide("D")}
+            {outsideSide("A")}
           </div>
-          <div className="icb-building-instruction"><span>SELECTED TACTICAL LEVEL</span><strong>{activeLevel}</strong><small>{selectedUnit ? `${selectedUnit} selected · Tap A, B, C, or D to place` : "Select a unit, then select its building side"}</small></div>
+          <div className="icb-building-instruction"><span>SELECTED TACTICAL LEVEL</span><strong>{activeLevel}</strong><small>{selectedUnit ? `${selectedUnit} selected · Tap A, B, C, or D to assign outside` : "Drag a unit to an outside side, or select a unit and tap the side"}</small></div>
         </section>
 
         <div className="icb-lower-center">

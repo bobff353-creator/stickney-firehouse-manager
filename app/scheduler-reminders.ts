@@ -1,4 +1,9 @@
 export const reminderTimings = ["immediate", "1 hour before", "2 hours before", "1 day before", "2 days before", "3 days before", "7 days before", "14 days before", "30 days before"];
+export const scheduleReminderTypes = [
+  { type: "open_shift_blast", id: "station-open-shift-blast", label: "Open positions" },
+  { type: "request_deadline", id: "station-request-deadline", label: "Request deadlines" },
+  { type: "shift_request", id: "station-shift-request", label: "Shift request updates" },
+] as const;
 export function validReminderTiming(value: string) {
   if (value === "immediate") return true;
   const match = /^(\d+) (hour|day)s? before$/.exec(value);

@@ -373,6 +373,50 @@
 .activeBoard :global(.icb-assignment-list .icb-edit-assignment) { min-height:36px; height:auto; padding:4px; overflow-wrap:anywhere; white-space:normal; }
 .assignmentEditor:global(.icb-quick-editor) { max-height:calc(100dvh - 40px); overflow:auto; }
 .writeInAssignment { grid-column:1 / -1; }
+.activeBoard .outsideOrientation {
+  grid-template-columns:58px minmax(0,1fr) 58px;
+  grid-template-rows:auto minmax(0,1fr) auto;
+}
+.outsideSide {
+  z-index:3;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:3px;
+  min-width:0;
+  min-height:0;
+  background:#18263a;
+  border:1px dashed #829ab5;
+}
+.outsideSide[data-side="A"] { grid-area:a; }
+.outsideSide[data-side="B"] { grid-area:b; }
+.outsideSide[data-side="C"] { grid-area:c; }
+.outsideSide[data-side="D"] { grid-area:d; }
+.outsideSide:is([data-side="B"],[data-side="D"]) { flex-direction:column; }
+.outsideSide :global(.icb-side) { min-height:44px; flex:none; padding:3px; }
+.outsideSide :global(.icb-side span) { color:#e2ebf5; }
+.outsideSide button:not(:disabled):hover { background:#30465e; }
+.outsideUnits {
+  display:flex;
+  gap:3px;
+  min-width:0;
+  min-height:0;
+  margin:0;
+  padding:3px;
+  list-style:none;
+  overflow:auto;
+}
+.outsideSide:is([data-side="B"],[data-side="D"]) .outsideUnits { flex-direction:column; width:100%; box-sizing:border-box; }
+.outsideUnits button,.outsideHazard {
+  min-height:30px;
+  border:1px solid #829ab5;
+  border-radius:4px;
+  background:#23364e;
+  color:#f3f6fb;
+  font-size:11px;
+}
+.outsideUnits button { width:100%; padding:2px 4px; overflow-wrap:anywhere; }
+.activeBoard .outsideHazard { flex:none; background:#513a23; color:#ffd36b; border-color:#d6a63f; }
 .activeBoard :global(.icb-assignment-list article small),
 .activeBoard :global(.icb-quick-editor-grid label > span) { color:var(--command-control-label); }
 @media(max-width:1180px) {
@@ -390,6 +434,7 @@
   .activeBoard :global(.icb-reference-header > .icb-header-par) { order:4; }
   .activeBoard :global(.icb-reference-header > :is(.icb-interval, .icb-header-action, .icb-radio, .icb-fullscreen, .icb-mayday)) { order:5; }
   .activeBoard :global(.icb-footer-actions button) { min-height:44px; }
+  .activeBoard .outsideOrientation { grid-template-columns:50px minmax(0,1fr) 50px; }
 }
 @media print {
   .activeBoard:global(.icb-page.icb-reference) { position:static; height:auto; overflow:visible; display:block; }

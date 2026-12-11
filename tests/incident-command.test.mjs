@@ -34,6 +34,17 @@ test("Overhaul and write-in assignments keep their names through saved state and
   assert.equal(overhaul.state.units.E1201.assignment, "Overhaul");
 });
 
+test("an outside side assignment clears the prior floor and keeps the unit assignment auditable", async () => {
+  const { emptyIncidentCommandState, reduceIncidentCommandState } = await loadCommandModule();
+  const inside = reduceIncidentCommandState(emptyIncidentCommandState(), { action: "assign-unit", unitId: "E1201", assignment: "Fire Attack", floor: "Floor 1" }, context());
+  for (const side of ["A", "B", "C", "D"]) {
+    const outside = reduceIncidentCommandState(inside.state, { action: "assign-unit", unitId: "E1201", assignment: "Overhaul", floor: "", side, status: "On scene" }, context());
+    assert.deepEqual(outside.state.units.E1201, { assignment: "Overhaul", floor: "", side, status: "On scene", crewStrength: null });
+    assert.match(outside.summary, new RegExp(`outside on Side ${side}`));
+    assert.deepEqual(outside.state.searches, {});
+  }
+});
+
 test("command state separates CAD units from audited manual on-scene units", async () => {
   const { emptyIncidentCommandState, reduceIncidentCommandState } = await loadCommandModule();
   const empty = emptyIncidentCommandState();
@@ -153,7 +164,7 @@ test("Command Board is under Field, permission gated, durable, and contains no c
   assert.match(page, /searchExpanded/);
   assert.match(styles, /252px minmax\(470px, 1fr\) 292px/);
   assert.match(styles, /\.searchPanel\.expanded/);
-  assert.match(page, /DRAG A UNIT, OR TAP IT THEN TAP A FLOOR \/ SIDE/);
+  assert.match(page, /DRAG A UNIT TO A FLOOR OR OUTSIDE SIDE/);
   assert.match(page, /icb-command-assignees/);
   assert.match(page, /\+ ADD UNIT/);
   assert.match(page, /icb-add-unit-form/);
@@ -175,9 +186,9 @@ test("Command Board is under Field, permission gated, durable, and contains no c
   assert.match(page, /PREVIEW · NOT ACTIVE/);
   assert.match(page, /PAR \/ ACCOUNTABILITY/);
   assert.match(page, /manual:/);
-  assert.match(page, /side-a/);
-  assert.match(page, /side-b/);
-  assert.match(page, /side-c/);
-  assert.match(page, /side-d/);
+  for (const side of ["A", "B", "C", "D"]) {
+    assert.ok(page.includes(`outsideSide("${side}")`));
+    assert.ok(styles.includes(`[data-side="${side}"]`));
+  }
   assert.doesNotMatch(page, /360 Incident Command|Command 360|E-201|T-204|DEMO INCIDENT/i);
 });

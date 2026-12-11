@@ -4,6 +4,7 @@ import { scheduleEligibility, scheduleDates } from '../../app/scheduler-workspac
 import { normalizeScheduleTime } from '../../app/schedule-time';
 import type { SavedScheduleSafety } from '../../app/schedule-safety-store';
 import { validateScheduleSafetyRules } from '../../app/schedule-safety';
+import { scheduleReminderTypes } from '../../app/scheduler-reminders';
 
 export function fixtureScheduleAction(data: LiveSchedule & { scheduleSafety: SavedScheduleSafety }, body: Record<string, unknown>) {
   const action=String(body.action), id=String(body.id||''), slot=data.slots.find(s=>s.id===body.slotId);
@@ -35,7 +36,19 @@ export function fixtureScheduleAction(data: LiveSchedule & { scheduleSafety: Sav
   else if(action==='removeStandingAssignment') data.standingAssignments=data.standingAssignments.filter(s=>s.id!==id);
   else if(action==='saveEmployeeScheduler') {if(member)Object.assign(member,{notifyEmail:body.notifyEmail?1:0,notifyText:body.notifyText?1:0});}
   else if(action==='saveRequestDeadline') {data.requestDeadlines=(data.requestDeadlines||[]).filter(d=>d.id!==body.slotId);if(body.deadline)data.requestDeadlines.push({id:String(body.slotId),deadline:String(body.deadline)});}
-  else if(action==='saveReminderRule') {const r=data.reminderRules.find(r=>r.id===id);if(r)Object.assign(r,{enabled:body.enabled?1:0,pushEnabled:body.pushEnabled?1:0,offsets:JSON.stringify(body.offsets)});}
+  else if(action==='saveReminderRule') {
+    if (!data.viewer.canSetup) throw Error('Schedule Setup access is required.');
+    const offsets = JSON.stringify(body.offsets);
+    if (id) {
+      const rule = data.reminderRules.find(candidate => candidate.id === id);
+      if (!rule) throw Error('Reminder rule was not found.');
+      Object.assign(rule, { enabled:body.enabled?1:0, pushEnabled:body.pushEnabled?1:0, offsets });
+    } else {
+      const event = scheduleReminderTypes.find(item => item.type === body.type);
+      if (!event || data.reminderRules.some(rule => rule.type === event.type)) throw Error('Choose an event without an existing reminder.');
+      data.reminderRules.push({ ...event, offsets, enabled:0, pushEnabled:0, emailEnabled:0, textEnabled:0, target:'' });
+    }
+  }
   else if(action==='saveScheduleSafety') {if(body.revision!==data.scheduleSafety.revision)throw Error('Saved rules changed. Refresh first.');data.scheduleSafety={revision:'fixture-'+Date.now(),updatedAt:new Date().toISOString(),rules:validateScheduleSafetyRules(body.rules)};return {ok:true,saved:data.scheduleSafety};}
   else throw Error('Unsupported fixture action: '+action);
   return {ok:true,note:'Saved in isolated fictional records only.'};

@@ -723,7 +723,7 @@ export default function SchedulerWorkspace({
                       .reduce((sum, r) => sum + r.count, 0)}{" "}
                     positions
                   </span>
-                  <span className="sf-edit-label">{shift.active ? "View or edit →" : "View saved pattern →"}</span>
+                  <span className="sf-edit-label">{shift.active ? "Edit recurring schedule →" : "View saved pattern →"}</span>
                 </button>
               ))}
             </div>
@@ -748,11 +748,12 @@ export default function SchedulerWorkspace({
           <>
             <div className="sf-section-heading">
               <div>
-                <h3>Scheduling alerts</h3>
+                <h3>Schedule reminders</h3>
                 <p>
                   Set when members hear about open positions and shift requests.
                 </p>
               </div>
+              <button type="button" disabled={readOnly} onClick={() => setDialog({ kind: "reminder" })}>New reminder</button>
               {canViewSystemHealth && <a
                 className="sf-secondary sf-button"
                 href="?display=portal&page=system-health"
@@ -786,14 +787,14 @@ export default function SchedulerWorkspace({
                     {parseTimings(rule.offsets).join(" · ") ||
                       "No reminder times set"}
                   </p>
-                  <span className="sf-edit-label">Edit alert →</span>
+                  <span className="sf-edit-label">Edit reminder →</span>
                 </button>
               ))}
             </div>
             {data.reminderRules.length === 0 && (
               <Empty
                 title="No saved alert rules"
-                text="Open the existing reminder tools to review configuration."
+                text="Choose New reminder to set up a rule for a scheduling event."
               />
             )}
             <button
