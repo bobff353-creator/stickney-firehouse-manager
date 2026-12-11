@@ -1,0 +1,26 @@
+.account-activity {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.account-activity > header,
+.account-activity-list > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.account-activity :is(h2, p, ol) { margin: 0; }
+.account-activity .account-activity-help { font-size: .9rem; }
+.account-activity-list { list-style: none; padding: 0; }
+.account-activity-list > li {
+  padding: 12px 0;
+  border-top: 1px solid currentColor;
+}
+.account-activity-list li div { min-width: 0; overflow-wrap: anywhere; }
+.account-activity-list li :is(strong, span) { display: block; color: inherit; }
+.account-activity-list :is(time, span) { font-size: .9rem; }
+.account-activity > button { justify-self: start; }
+.account-activity button { min-height: 44px; }
+@media print { .account-activity { display: none !important; } }

@@ -39,6 +39,7 @@ export const permissionCatalog = [
   { key: "settings.manage", label: "Manage department settings", group: "Settings" },
   // These grants gate portal tools and application handlers. They do not grant database or storage access.
   { key: "system_health.view", label: "View System Health & Backups (requires department settings access)", group: "Settings", appOnly: true },
+  { key: "account_activity.view", label: "View Account Activity (requires System Health & Backups access)", group: "Settings", appOnly: true, individualOnly: true },
   { key: "cad_integration.manage", label: "Manage CIS CAD Integration (requires department settings access)", group: "Settings", appOnly: true },
   { key: "respond_devices.manage", label: "Manage Respond Device Modes (requires department settings access)", group: "Settings", appOnly: true },
   { key: "permissions.manage", label: "Manage permissions", group: "Settings" },

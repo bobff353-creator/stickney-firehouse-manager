@@ -1158,7 +1158,7 @@ export default function PayrollApp({
           {activeNav === "Daily Duties" && <DailyDuties />}
           {activeNav === "Phone Numbers" && <PhoneNumbers key={`PhoneNumbers:${navigationVersion}`} />}
           {activeNav === "CAD Integration" && !testMember && <CadIntegrationSettings canManageRespondDevices={visibleNav.includes("Respond Device Modes")} />}
-          {activeNav === "System Health" && !testMember && <SystemHealth permissions={viewerPermissions} />}
+          {activeNav === "System Health" && !testMember && <SystemHealth permissions={viewerPermissions} isolated={department?.isolated} />}
 
           {activeNav === "Employee Contacts" && <EmployeeDirectory key={`EmployeeDirectory:${navigationVersion}`} contacts initialSearch={employeeSearch} />}
 

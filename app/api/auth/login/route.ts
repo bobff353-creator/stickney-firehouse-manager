@@ -9,6 +9,7 @@ import { rememberedCookieSeconds } from "../../../remember-device";
 import { loginServiceUnavailable } from "../../../login-response";
 import { sameOriginAuthRequest } from "../../../request-security";
 import { getPortalDepartment } from '../../../department-portal';
+import { recordAccountActivity } from "../../../account-activity-server";
 
 const pinCookie = "__Secure-firehouse-pin";
 const unlockSeconds = 30 * 60;
@@ -49,7 +50,8 @@ export async function POST(request: Request) {
     return Response.json({ error: "Enter your account email and 4 to 6 digit PIN." }, { status: 400 });
   }
 
-  const departmentId = (await getPortalDepartment()).id;
+  const department = await getPortalDepartment();
+  const departmentId = department.id;
   const databaseSecret = cleanSecret(process.env.FIREHOUSE_DATABASE_SECRET);
   if (!departmentId || !databaseSecret || !process.env.PORTAL_PIN_PASSWORD_PEPPER?.trim()) {
     return Response.json({ error: "PIN login is not configured." }, { status: 503 });
@@ -131,7 +133,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Remember this device could not be enabled. Try again, or sign in with the option unchecked." }, { status: 503 });
   }
 
-  await recordLoginAudit("success");
+  await Promise.all([recordLoginAudit("success"), recordAccountActivity(signIn.user, "sign_in", department)]);
 
   const response = NextResponse.json({ ok: true, email: check.email }, {
     headers: { "Cache-Control": "private, no-store, max-age=0" },

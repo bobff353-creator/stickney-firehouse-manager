@@ -7,6 +7,7 @@ import { derivePortalPassword } from "../../../lib/portal-pin-password";
 import { getSupabaseServerClient } from "../../../supabase-server";
 import { getSupabaseSystemClient } from "../../../supabase-system";
 import { isRememberedDeviceToken, rememberedCookieSeconds, rememberedDeviceRemainingMs } from "../../../remember-device";
+import { recordAccountActivity } from "../../../account-activity-server";
 
 const pinCookie = "__Secure-firehouse-pin";
 const unlockSeconds = 30 * 60;
@@ -40,11 +41,10 @@ function withUnlockCookie(payload: object, token: string, maxAge = unlockSeconds
 
 async function syncPasswordLogin(client: Awaited<ReturnType<typeof getSupabaseServerClient>>, email: string, pin: string) {
   const password = derivePortalPassword(email, pin);
-  const { error } = await client.auth.updateUser({
+  return client.auth.updateUser({
     password,
     data: { portal_pin_password_version: 1 },
   });
-  return error;
 }
 
 export async function POST(request: Request) {
@@ -103,10 +103,11 @@ export async function POST(request: Request) {
       return Response.json({ error: error?.message || "The PIN could not be saved." }, { status: 400 });
     }
     const email = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase() ?? "";
-    const passwordError = email ? await syncPasswordLogin(client, email, pin) : new Error("Verified email is unavailable.");
-    if (passwordError) {
+    const password = email ? await syncPasswordLogin(client, email, pin) : null;
+    if (!password || password.error) {
       return Response.json({ error: "The PIN was saved, but repeat login could not be enabled. Try saving it again." }, { status: 503 });
     }
+    await recordAccountActivity(password.data?.user, "pin_setup");
     return withUnlockCookie({ ok: true, configured: true, unlocked: true }, data);
   }
 
@@ -116,10 +117,11 @@ export async function POST(request: Request) {
       return Response.json({ error: error?.message || "The private PIN could not be saved." }, { status: 400 });
     }
     const email = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase() ?? "";
-    const passwordError = email ? await syncPasswordLogin(client, email, pin) : new Error("Verified email is unavailable.");
-    if (passwordError) {
+    const password = email ? await syncPasswordLogin(client, email, pin) : null;
+    if (!password || password.error) {
       return Response.json({ error: "The private PIN was saved, but repeat login could not be enabled. Try activating it again." }, { status: 503 });
     }
+    await recordAccountActivity(password.data?.user, "pin_setup");
     return withUnlockCookie({ ok: true, configured: true, unlocked: true }, data);
   }
 
@@ -129,10 +131,11 @@ export async function POST(request: Request) {
       return Response.json({ error: "The new PIN could not be saved." }, { status: 400 });
     }
     const email = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase() ?? "";
-    const passwordError = email ? await syncPasswordLogin(client, email, pin) : new Error("Verified email is unavailable.");
-    if (passwordError) {
+    const password = email ? await syncPasswordLogin(client, email, pin) : null;
+    if (!password || password.error) {
       return Response.json({ error: "The PIN was reset, but repeat login could not be enabled. Use the email link and try again." }, { status: 503 });
     }
+    await recordAccountActivity(password.data?.user, "pin_reset");
     return withUnlockCookie({ ok: true, configured: true, unlocked: true }, data);
   }
 
@@ -163,9 +166,10 @@ export async function POST(request: Request) {
   const passwordVersion = Number(userData.user?.user_metadata?.portal_pin_password_version ?? 0);
   let loginUpgradePending = false;
   if (passwordVersion < 1 && userData.user?.email) {
-    const passwordError = await syncPasswordLogin(client, userData.user.email, pin);
+    const { error: passwordError } = await syncPasswordLogin(client, userData.user.email, pin);
     loginUpgradePending = Boolean(passwordError);
   }
+  await recordAccountActivity(userData.user, "pin_unlock");
   return withUnlockCookie({ ok: true, configured: true, unlocked: true, loginUpgradePending }, result.unlock_token, maxAge);
 }
 

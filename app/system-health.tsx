@@ -4,6 +4,8 @@ import { departmentTimestamp } from "./department-time";
 import { useCallback, useEffect, useState } from "react";
 import type { HealthPayload } from "./system-health-model";
 import DepartmentHandoff from "./department-handoff";
+import AccountActivity from "./account-activity";
+import { canViewAccountActivity } from "./account-activity-access";
 
 function TwilioSmsTest() {
   const [test, setTest] = useState<{enabled:boolean;recipient:string;receipt:{status:string;requestId:string}|null}|null>(null);
@@ -82,11 +84,13 @@ function checkedTime(value: string) {
   return Number.isNaN(date.getTime()) ? "Not checked" : departmentTimestamp(value);
 }
 
-export default function SystemHealth({ permissions = [] }: { permissions?: readonly string[] }) {
+export default function SystemHealth({ permissions = [], isolated = false }: { permissions?: readonly string[]; isolated?: boolean }) {
   const [payload, setPayload] = useState<HealthPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [section, setSection] = useState<"status" | "handoff">("status");
+  const [section, setSection] = useState<"status" | "handoff" | "activity">("status");
+  const showAccountActivity = !isolated && canViewAccountActivity(permissions);
+  const viewingActivity = showAccountActivity && section === "activity";
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -109,14 +113,16 @@ export default function SystemHealth({ permissions = [] }: { permissions?: reado
   return <section className="system-health-page">
     <div className="standard-page-header system-health-header">
       <div><span className="page-icon" aria-hidden="true">✓</span><div><p className="eyebrow">Administration</p><h1>System Health &amp; Backups</h1><p>Check current status, then review what the department needs for handoff and support.</p></div></div>
-      <button type="button" className="quiet-button" onClick={() => void refresh()} disabled={loading}>{loading ? "Checking…" : "Refresh status"}</button>
+      {!viewingActivity && <button type="button" className="quiet-button" onClick={() => void refresh()} disabled={loading}>{loading ? "Checking…" : "Refresh status"}</button>}
     </div>
 
     <nav className="health-section-nav" aria-label="System health sections">
-      <button type="button" className="quiet-button" aria-current={section === "status" ? "page" : undefined} onClick={() => setSection("status")}>Status &amp; backups</button>
+      <button type="button" className="quiet-button" aria-current={section === "status" || (section === "activity" && !viewingActivity) ? "page" : undefined} onClick={() => setSection("status")}>Status &amp; backups</button>
       <button type="button" className="quiet-button" aria-current={section === "handoff" ? "page" : undefined} onClick={() => setSection("handoff")}>Department handoff &amp; support</button>
+      {showAccountActivity && <button type="button" className="quiet-button" aria-current={viewingActivity ? "page" : undefined} onClick={() => setSection("activity")}>Account Activity</button>}
     </nav>
 
+    {viewingActivity ? <AccountActivity /> : <>
     {error ? <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => void refresh()}>Retry</button></div> : null}
 
     <article className={`system-health-summary ${payload?.summary.state ?? "loading"}`}>
@@ -140,6 +146,7 @@ export default function SystemHealth({ permissions = [] }: { permissions?: reado
       <div><p className="eyebrow">Evidence standard</p><h2>No green check without proof.</h2></div>
       <p>Each card describes exactly what was checked. File metadata is not a file-open test; a completed backup is not a restore test. Missing recovery checks keep the overall status at Needs attention. See Department handoff &amp; support for the next steps.</p>
     </article>
+    </>}
     </>}
   </section>;
 }
