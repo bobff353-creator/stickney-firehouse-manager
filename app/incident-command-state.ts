@@ -1,5 +1,6 @@
 export const commandPositions = ["Incident Commander", "Operations", "Safety", "Accountability", "Division / Group"] as const;
-export const tacticalAssignments = ["Staging", "Fire Attack", "Primary Search", "Secondary Search", "Ventilation", "Exposure", "Water Supply", "RIT", "Rehab", "Command"] as const;
+export const tacticalAssignments = ["Staging", "Fire Attack", "Primary Search", "Secondary Search", "Ventilation", "Exposure", "Water Supply", "Overhaul", "RIT", "Rehab", "Command"] as const;
+export const writeInAssignmentLimit = 60;
 export const unitStatuses = ["Responding", "Staged", "On scene", "Rehab", "Released"] as const;
 export const searchPhases = ["primary", "secondary", "final"] as const;
 export const searchStatuses = ["not_started", "in_progress", "confirmed"] as const;
@@ -9,6 +10,7 @@ export const benchmarkLabels = ["Command established", "Water supply established
 
 export type CommandPosition = typeof commandPositions[number];
 export type TacticalAssignment = typeof tacticalAssignments[number];
+export type AssignmentChoice = TacticalAssignment | "write-in";
 export type UnitStatus = typeof unitStatuses[number];
 export type SearchPhase = typeof searchPhases[number];
 export type SearchStatus = typeof searchStatuses[number];
@@ -16,7 +18,7 @@ export type SupportResource = typeof supportResources[number];
 export type SupportStatus = typeof supportStatuses[number];
 
 export type CommandUnitState = {
-  assignment: TacticalAssignment;
+  assignment: string;
   status: UnitStatus;
   floor: string;
   side: "" | "A" | "B" | "C" | "D";
@@ -66,7 +68,7 @@ export type CommandAction =
   | { action: "set-radio"; radioChannel: string }
   | { action: "assign-position"; position: CommandPosition; assignee: string }
   | { action: "add-manual-unit"; unitId: string }
-  | { action: "assign-unit"; unitId: string; assignment: TacticalAssignment; status?: UnitStatus; floor?: string; side?: CommandUnitState["side"]; crewStrength?: number | null }
+  | { action: "assign-unit"; unitId: string; assignment: AssignmentChoice; customAssignment?: string; status?: UnitStatus; floor?: string; side?: CommandUnitState["side"]; crewStrength?: number | null }
   | { action: "set-par-interval"; intervalMinutes: number }
   | { action: "toggle-par" }
   | { action: "reset-par" }
@@ -169,6 +171,14 @@ function oneOf<T extends readonly string[]>(values: T, value: unknown, label: st
   return String(value) as T[number];
 }
 
+export function validateWriteInAssignment(value: unknown) {
+  const label = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  if (!label) return { label, error: "Enter a write-in assignment." };
+  if (label.length > writeInAssignmentLimit || /\p{Cc}/u.test(label)) return { label, error: `Use up to ${writeInAssignmentLimit} printable characters.` };
+  const standard = tacticalAssignments.find(option => option.toLowerCase() === label.toLowerCase());
+  return { label, error: standard ? `Choose ${standard} from the assignment list.` : "" };
+}
+
 function validEmployee(value: string, context: ReduceContext) {
   if (value && !context.validPersonnel.has(value)) throw new Error("Select an authorized active employee.");
   return value;
@@ -238,8 +248,10 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     const crewStrength = mutation.crewStrength === undefined ? existing.crewStrength : mutation.crewStrength === null ? null : Math.max(1, Math.min(20, Math.round(Number(mutation.crewStrength))));
     const floor = String(mutation.floor ?? existing.floor).slice(0, 40);
     if (floor && !context.validLevels.has(floor)) throw new Error("Select a valid tactical level.");
+    const writeIn = mutation.assignment === "write-in" ? validateWriteInAssignment(mutation.customAssignment) : null;
+    if (writeIn?.error) throw new Error(writeIn.error);
     state.units[unitId] = {
-      assignment: oneOf(tacticalAssignments, mutation.assignment, "tactical assignment"),
+      assignment: writeIn ? writeIn.label : oneOf(tacticalAssignments, mutation.assignment, "tactical assignment"),
       status: mutation.status ? oneOf(unitStatuses, mutation.status, "unit status") : existing.status,
       floor,
       side: mutation.side && ["A", "B", "C", "D"].includes(mutation.side) ? mutation.side : "",

@@ -14,7 +14,13 @@ export function SavedCommandEvidence({incidentId='',reportId='',revision,current
  function download(value:unknown,id:string){const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='command-evidence-'+id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  return <details className="command-evidence"><summary>Private reviewed command evidence</summary><p>Owner-only local review snapshots. Source command and incident reports are kept separate; nothing is submitted or emailed.</p>{error&&<p role="alert">{error}</p>}<button disabled={busy||reading} onClick={()=>void read()}>{reading?'Reading saved sources…':'Refresh saved command evidence'}</button>{packet?.generatedAt&&<p>Last confirmed source read: {packet.generatedAt}{readFailed?' · Current sources unavailable; previous saved evidence retained':''}.</p>}{packet&&<>{packet.records.map(r=><article key={r.id}><p>Command {r.data.incidentId} revision {r.data.commandRevision} · Local report {r.data.reportId} version {r.data.reportVersion} · Reviewed {r.data.reviewedAt}</p><p>{readFailed?'Current source versions unavailable; compare the saved snapshot.':(reportId===r.data.reportId&&currentReportVersion!==undefined?currentReportVersion:packet.reports.find(p=>p.id===r.data.reportId)?.version)!==r.data.reportVersion?'Local report changed or is unavailable; compare saved evidence.':'Local report version matches this snapshot.'}{incidentId&&packet.currentCommandRevision!==r.data.commandRevision?' Command changed or is unavailable; compare saved evidence.':''}</p><button onClick={()=>download(r,r.id)}>Download saved evidence snapshot</button><a href={'/?page=neris-reporting&display=portal&nerisRecord='+encodeURIComponent(r.data.reportId)}>Open current local report</a></article>)}{!packet.records.length&&<p>No reviewed command snapshots recorded.</p>}{incidentId&&closed&&<fieldset disabled={busy||reading||readFailed}><p><a href="/?page=neris-reporting&display=portal" target="_blank" rel="noreferrer">Open private local reports in another tab</a>Review or create the report there, then refresh these choices. No report is created automatically.</p><label>Saved local incident report<select aria-label="Saved local incident report" value={selected} onChange={e=>{setSelected(e.target.value);setId('');}}><option value="">Choose reviewed link</option>{packet.reports.filter(r=>!incidentId||!r.cadSourceId||r.cadSourceId===incidentId).map(r=><option key={r.id} value={r.id}>{r.title} · version {r.version}</option>)}</select></label><label>Closeout review note<textarea value={note} onChange={e=>{setNote(e.target.value);setId('');}}/></label><label><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/>I verified this closed command board and local report connection.</label><button disabled={!selected||!note||!verified||!packet.reports.some(r=>r.id===selected&&(!r.cadSourceId||r.cadSourceId===incidentId))} onClick={()=>void save()}>Save reviewed closeout snapshot</button></fieldset>}</>}</details>;
 }
-export default function CommandReviewTools({ state, incidentId }: { state: IncidentCommandState; incidentId: string }) {
+export default function CommandReviewTools({ state, incidentId, onRefresh, refreshing, incidentSource }: {
+  state: IncidentCommandState;
+  incidentId: string;
+  onRefresh: () => void;
+  refreshing: boolean;
+  incidentSource: string;
+}) {
   const [by, setBy] = useWorkspaceViewState<'status' | 'assignment' | 'floor'>('command-view-group', 'assignment');
   const [columns, setColumns] = useWorkspaceViewState('command-view-columns', '');
   const groups = commandViewGroups(state.units, by, columns.split(',').map(value => value.trim()).filter(Boolean));
@@ -22,6 +28,8 @@ export default function CommandReviewTools({ state, incidentId }: { state: Incid
   return <details className="command-custom-view">
     <summary>Command tools</summary>
     <div className="command-tool-options">
+      <button type="button" className="command-refresh" onClick={onRefresh} disabled={refreshing}>{refreshing ? 'Refreshing board…' : 'Refresh board'}</button>
+      <p className="command-incident-source">{incidentSource}</p>
       <details>
         <summary>Custom command view · same saved units</summary>
         <p>Display choices only. Use the existing assignment controls to move a unit.</p>

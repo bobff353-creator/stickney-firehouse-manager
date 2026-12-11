@@ -19,6 +19,21 @@ function context() {
   };
 }
 
+test("Overhaul and write-in assignments keep their names through saved state and history", async () => {
+  const { emptyIncidentCommandState, normalizeIncidentCommandState, reduceIncidentCommandState } = await loadCommandModule();
+  const overhaul = reduceIncidentCommandState(emptyIncidentCommandState(), { action: "assign-unit", unitId: "E1201", assignment: "Overhaul" }, context());
+  assert.equal(overhaul.state.units.E1201.assignment, "Overhaul");
+  const writeIn = reduceIncidentCommandState(overhaul.state, { action: "assign-unit", unitId: "E1201", assignment: "write-in", customAssignment: "  Salvage  South  " }, context());
+  assert.equal(normalizeIncidentCommandState(JSON.parse(JSON.stringify(writeIn.state))).units.E1201.assignment, "Salvage South");
+  assert.match(writeIn.summary, /assigned to Salvage South/);
+  assert.deepEqual(writeIn.state.rehab.unitIds, []);
+  assert.deepEqual(writeIn.state.searches, {});
+  for (const customAssignment of [" ", "x".repeat(61), "rehab"]) {
+    assert.throws(() => reduceIncidentCommandState(overhaul.state, { action: "assign-unit", unitId: "E1201", assignment: "write-in", customAssignment }, context()));
+  }
+  assert.equal(overhaul.state.units.E1201.assignment, "Overhaul");
+});
+
 test("command state separates CAD units from audited manual on-scene units", async () => {
   const { emptyIncidentCommandState, reduceIncidentCommandState } = await loadCommandModule();
   const empty = emptyIncidentCommandState();
@@ -153,7 +168,7 @@ test("Command Board is under Field, permission gated, durable, and contains no c
   assert.match(page, /armAlertTone/);
   assert.match(page, /icb-hazard-editor/);
   assert.match(page, /icb-history-drawer/);
-  assert.match(page, /END CALL/);
+  assert.match(page, /setConfirm\(\{ kind: "end-call" \}\)[^\n]*>End Call<\/button>/);
   assert.match(page, /Print Report/);
   assert.match(route, /UPDATE dispatch_incidents SET active=0,cleared_at/);
   assert.match(page, /ACTIVE-INCIDENT LAYOUT/);

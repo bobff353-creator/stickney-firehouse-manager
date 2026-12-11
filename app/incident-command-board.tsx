@@ -16,12 +16,15 @@ import {
   supportResources,
   supportStatuses,
   tacticalAssignments,
+  validateWriteInAssignment,
+  writeInAssignmentLimit,
   tacticalLevels,
   type CommandAction,
   type IncidentCommandState,
   type SearchPhase,
   type SearchStatus,
   type TacticalHazard,
+  type AssignmentChoice,
   type TacticalAssignment,
 } from "./incident-command-state";
 
@@ -69,7 +72,8 @@ type ConfirmState =
   | null;
 type AssignmentDraft = {
   unitId: string;
-  assignment: TacticalAssignment;
+  assignment: AssignmentChoice;
+  customAssignment: string;
   status: IncidentCommandState["units"][string]["status"];
   floor: string;
   side: IncidentCommandState["units"][string]["side"];
@@ -357,25 +361,27 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
 
   const openAssignmentEditor = (
     unitId: string,
-    placement: Partial<Pick<AssignmentDraft, "assignment" | "status" | "floor" | "side">> = {},
+    placement: Partial<Pick<AssignmentDraft, "status" | "floor" | "side">> & { assignment?: TacticalAssignment } = {},
   ) => {
     if (!unitId) return setNotice("Select an on-scene unit first.");
     const current = state?.units[unitId] ?? { assignment: "Staging" as const, status: "Responding" as const, floor: "", side: "" as const, crewStrength: null };
+    const standardAssignment = placement.assignment ?? tacticalAssignments.find(option => option === current.assignment);
     setSelectedUnit(unitId);
     setAssignmentDraft({
       unitId,
-      assignment: placement.assignment ?? current.assignment,
+      assignment: standardAssignment ?? "write-in",
+      customAssignment: standardAssignment ? "" : current.assignment,
       status: placement.status ?? current.status,
       floor: placement.floor ?? current.floor,
       side: placement.side ?? current.side,
       crewStrength: current.crewStrength,
     });
   };
+  const writeIn = assignmentDraft?.assignment === "write-in" ? validateWriteInAssignment(assignmentDraft.customAssignment) : null;
   const saveAssignment = () => {
-    if (!assignmentDraft) return;
-    const draft = assignmentDraft;
+    if (!assignmentDraft || writeIn?.error) return;
     setAssignmentDraft(null);
-    void mutate({ action: "assign-unit", ...draft });
+    void mutate({ action: "assign-unit", ...assignmentDraft, customAssignment: writeIn?.label });
   };
   const placeUnit = (side: "" | "A" | "B" | "C" | "D") => {
     if (!selectedUnit) return setNotice("Select an on-scene unit first.");
@@ -522,17 +528,18 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     <ConfirmDialog open={Boolean(confirm)} title={confirmCopy.title} description={confirmCopy.description} confirmLabel={confirmCopy.label} tone={confirmCopy.tone} busy={saving} onCancel={() => setConfirm(null)} onConfirm={() => void confirmAction()} />
 
     {assignmentDraft && <div className="icb-editor-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAssignmentDraft(null); }}>
-      <section className="icb-quick-editor" role="dialog" aria-modal="true" aria-labelledby="icb-assignment-title">
+      <section className={`icb-quick-editor ${styles.assignmentEditor}`} role="dialog" aria-modal="true" aria-labelledby="icb-assignment-title">
         <header><div><small>UNIT ASSIGNMENT</small><strong id="icb-assignment-title">{assignmentDraft.unitId}</strong></div><button type="button" onClick={() => setAssignmentDraft(null)} aria-label="Close assignment editor">×</button></header>
         <div className="icb-quick-editor-grid">
-          <label><span>Assignment</span><select value={assignmentDraft.assignment} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, assignment: event.target.value as TacticalAssignment } : current)}>{tacticalAssignments.map((assignment) => <option key={assignment}>{assignment}</option>)}</select></label>
+          <label><span>Assignment</span><select value={assignmentDraft.assignment} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, assignment: event.target.value as AssignmentChoice } : current)}>{tacticalAssignments.map((assignment) => <option key={assignment}>{assignment}</option>)}<option value="write-in">Write in</option></select></label>
+          {writeIn && <label className={styles.writeInAssignment}><span id="icb-write-in-label">Write-in assignment</span><input aria-labelledby="icb-write-in-label" value={assignmentDraft.customAssignment} maxLength={writeInAssignmentLimit} required aria-describedby={writeIn.error ? "icb-write-in-help" : undefined} onChange={event => setAssignmentDraft(current => current ? { ...current, customAssignment: event.target.value } : current)} />{writeIn.error && <small className={styles.editorHint} id="icb-write-in-help">{writeIn.error}</small>}</label>}
           <label><span>Status</span><select value={assignmentDraft.status} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, status: event.target.value as AssignmentDraft["status"] } : current)}>{["Responding", "Staged", "On scene", "Rehab", "Released"].map((status) => <option key={status}>{status}</option>)}</select></label>
           <label><span>Level</span><select value={assignmentDraft.floor} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, floor: event.target.value } : current)}><option value="">Outside / no level</option>{levels.map((level) => <option key={level}>{level}</option>)}</select></label>
           <label><span>Side</span><select value={assignmentDraft.side} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, side: event.target.value as AssignmentDraft["side"] } : current)}><option value="">Inside / no side</option>{["A", "B", "C", "D"].map((side) => <option key={side}>{side}</option>)}</select></label>
           <label><span>Crew count</span><input type="number" inputMode="numeric" min="1" max="20" value={assignmentDraft.crewStrength ?? ""} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, crewStrength: event.target.value ? Number(event.target.value) : null } : current)} placeholder="Not reported" /></label>
         </div>
         <p>{assignmentDraft.assignment === "Primary Search" ? "Saving starts the primary search for this level if it has not started." : assignmentDraft.assignment === "Rehab" ? "Saving moves the unit into Rehab automatically." : "Review the assignment and location, then save."}</p>
-        <footer><button type="button" onClick={() => setAssignmentDraft(null)}>Cancel</button><button type="button" className="primary" disabled={commandDisabled} onClick={saveAssignment}>Save Assignment</button></footer>
+        <footer><button type="button" onClick={() => setAssignmentDraft(null)}>Cancel</button><button type="button" className="primary" disabled={commandDisabled || Boolean(writeIn?.error)} onClick={saveAssignment}>Save Assignment</button></footer>
       </section>
     </div>}
 
@@ -578,7 +585,16 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
         <b>SFD</b>
         <span><small>STICKNEY FIRE DEPARTMENT</small><strong>COMMAND BOARD</strong></span>
       </button>
-      <div className="icb-address"><strong>{data.incident.address || "Address not provided"}</strong><span>{data.incident.callType || "Call type not provided"} · #{data.incident.reportNumber || "Unavailable"}</span></div>
+      <div className="icb-address">
+        <strong>{data.incident.address || "Address not provided"}</strong>
+        <span>{data.incident.callType || "Call type not provided"} · #{data.incident.reportNumber || "Unavailable"}</span>
+        <div className={`${styles.headerStatus} ${!online || !readHealthy ? styles.connectionWarning : ""}`}>
+          <span role="status">{!online || !readHealthy ? "Updates interrupted · Last known incident shown" : data.connection.label}</span>
+          {data.preplan && <b>Preplan · {data.preplan.businessName || data.preplan.address || data.preplan.status || "Matched"}</b>}
+          {!data.canManage && <b>Read only</b>}
+        </div>
+      </div>
+      <CommandReviewTools state={state} incidentId={data.incident.incidentId} onRefresh={() => void load()} refreshing={loading} incidentSource={`${data.incident.source} · Received ${formatTime(data.incident.receivedAt)}`} />
       <div className="icb-header-par"><span>PAR COUNTDOWN</span><strong className={parSeconds === 0 ? "due" : ""}>{parSeconds === 0 ? "DUE" : parText}</strong></div>
       <label className="icb-interval"><span>INTERVAL</span><select disabled={criticalDisabled} value={state.par.intervalMinutes} onChange={(event) => void mutate({ action: "set-par-interval", intervalMinutes: Number(event.target.value) })}>{[10, 15, 20, 30].map((minutes) => <option key={minutes} value={minutes}>{minutes}</option>)}</select></label>
       <button className="icb-header-action" disabled={criticalDisabled} onClick={() => { armAlertTone(); void mutate({ action: "toggle-par" }); }}>{state.par.status === "running" ? "Pause" : "Start"}</button>
@@ -588,11 +604,6 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       <button className={`icb-mayday ${state.mayday.active ? "active" : ""}`} disabled={criticalDisabled} onClick={() => setConfirm({ kind: "mayday", active: !state.mayday.active })}>{state.mayday.active ? "RESOLVE MAYDAY" : "MAYDAY"}</button>
     </header>
 
-    <div className={`icb-status-line ${styles.statusLine} ${!online || !readHealthy ? "offline" : data.connection.status}`}>
-      <i /> <span>{!online || !readHealthy ? "UPDATES INTERRUPTED · LAST KNOWN INCIDENT SHOWN" : data.connection.label}</span><button type="button" onClick={() => void load()}>Refresh board</button>
-      {data.preplan && <b>PREPLAN · {data.preplan.businessName || data.preplan.address || data.preplan.status || "MATCHED"}</b>}
-      {!data.canManage && <b>READ ONLY</b>}
-    </div>
     {(!online || !readHealthy) && <p className={styles.offlineInfo} role="status">Ordinary changes prepare one local draft for review after reconnecting. Timed and critical confirmations require a successful live refresh. The shared board stays unchanged until a save is confirmed.</p>}
     {notice && <div className="icb-notice" role="alert">{notice}<button onClick={() => setNotice("")}>Dismiss</button></div>}
     {recoveryPanel}
@@ -749,11 +760,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       </aside>
     </div>
 
-    <CommandReviewTools state={state} incidentId={data.incident.incidentId}/>
     <footer className="icb-reference-footer">
-      <span>{saving ? "SAVING…" : "BOARD READY"} · REV {state.revision}</span>
-      <span>LAST CHANGE {formatTime(state.updatedAt)} · {state.updatedBy || "NONE"}</span>
-      <div className="icb-footer-actions"><button type="button" onClick={() => setHistoryOpen(true)}>HISTORY · {data.events.length}</button><button type="button" className="end" disabled={criticalDisabled || state.mayday.active} onClick={() => setConfirm({ kind: "end-call" })}>END CALL</button><span>{data.incident.source} · RECEIVED {formatTime(data.incident.receivedAt)}</span></div>
+      <span role="status" title={`Revision ${state.revision}${state.updatedBy ? ` · ${state.updatedBy}` : ""}`}>{saving ? "Saving…" : state.updatedAt ? `Last saved ${formatTime(state.updatedAt)}` : "No board changes yet"}</span>
+      <div className="icb-footer-actions"><button type="button" onClick={() => setHistoryOpen(true)}>History · {data.events.length}</button><button type="button" className="end" disabled={criticalDisabled || state.mayday.active} onClick={() => setConfirm({ kind: "end-call" })}>End Call</button></div>
     </footer>
   </section>;
 }
