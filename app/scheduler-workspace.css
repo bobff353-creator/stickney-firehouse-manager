@@ -41,7 +41,7 @@
 ) { color: var(--sf-ink); }
 :is(#portal-workspace .sf-schedule, .sf-schedule) .scheduler-embedded :is(
   .muted, .form-help, .entry-head span, .scheduler-legend span,
-  .calendar-window-status, .scheduler-table th, .standings-cols em
+  .scheduler-table th, .standings-cols em
 ) { color: var(--sf-muted); }
 :is(#portal-workspace .sf-schedule, .sf-schedule).sf-schedule.sf-schedule :is(input, textarea)::placeholder {
   color: var(--sf-muted); opacity: 1;

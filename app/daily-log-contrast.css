@@ -59,4 +59,22 @@
 /* The apparatus-check section uses paper cards inside the dark Daily Log. */
 @media screen {
   #portal-workspace .logbook-page .apparatus-check-log a.log-next {background:#e6f0f7;color:#17435e;border:1px solid #698495;border-radius:8px;padding:10px 14px;display:inline-block;min-height:44px;align-content:center}
+  #portal-workspace .logbook-page :is(.log-required-checks > a, .apparatus-check-log > div > a) {
+    color: #194f79;
+  }
+  #portal-workspace .logbook-page :is(.log-required-checks > a, .apparatus-check-log > div > a) strong {
+    color: #16334a;
+  }
+  #portal-workspace .logbook-page :is(.log-required-checks > a, .apparatus-check-log > div > a) small {
+    color: #435b70;
+  }
+  #portal-workspace .logbook-page .log-required-checks > a > b {
+    text-decoration: underline;
+    text-underline-offset: .15em;
+  }
+  #portal-workspace .logbook-page .log-required-checks > small {
+    display: block;
+    margin-top: 8px;
+    color: #f4dfaa;
+  }
 }
