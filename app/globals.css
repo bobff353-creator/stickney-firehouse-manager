@@ -585,8 +585,8 @@ td strong { font-size: 16px; }
 .permission-override-list { padding: 18px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 .permission-override-list label { padding: 10px; border: 1px solid #d6dfe5; border-radius: 7px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .permission-override-list label > span { min-width: 0; display: grid; gap: 3px; }
-.permission-override-list b { color: #294b63; font-size: 12px; }
-.permission-override-list small { color: #788996; font-size: 9px; }
+.permission-override-list b { color: inherit; font-size: 14px; }
+.permission-override-list small { color: #465d73; font-size: 13px; }
 .permission-admin-note { margin: 18px !important; padding: 15px; border-radius: 7px; background: #edf5f8; color: #315d77; font-weight: 800; }
 .test-member-card { max-width: 760px; padding: 28px; display: grid; gap: 14px; }
 .test-member-card select { width: 100%; }
@@ -1763,7 +1763,6 @@ dialog.confirm-dialog p { color: #405563; }
   .permission-override-list label { flex-direction: column; align-items: stretch; gap: 8px; }
   .permission-override-list select { width: 100%; min-width: 0; }
   .permission-override-list b { font-size: 14px; }
-  .permission-override-list small { font-size: 11px; }
   .permission-section > header, .test-view-banner, .test-view-banner > div { align-items: stretch; flex-direction: column; }
   .employee-fields.three-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shift-card-grid { grid-template-columns: 1fr; }

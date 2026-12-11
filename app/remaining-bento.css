@@ -26,6 +26,23 @@
 .workspace.bento-rest.bento-rest :is(a:not(.primary-action),.text-link):where(:not(.fi-desk,.fi-desk *)) { color:#93c5fd; }
 .workspace.bento-rest.bento-rest :is(.error-banner,.error,.safety-message.error):where(:not(.fi-desk,.fi-desk *)) { background:#472126; color:#fecaca; border-color:#90414b; border-radius:12px; }
 .workspace.bento-rest.bento-rest :is(.error-banner,.error,.safety-message.error) :is(p,strong,small):where(:not(.fi-desk,.fi-desk *)) { color:#fecaca; }
+.workspace.bento-rest.bento-rest .permission-override-list > label {
+  background: #152236;
+  border-color: #607895;
+  color: #f1f5f9;
+}
+.workspace.bento-rest.bento-rest .admin-permission-editor:has(> .permission-override-list) > .admin-save-bar {
+  background: #17263a;
+  border-color: #607895;
+  color: #f1f5f9;
+}
+.workspace.bento-rest.bento-rest .permission-page .admin-permission-editor:has(> .permission-override-list) .admin-save-bar .primary-action:enabled {
+  background: #1d4ed8;
+  color: #fff;
+}
+.workspace.bento-rest.bento-rest .permission-page .admin-permission-editor:has(> .permission-override-list) .admin-save-bar .primary-action:enabled:hover {
+  background: #1e40af;
+}
 .workspace.bento-rest.bento-rest :is(.success,.safety-message.success):where(:not(.fi-desk,.fi-desk *)) { background:#15382a; color:#bbf7d0; border-color:#286044; }
 .workspace.bento-rest.bento-rest :focus-visible:where(:not(.fi-desk,.fi-desk *)) { outline:3px solid #60a5fa; outline-offset:3px; }
 /* Command Board remains compact in full screen; hazards and Mayday colors remain semantic. */
