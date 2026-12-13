@@ -181,6 +181,14 @@ async function dispatch(request:Request,route:RouteContext){const path=(await ro
     if(id){validId(id);if(path[2]==="transition"&&method==="POST")return transition(request,c,id);if(method==="PUT")return savePlan(request,c,id);if(method==="GET")return json({plan:await getPlan(request,c,id),events:await savedRows<PlanEvent>(c,"event",id)});}
   }
   if(path[0]==="files"){if(id&&method==="GET")return serveFile(request,c,validId(id));if(!id&&method==="POST")return uploadFile(request,c);}
+  if(path.length===1 && path[0]==="roof-hydrants" && method==="GET"){
+    // Same field_preplans.view permission and department database as the hydrant
+    // library. Omit maintenance history, notes and unrelated preplan data.
+    const rows=await c.db.prepare(
+      "SELECT id,hydrant_number AS number,address,latitude,longitude,service_status AS status FROM field_hydrants WHERE service_status <> 'archived' AND latitude BETWEEN -85 AND 85 AND longitude BETWEEN -180 AND 180 ORDER BY id"
+    ).all();
+    return json({hydrants:rows.results});
+  }
   if(path[0]==="hydrants")return hydrants(request,c,path);
   if(path[0]==="observations")return observations(request,c,path);
   if(path[0]==="imports")return imports(request,c,path);

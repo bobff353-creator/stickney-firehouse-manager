@@ -230,3 +230,41 @@
 #portal-workspace .arrival-app.sfm-preplans .housing-filter{margin:16px 0}
 #portal-workspace .arrival-app.sfm-preplans .housing-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 #portal-workspace .arrival-app.sfm-preplans .housing-row small{display:block;color:var(--muted)}
+
+#portal-workspace .arrival-app.sfm-preplans {
+  /* Focus on a marker near the edge must never scroll the overlay
+     independently of the aerial below it. */
+  .crew-aerial,.crew-aerial-frame .site-sketch.roof-surface {overflow:clip}
+  .roof-surface .roof-hydrant {
+    position:absolute;z-index:2;transform:translate(-50%,-50%);
+    display:grid;place-items:center;width:44px;height:44px;min-height:44px;
+    border:0;background:transparent;padding:0;box-shadow:none;cursor:pointer
+  }
+  .roof-surface span.roof-hydrant {pointer-events:none;z-index:1}
+  .roof-hydrant i {
+    position:absolute;border:2px solid white;border-radius:50%;width:10px;height:10px;
+    background:#102d49;box-shadow:0 0 0 1px #102d49;z-index:1
+  }
+  .roof-hydrant b {
+    position:relative;display:grid;place-items:center;width:31px;height:31px;
+    background:#005d96;color:white;border:2px solid white;border-radius:50%;
+    box-shadow:0 0 0 1px #081e32,0 2px 4px #07172990;print-color-adjust:exact
+  }
+  .roof-hydrant svg {position:static;width:19px;height:22px;--surface:#005d96}
+  .roof-hydrant.is-unknown b {background:#4e5360}
+  .roof-hydrant.is-out b {background:#a32125}
+  .roof-hydrant em {
+    position:absolute;bottom:-9px;color:white;background:inherit;border:1px solid white;
+    padding:1px 3px;border-radius:4px;font:800 10px/11px system-ui;white-space:nowrap;width:max-content;max-width:none
+  }
+  .roof-hydrant:is(:focus-visible,[aria-pressed=true]) b {outline:3px solid #ffca39;outline-offset:1px}
+  .roof-water {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;color:var(--ink);font-size:14px}
+  .roof-water details[open],.roof-water-selected {width:100%}
+  .roof-water summary {cursor:pointer;min-height:44px;align-content:center;font-weight:700}
+  .roof-water summary svg {display:inline;vertical-align:middle}
+  .roof-water-selected {padding:8px 12px;background:var(--surface-soft);border-radius:8px;border-left:4px solid #1975aa}
+  .roof-water-row {display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;padding-block:6px;overflow-wrap:anywhere}
+  .roof-water-row span,.roof-water-row small {width:100%}
+  .roof-water summary .water-out {display:inline-block;margin:2px 6px;font-size:12px}
+  .roof-water .water-out {background:#a32125;color:white;padding:1px 6px;border-radius:4px}
+}

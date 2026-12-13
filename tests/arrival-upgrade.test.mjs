@@ -37,7 +37,7 @@ test('actual migration and API preserve published records, reject conflicts, and
     await pg.exec(readFileSync(new URL('../supabase/migrations/20261123065339_arrival_preplan_upgrade.sql',import.meta.url),'utf8'));
     await pg.exec(`SET search_path=firehouse,public;CREATE TABLE field_preplans(id text primary key,business_name text,address text,access_info text,construction text,alarm_system text,knox_box text,fdc text,sprinkler_system text,updated_by text,updated_at text,publication_status text);
       CREATE TABLE field_preplan_assets(id text,preplan_id text,original_filename text,caption text,mime_type text,file_size integer,archived integer);
-      CREATE TABLE field_hydrants(id text,service_status text,updated_by text,updated_at text,reported_flow double precision,reported_flow_date text);`);
+      CREATE TABLE field_hydrants(id text,hydrant_number text,address text,latitude double precision,longitude double precision,service_status text,updated_by text,updated_at text,reported_flow double precision,reported_flow_date text);`);
     const native=nativeFixture();await pg.query('INSERT INTO field_preplans VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',[native.id,native.businessName,native.address,native.accessInfo,native.construction,native.alarmSystem,native.knoxBox,native.fdc,native.sprinklerSystem,native.updatedBy,native.updatedAt,native.publicationStatus]);
     await pg.exec(`ALTER TABLE field_preplans ADD COLUMN construction_profile text DEFAULT '{}';ALTER TABLE field_preplans ADD COLUMN occupancy_profile text DEFAULT '{}';
       CREATE TABLE field_preplan_levels(id text,preplan_id text,name text,archived integer);
@@ -53,6 +53,21 @@ test('actual migration and API preserve published records, reject conflicts, and
     const records=load('../app/arrival/lib/native-records.ts',{'../../api/field-preplans/route':{GET:nativeGet},'../../api/field-hydrants/route':{GET:async()=>Response.json({hydrants:[]})},'./native-model':model,'./server':server});
     const route=load('../app/api/arrival/[...path]/route.ts',{'../../../arrival/lib/server':server,'../../../arrival/lib/native-records':records,'../../../arrival/lib/preplan':domain,'../../../arrival/lib/imports':imports,'../../../arrival/lib/observations':observations,'../../../arrival/lib/hydrant-activity':activity,'../../../portal-storage':{getPortalStorage:()=>({})},'../../field-preplans/photos/[photoId]/route':{GET:async()=>new Response(null,{status:404})},'../../field-preplans/assets/[assetId]/route':{GET:async()=>new Response(null,{status:404})},'../../field-preplans/observations/route':{GET:async()=>Response.json({observations:[]})},'../../../upload-security':{isSafePhoto:async()=>true},'../../field-hydrants/service/route':{GET:async()=>Response.json({events:[]})},'../../field-preplans/observations/photo/route':{GET:async()=>new Response(null,{status:404})}});
     async function call(method,path,body,origin='https://portal.test'){const req=new Request('https://portal.test/api/arrival/'+path,{method,headers:{origin,'oai-authenticated-user-email':'qa@example.test','content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const response=await route[method](req,{params:Promise.resolve({path:path.split('/')})});return {status:response.status,body:await response.json()};}
+    await pg.exec(`INSERT INTO field_hydrants(id,hydrant_number,address,latitude,longitude,service_status) VALUES
+      ('actual','1','Test',41.82,-87.77,'out_of_service'),
+      ('unknown','2','Test',41.82,-87.76,'unknown'),
+      ('missing','3','Test',NULL,-87.77,'in_service'),
+      ('archived','4','Test',41.82,-87.77,'archived');`);
+    const originalPermissions=permissions;
+    permissions=new Set();
+    assert.equal((await call('GET','roof-hydrants')).status,403);
+    permissions=new Set(['field_preplans.view']);
+    const overlay=await call('GET','roof-hydrants');
+    assert.equal(overlay.status,200);
+    assert.deepEqual(overlay.body.hydrants.map(h=>h.id),['actual','unknown']);
+    assert.deepEqual(overlay.body.hydrants[0],{id:'actual',number:'1',address:'Test',latitude:41.82,longitude:-87.77,status:'out_of_service'});
+    assert.equal((await call('POST','roof-hydrants',{})).status,404);
+    permissions=originalPermissions;
     const first=await call('GET','plans/'+native.id);assert.equal(first.status,200);assert.equal(first.body.plan.published.name,native.businessName);assert.equal((await pg.query('SELECT count(*)::int n FROM arrival_preplan_records')).rows[0].n,0,'reading legacy records must not create mirrors');
     const draft={...first.body.plan.working,name:'QA Updated Building',city:'Stickney',region:'IL',addressConfirmed:true,visited:'2026-11-22',entrance:'A-side door',hydrant:'Unknown',hydrantStatus:'Unknown',hazardStatus:'Unknown'};
     draft.footprint={rings:[[[-87.77,41.82],[-87.7698,41.82],[-87.7698,41.8202],[-87.77,41.8202]]],source:"traced",checked:true,checkedAt:"2026-11-22T12:00:00Z",sourceYear:"Unknown",sourceId:null,sourceAreaSqFt:null};
