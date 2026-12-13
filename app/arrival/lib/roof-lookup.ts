@@ -57,6 +57,22 @@ export function streetKey(site: Pick<Site, "address" | "city" | "region">) {
     .replace(/ PLACE$/, " PL")
     .replace(/ 39TH$/, " PERSHING");
 }
+// Hydrant distances require one exact address point, never a nearby roof,
+// interpolated street number or an ambiguous unit.
+export function exactAddressPoint(
+  data: Catalog, site: Pick<Site, "address" | "city" | "region">, review: RoofReview,
+): Coordinate | null {
+  const key = streetKey(site);
+  const [street, town] = site.address.split(",");
+  if (!/^\d{4} [A-Z0-9 ]+$/.test(key) || /\d[a-z]\s|\([ab]\)/i.test(street) ||
+      [town, site.city].some(c => c?.trim() && c.trim().toLowerCase() !== "stickney") ||
+      review[key] === null || key === "6401 PERSHING") return null;
+  const points = data.points[key];
+  if (points?.length !== 1) return null;
+  const [lng, lat] = points[0];
+  return [lng, lat];
+}
+
 const within = (rings: Coordinate[][], pt: Coordinate) =>
   pointInRing(pt, rings[0]) && !rings.slice(1).some((r) => pointInRing(pt, r));
 // Public address points and north-up polygons. A null entry suppresses neighbor

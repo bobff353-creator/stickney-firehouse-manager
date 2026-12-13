@@ -22,7 +22,8 @@ import FootprintCapture from "./footprint";
 import { Field } from "./ui";
 import { maxRoofScale } from "../lib/roof-camera";
 import { mapHydrants, nearbyFeet, type RoofHydrant } from "../lib/roof-hydrants";
-import { HydrantInfo, HydrantMarkers, useRoofHydrants } from "./roof-hydrants";
+import type { HydrantOrigin } from "../lib/hydrant-distance";
+import { HydrantInfo, HydrantMarkers, useRoofHydrants, useHydrantOrigin } from "./roof-hydrants";
 
 type Props = { plan: PlanData; change: (fields: Partial<PlanData>) => void };
 
@@ -135,6 +136,7 @@ function Marker({ pos, label }: { pos: Position; label: string }) {
 export type RoofChoice = {kind:"side"; side:string}|{kind:"plans"}|{kind:"pin"; pin:SketchPin};
 type RoofMapProps = {
   areaRows?: RoofHydrant[];
+  areaOrigin?: HydrantOrigin;
   plan: PlanData;
   frame: NonNullable<SketchFrame>;
   inspect?: (choice:RoofChoice)=>void;
@@ -178,7 +180,8 @@ export function RoofMap(props: RoofMapProps) {
 
 // Keep the placement and Side A controls at roof scale. The wider
 // neighborhood view is read-only and shares the same department snapshot.
-function HydrantArea({ plan, span, rows, close }: {
+function HydrantArea({ plan, span, rows, origin, close }: {
+  origin: HydrantOrigin;
   plan: PlanData; span: number; rows: RoofHydrant[]; close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -191,16 +194,17 @@ function HydrantArea({ plan, span, rows, close }: {
   return <dialog className="roof-dialog" ref={dialog} aria-label="Nearby Stickney hydrants"
     onCancel={e => { e.preventDefault(); close(); }}>
     <div className="roof-dialog-bar">
-      <strong>Hydrants within {nearbyFeet} ft · {plan.address}</strong>
+      <strong>Within {nearbyFeet} ft of {origin.label} · {plan.address}</strong>
       <button type="button" className="btn small" onClick={close}><X size={16} /> Back to roof</button>
     </div>
-    {area && <RoofMap frame={{ ...area, maxSpan: area.span * maxRoofScale }} plan={plan} areaRows={rows} />}
+    {area && <RoofMap frame={{ ...area, maxSpan: area.span * maxRoofScale }} plan={plan} areaRows={rows} areaOrigin={origin} />}
   </dialog>;
 }
 
 function RoofSurface({
   view,
   areaRows,
+  areaOrigin,
   inspect,
   plan,
   frame: base,
@@ -217,7 +221,6 @@ function RoofSurface({
   const frame = view.frame ?? base;
   const hydrants = useRoofHydrants(!areaRows);
   const rows = areaRows ?? hydrants.rows;
-  const water = mapHydrants(rows ?? [], frame, location || areaRows ? [] : plan.pins);
   const [activeHydrant, setActiveHydrant] = useState("");
   const [areaSpan, setAreaSpan] = useState(0);
   const [loaded, setLoaded] = useState<{ url: string; source: AerialSource }>();
@@ -229,6 +232,9 @@ function RoofSurface({
     useState<Pick<PlanData, "frontWall" | "frontFacing">>();
   const walls = exteriorWalls(plan.footprint!.rings[0], frame);
   const { front, labels: sides, stale } = roofSides(walls, plan);
+  const reference = useHydrantOrigin(plan, front?.endpoints, areaOrigin);
+  const { origin } = reference;
+  const water = mapHydrants(rows ?? [], frame, location || areaRows ? [] : plan.pins, origin);
   const canChoose = change && !suggested && walls.length > 0;
   const tapping = canChoose && !placing && (choosing || !sides.length);
   function setFront(fields: Pick<PlanData, "frontWall" | "frontFacing">) {
@@ -467,10 +473,10 @@ function RoofSurface({
       </div>
       </div>
       </div>
-      <HydrantInfo data={water} loading={!rows}
+      <HydrantInfo data={water} loading={!rows} reference={reference}
         failed={hydrants.failed} retry={hydrants.retry}
         showMore={areaRows ? undefined : () => setAreaSpan(water.widerSpan)} />
-      {!areaRows && rows && areaSpan > 0 && <HydrantArea plan={plan} span={areaSpan}
+      {!areaRows && rows && origin && areaSpan > 0 && <HydrantArea plan={plan} origin={origin} span={areaSpan}
         rows={water.nearby} close={() => setAreaSpan(0)} />}
       <div className="roof-meta">
         {google && <span>Google satellite</span>}

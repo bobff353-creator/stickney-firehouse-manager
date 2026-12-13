@@ -10,6 +10,7 @@ import {
 } from "../lib/preplan";
 import { siteFrame, visiblePosition } from "../lib/site-sketch";
 import { pinSummary } from "../lib/crew";
+import { BuildingHydrants } from "./roof-hydrants";
 import { RoofMap, type RoofChoice } from "./roof-sketch";
 import { request } from "../lib/client";
 import type { HydrantRecord } from "../lib/hydrant-activity";
@@ -247,7 +248,10 @@ export default function CrewBrief({
           {frame ? (
             <RoofMap frame={frame} plan={p} inspect={setChoice} />
           ) : (
-            <p className="field-help">No mapped roof outline saved.</p>
+            <>
+              <p className="field-help">No mapped roof outline saved.</p>
+              <BuildingHydrants plan={p} />
+            </>
           )}
           <button
             className="btn crew-docs"
