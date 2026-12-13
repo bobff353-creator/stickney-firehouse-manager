@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { PlanData } from "../lib/preplan";
-import { acceptRoof, type RoofLookup } from "../lib/roof-lookup";
+import type { RoofLookup } from "../lib/roof-lookup";
 import { sketchFrame } from "../lib/site-sketch";
 import { request } from "../lib/client";
 import AerialImage, { esriCredit, type AerialSource } from "./aerial-image";
@@ -10,9 +10,12 @@ type Site = Pick<
   PlanData,
   "address" | "city" | "region" | "latitude" | "longitude"
 >;
-type Props = { plan: Site; change?: (patch: Partial<PlanData>) => void };
+
 export function RoofCredit({ id }: { id?: string | null }) {
-  if (id?.startsWith("aerial-")) return <small>Traced from Esri World Imagery · Check roof edges on site.</small>;
+  if (id?.startsWith("aerial-"))
+    return (
+      <small>Traced from Esri World Imagery · Check roof edges on site.</small>
+    );
   return (
     <small>
       {id?.startsWith("ml-") ? (
@@ -45,18 +48,22 @@ export function RoofCredit({ id }: { id?: string | null }) {
     </small>
   );
 }
-export default function RoofSuggestion({ plan, change }: Props) {
+// A suggested roof stays out of PlanData until the crew accepts it. Keep each
+// result tied to its request so editing an address cannot reuse a previous roof.
+export function useRoofLookup(plan: Site, enabled: boolean) {
   const { address, city, region, latitude, longitude } = plan;
-  if (!/^\s*\d+\s*\w+/.test(address)) return null;
-  const body = JSON.stringify({ address, city, region, latitude, longitude });
-  return <Lookup key={body} body={body} change={change} />;
-}
-function Lookup({ body, change }: { body: string; change?: Props["change"] }) {
-  const [result, setResult] = useState<RoofLookup>(),
-    [failed, setFailed] = useState(false),
-    [retry, setRetry] = useState(0);
-  const [selection, select] = useState<number | null>(null);
+  const body =
+    enabled && /^\s*\d+\s*\w+/.test(address)
+      ? JSON.stringify({ address, city, region, latitude, longitude })
+      : "";
+  const [response, setResponse] = useState<{
+    body: string;
+    result?: RoofLookup;
+    selection: number | null;
+  }>();
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
+    if (!body) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       request<RoofLookup>("/api/arrival/map/roof-suggestions", {
@@ -64,14 +71,17 @@ function Lookup({ body, change }: { body: string; change?: Props["change"] }) {
         body,
         signal: controller.signal,
       })
-        .then((data) => {
-          if (!controller.signal.aborted) {
-            setResult(data);
-            select(data.mode === "match" ? 0 : null);
-          }
+        .then((result) => {
+          if (!controller.signal.aborted)
+            setResponse({
+              body,
+              result,
+              selection: result.mode === "match" ? 0 : null,
+            });
         })
         .catch(() => {
-          if (!controller.signal.aborted) setFailed(true);
+          if (!controller.signal.aborted)
+            setResponse({ body, selection: null });
         });
     }, 300);
     return () => {
@@ -79,28 +89,58 @@ function Lookup({ body, change }: { body: string; change?: Props["change"] }) {
       controller.abort();
     };
   }, [body, retry]);
+  const current = response?.body === body ? response : undefined;
+  const selection = current?.selection ?? null;
+  const result = current?.result;
+  return {
+    body,
+    result,
+    selection,
+    failed: !!current && !result,
+    chosen: selection === null ? undefined : result?.roofs[selection],
+    select: (index: number | null) => {
+      if (current) setResponse({ ...current, selection: index });
+    },
+    retry: () => {
+      setResponse(undefined);
+      setRetry((n) => n + 1);
+    },
+  };
+}
+
+export default function RoofSuggestion({ plan }: { plan: Site }) {
+  const lookup = useRoofLookup(plan, true);
+  return <RoofOptions lookup={lookup} previewOnly />;
+}
+
+export function RoofOptions({
+  lookup,
+  previewOnly = false,
+}: {
+  lookup: ReturnType<typeof useRoofLookup>;
+  previewOnly?: boolean;
+}) {
+  const { body, result, selection, failed, select, chosen, retry } = lookup;
+  if (!body) return null;
   if (failed)
     return (
       <p role="status">
         Roof lookup unavailable.{" "}
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            setFailed(false);
-            setRetry((n) => n + 1);
-          }}
-        >
+        <button type="button" className="btn" onClick={retry}>
           Retry
         </button>
       </p>
     );
   if (!result) return <p role="status">Looking for the roof…</p>;
   if (result.needsReview)
-    return <p role="status">Roof unconfirmed. Check the address and building on site before tracing.</p>;
+    return (
+      <p role="status">
+        Roof unconfirmed. Check the address and building on site before tracing.
+      </p>
+    );
   if (!result.roofs.length)
     return <p>No local roof found. Check the address or trace the building.</p>;
-  const chosen = selection === null ? null : result.roofs[selection];
+
   const view = chosen || {
     ...result.roofs[0],
     rings: result.roofs.flatMap((r) => r.rings),
@@ -111,54 +151,54 @@ function Lookup({ body, change }: { body: string; change?: Props["change"] }) {
     <div className="roof-offer">
       {result.mode === "area" && (
         <p role="alert">
-          No exact address point. Showing nearby roofs around {result.reference}. Check the street number.
+          No exact address point. Showing nearby roofs around {result.reference}
+          . Check the street number.
         </p>
       )}
-      {!change && <p>Address held for review. Preview only.</p>}
+      {previewOnly && <p>Address held for review. Preview only.</p>}
       <strong>
         {chosen
-          ? change ? "Verify the highlighted roof, then tap the front wall for Side A." : "Suggested roof · verify the address before starting a plan."
+          ? previewOnly
+            ? "Suggested roof · verify the address before starting a plan."
+            : "Verify the highlighted roof, then tap the front wall for Side A."
           : "Tap the correct roof to preview it."}
       </strong>
       {chosen && result.shared && (
         <p>More than one address or unit may share this roof.</p>
       )}
-      <Preview
-        key={frame.aerial + selection}
-        url={frame.aerial}
-        paths={(chosen ? [chosen] : result.roofs).map((r) =>
-          r.rings
-            .map(
-              (ring) =>
-                ring
-                  .map((pt, i) => {
-                    const pos = frame.position(pt);
-                    return (i ? "L" : "M") + pos.x * 10 + "," + pos.y * 7;
-                  })
-                  .join(" ") + " Z",
-            )
-            .join(" "),
-        )}
-        pick={!chosen ? select : undefined}
-        verify={
-          chosen && change
-            ? () => {
-                const patch = acceptRoof(chosen);
-                if (patch) change(patch);
-              }
-            : undefined
-        }
-      />
+      {(!chosen || previewOnly) && (
+        <Preview
+          key={frame.aerial + selection}
+          url={frame.aerial}
+          paths={(chosen ? [chosen] : result.roofs).map((r) =>
+            r.rings
+              .map(
+                (ring) =>
+                  ring
+                    .map((pt, i) => {
+                      const pos = frame.position(pt);
+                      return (i ? "L" : "M") + pos.x * 10 + "," + pos.y * 7;
+                    })
+                    .join(" ") + " Z",
+              )
+              .join(" "),
+          )}
+          pick={!chosen ? select : undefined}
+        />
+      )}
       <div className="roof-toolbar">
         {chosen && result.roofs.length > 1 && (
           <button type="button" className="btn" onClick={() => select(null)}>
             Choose another roof
           </button>
         )}
-        {(!chosen || !chosen.sourceId?.startsWith("ml-")) && <RoofCredit id={chosen?.sourceId} />}
-        {(chosen ? [chosen] : result.roofs).some((r) =>
-          r.sourceId?.startsWith("ml-"),
-        ) && <RoofCredit id="ml-" />}
+        {(!chosen || (previewOnly && !chosen.sourceId?.startsWith("ml-"))) && (
+          <RoofCredit id={chosen?.sourceId} />
+        )}
+        {(!chosen || previewOnly) &&
+          (chosen ? [chosen] : result.roofs).some((r) =>
+            r.sourceId?.startsWith("ml-"),
+          ) && <RoofCredit id="ml-" />}
       </div>
     </div>
   );
@@ -167,12 +207,10 @@ function Preview({
   url,
   paths,
   pick,
-  verify,
 }: {
   url: string;
   paths: string[];
   pick?: (i: number) => void;
-  verify?: () => void;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   const [zoom, zoomTo] = useState(false);
@@ -258,16 +296,6 @@ function Preview({
                 ? "Cook County · 2025 aerial"
                 : esriCredit}
           </small>
-        )}
-        {verify && (
-          <button
-            type="button"
-            className="btn primary"
-            disabled={!source || failed}
-            onClick={verify}
-          >
-            Verify roof & set coordinates
-          </button>
         )}
       </div>
     </>

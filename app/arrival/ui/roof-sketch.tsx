@@ -12,7 +12,7 @@ import {
   type SketchPin,
 } from "../lib/site-sketch";
 import { exteriorWalls, pickFront, roofSides } from "../lib/roof-sides";
-import RoofSuggestion, {RoofCredit} from "./roof-suggestion";
+import {RoofCredit, RoofOptions, useRoofLookup} from "./roof-suggestion";
 import {acceptRoof, streetKey} from "../lib/roof-lookup";
 import { roofCenter } from "../lib/roof-center";
 import AerialImage, { esriCredit, type AerialSource } from "./aerial-image";
@@ -133,6 +133,7 @@ export function RoofMap({
   inspect,
   plan,
   frame: base,
+  suggested = false,
   location = false,
   change,
   placing,
@@ -141,6 +142,7 @@ export function RoofMap({
   plan: PlanData;
   frame: NonNullable<SketchFrame>;
   inspect?: (choice:RoofChoice)=>void;
+  suggested?: boolean;
   location?: boolean;
   change?: Props["change"];
   placing?: string;
@@ -151,8 +153,10 @@ export function RoofMap({
   const [failed, setFailed] = useState("");
   const [satellite, setSatellite] = useState<SatelliteView | null>(null);
   const [alternate, setAlternate] = useState(false);
-  const crewMap = !!inspect && !change && !location && !!base.aerial;
-  const available = crewMap && satellite?.url === base.aerial;
+  // Google is a display layer for reviewing an existing polygon and selecting
+  // one of its stored walls. Pin placement stays on the original sketch frame.
+  const satelliteEnabled = !!base.aerial && !!(inspect || change) && !placing;
+  const available = satelliteEnabled && satellite?.url === base.aerial;
   const google = !!(available && aerial && !alternate);
   const frame = google && satellite ? sketchFrame(plan.footprint, satellite.span) ?? base : base;
   const show = google || (aerial && base.aerial && failed !== base.aerial);
@@ -162,7 +166,7 @@ export function RoofMap({
     useState<Pick<PlanData, "frontWall" | "frontFacing">>();
   const walls = exteriorWalls(plan.footprint!.rings[0], frame);
   const { front, labels: sides, stale } = roofSides(walls, plan);
-  const canChoose = change && walls.length > 0;
+  const canChoose = change && !suggested && walls.length > 0;
   const tapping = canChoose && !placing && (choosing || !sides.length);
   function setFront(fields: Pick<PlanData, "frontWall" | "frontFacing">) {
     setPrevious({ frontWall: plan.frontWall, frontFacing: plan.frontFacing });
@@ -179,14 +183,15 @@ export function RoofMap({
           ↑ True north ·{" "}
           {plan.footprint?.checked
             ? "Checked outline"
-            : "Imported outline · verify"}
+            : suggested ? "Suggested outline" : "Imported outline · verify"}
         </strong>
-        {frame.aerial && (
+        {base.aerial && (
           <button
             type="button"
             className="btn small"
             aria-pressed={!!show}
             onClick={() => {
+              setLoaded(undefined);
               setAerial(!show);
               setFailed("");
             }}
@@ -201,9 +206,9 @@ export function RoofMap({
         streetKey({...plan, address: plan.address || plan.name}) === "6401 PERSHING" &&
         <p role="alert">Check the street number on site. Imported records conflict at 6401 and 6441 Pershing. Verify the address and roof together.</p>}
       {location&&change&&plan.footprint&&!plan.footprint.checked&&<div className="roof-toolbar">
-       <strong>Check the outline against this building.</strong>
-       <button className="btn primary" type="button" disabled={!show||loaded?.url!==frame.aerial} onClick={()=>{
-         const patch=acceptRoof(plan.footprint!,plan.footprint);
+       {!suggested && <strong>Check the outline against this building.</strong>}
+       <button className="btn primary" type="button" disabled={!show||(!google&&loaded?.url!==base.aerial)} onClick={()=>{
+         const patch=acceptRoof(plan.footprint!,suggested ? undefined : plan.footprint);
          if(patch)change(patch);
        }}>Verify roof & set coordinates</button>
       </div>}
@@ -290,7 +295,7 @@ export function RoofMap({
       )}
       <div className={google ? "crew-aerial active-satellite" : "crew-aerial"}>
       <div className="crew-aerial-frame">
-      {crewMap && <GoogleRoof frame={base} visible={google} onView={setSatellite}/>}
+      {satelliteEnabled && <GoogleRoof frame={base} visible={google} onView={setSatellite}/>}
       <div
         className={
           "site-sketch roof-surface" + (placing || tapping ? " placing" : "")
@@ -408,7 +413,7 @@ export function RoofMap({
                 : esriCredit}
           </span>
         )}
-        {available && aerial && <button className="btn small" type="button" onClick={()=>{setAlternate(!alternate);setFailed("")}}>{google ? "Other aerial" : "Google satellite"}</button>}
+        {available && aerial && <button className="btn small" type="button" onClick={()=>{setLoaded(undefined);setAlternate(!alternate);setFailed("")}}>{google ? "Other aerial" : "Google satellite"}</button>}
         {a && !sides.length && (
           <span>
             {aVisible
@@ -437,6 +442,13 @@ export function LocationOutline({ plan, change }: Props) {
    change(patch);
   }
   const frame = sketchFrame(plan.footprint);
+  const lookup = useRoofLookup(plan, !frame);
+  const candidate = lookup.chosen;
+  const previewFrame = sketchFrame(candidate);
+  const displayFrame = frame ?? (previewFrame?.aerial ? previewFrame : null);
+  const displayPlan = candidate
+    ? {...plan,footprint:candidate,frontWall:undefined,frontFacing:undefined,aSidePoint:undefined}
+    : plan;
   const center = plan.footprint && roofCenter(plan.footprint.rings);
   const applied =
     center &&
@@ -448,8 +460,9 @@ export function LocationOutline({ plan, change }: Props) {
         <h3>Roof outline</h3>
         <TraceButton plan={plan} change={change} />
       </div>
-      {!frame && <RoofSuggestion plan={plan} change={verify}/>}
-      {frame && <RoofMap plan={plan} frame={frame} location change={verify} />}
+      {!frame && <RoofOptions lookup={lookup}/>}
+      {displayFrame && <RoofMap key={displayFrame.aerial} plan={displayPlan}
+        frame={displayFrame} suggested={!!candidate} location change={verify} />}
       {undo&&undo.at===plan.footprint?.checkedAt&&<button type="button" className="btn" onClick={()=>{change(undo.prior);setUndo(null)}}>Undo roof verification</button>}
       {center && (
         <div className="roof-toolbar roof-coordinates">

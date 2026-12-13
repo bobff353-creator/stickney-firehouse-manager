@@ -107,6 +107,8 @@
   /* Equal map margins preserve the sketch center. Leave the provider's
      attribution strip below all sketch buttons, including the floor hit area. */
   .crew-aerial {overflow:hidden;border-radius:9px;align-self:start}
+  /* Keep a 40 m roof frame within the aligned zoom-20 view on wide editors. */
+  .roof-section .crew-aerial {width:100%;max-width:760px;justify-self:center}
   .crew-aerial-frame {position:relative;isolation:isolate}
   .crew-google-roof {position:absolute;inset:-44px 0;isolation:isolate;z-index:0}
   .active-satellite {padding-bottom:44px}
