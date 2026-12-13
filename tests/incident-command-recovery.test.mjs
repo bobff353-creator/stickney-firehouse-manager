@@ -54,7 +54,8 @@ async function harness(){
     CREATE TABLE pay_scales(id text primary key,label text);
     CREATE TABLE employee_profiles(employee_id text);
     CREATE FUNCTION employee_id_for_login(text) RETURNS text LANGUAGE sql AS $$SELECT 'fixture-person'::text$$;
-    CREATE TABLE field_preplans(id text,business_name text,address text,latitude float,longitude float,floor_count bigint,construction text,access_info text,knox_box text,alarm_system text,riser text,fdc text,sprinkler_system text,status text,updated_at text);
+    CREATE TABLE field_preplans(id text,business_name text,address text,latitude float,longitude float,floor_count bigint,construction text,access_info text,knox_box text,alarm_system text,riser text,fdc text,sprinkler_system text,status text,updated_at text,publication_status text);
+    INSERT INTO field_preplans(id,address,publication_status) VALUES ('unapproved','Fictional address','draft');
     CREATE TABLE incident_command_boards(incident_id text primary key,board_state text,revision bigint,updated_by text,updated_at text);
     CREATE TABLE incident_command_events(id text primary key,incident_id text,revision bigint,event_type text,summary text,actor text,event_payload text,created_at text,UNIQUE(incident_id,revision));
     INSERT INTO pay_scales VALUES('fixture-rank','Officer');INSERT INTO employees VALUES('fixture-person','Fictional Officer','fixture-rank',1);INSERT INTO employee_profiles VALUES('fixture-person');
@@ -81,7 +82,7 @@ async function harness(){
 
 test('verified incident selection stays on the chosen call and does not fall back when it clears',async()=>{const h=await harness();try{
   assert.equal((await(await h.get()).json()).incident.incidentId,'fixture-newer');
-  const packet=await(await h.get('fixture-call')).json();assert.equal(packet.incident.incidentId,'fixture-call');assert.match(packet.connection.label,/not independently verified/);assert.equal(packet.connection.status,'stale');
+  const packet=await(await h.get('fixture-call')).json();assert.equal(packet.incident.incidentId,'fixture-call');assert.equal(packet.preplan,null);assert.match(packet.connection.label,/not independently verified/);assert.equal(packet.connection.status,'stale');
   await h.pg.exec("UPDATE firehouse.dispatch_incidents SET active=0,cleared_at='fixture' WHERE incident_id='fixture-call'");
   assert.equal((await(await h.get('fixture-call')).json()).incident,null);
   assert.equal((await h.api.POST(h.request(h.body()))).status,409);

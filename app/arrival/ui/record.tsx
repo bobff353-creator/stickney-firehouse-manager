@@ -30,6 +30,8 @@ import { request } from "../lib/client";
 import type { Observation } from "../lib/observations";
 import { ObservationList } from "./observation";
 import { Sketch } from "./roof-sketch";
+import CrewBrief from "./crew-brief";
+import {missingItems} from "../lib/crew";
 import { FootprintReadout } from "./footprint";
 import StreetView from "./street-view";
 import {ImportedSource,HydrantLibrary} from "./import-tools";
@@ -43,6 +45,7 @@ export default function RecordView({
   review = false,
   onBack,
   backLabel = 'Back to preplans',
+  onReviewCopy,
   onEdit,
   onEditDetails,
   onDetails,
@@ -58,6 +61,7 @@ export default function RecordView({
   review?: boolean;
   onBack: () => void;
   backLabel?: string;
+  onReviewCopy?:()=>void;
   onEdit: (r: PlanRecord) => void;
   onEditDetails?: (r:PlanRecord,label:string)=>void;
   onDetails: (r: PlanRecord) => void;
@@ -96,6 +100,11 @@ export default function RecordView({
   const canEdit=!demo&&access.has('field_preplans.edit');
   const p = review ? record.working : record.published || record.working;
   const u = unknowns(p);
+  const todo=missingItems(record.working);
+  const canPhoto=access.has("field_preplans.manage_attachments");
+  const [more,setMore]=useState(false);
+  const [printing,setPrinting]=useState(false);
+  useEffect(()=>{const before=()=>setPrinting(true),after=()=>setPrinting(false);window.addEventListener("beforeprint",before);window.addEventListener("afterprint",after);return ()=>{window.removeEventListener("beforeprint",before);window.removeEventListener("afterprint",after)}},[]);
   const draftView = review || !record.published;
   const historyKey = `${record.id}:${record.revision}`;
   const recordHistory = history?.key === historyKey ? history : null;
@@ -162,7 +171,9 @@ export default function RecordView({
         <button className="btn ghost" onClick={onBack}>
           <ArrowLeft size={17} /> {backLabel}
         </button>
-        <div className="action-group">
+        <button type="button" className="btn" aria-expanded={more} onClick={()=>setMore(!more)}>{more?"Close tools":"More"}</button>
+      </div>
+      {more&&<div className="crew-buttons crew-more">
           {canEdit && (
             <>
               <button className="btn" onClick={onObserve}>
@@ -199,9 +210,8 @@ export default function RecordView({
               <ArrowRight size={17} />
             </button>
           )}
-        </div>
-      </div>
-      {!demo&&<section className="preplan-next-step" aria-label="What to do next"><strong>{canEdit?'Need to update this building?':'Reading this preplan'}</strong><p>{canEdit?'Choose Edit preplan for the address, building, access, systems and photos. Use Building measurements & details for dimensions and advanced planning. Saving keeps a working copy; a separate review and approval updates the arrival version.':'Your account can read this preplan. Ask a department preplan editor to update missing or outdated details. Printing and offline copies keep their original version.'}</p>{canEdit&&record.status==='draft'&&onEditDetails&&<button className="btn" onClick={()=>onEditDetails(record,'Review')}>Review &amp; send<ArrowRight size={16}/></button>}</section>}
+        </div>}
+      {more&&!demo&&<section className="preplan-next-step" aria-label="What to do next"><strong>{canEdit?'Need to update this building?':'Reading this preplan'}</strong><p>{canEdit?'Choose Edit preplan for the address, building, access, systems and photos. Use Building measurements & details for dimensions and advanced planning. Changes appear here after approval.':'Your account can read this preplan. Ask a department preplan editor to update missing or outdated details. Printing and offline copies keep their original version.'}</p>{canEdit&&record.status==='draft'&&onEditDetails&&<button className="btn" onClick={()=>onEditDetails(record,'Review')}>Review &amp; send<ArrowRight size={16}/></button>}</section>}
       {demo && (
         <div className="demo-banner">
           <Eye size={19} />
@@ -212,7 +222,6 @@ export default function RecordView({
           </span>
         </div>
       )}
-      {p.imported && <div className="review-notice warning"><ShieldAlert size={20}/><div><b>Imported source record</b><p>Original review and publication status retained where available. Importing is not a new field verification. See Building & systems for source history and linked documents.</p></div></div>}
       {draftView && (
         <div className="review-notice warning">
           <ShieldAlert size={22} />
@@ -257,18 +266,18 @@ export default function RecordView({
       </header>
       <div className="record-meta">
         <span>
-          <ShieldCheck size={16} /> Visited {formatDate(p.visited)}
+          <ShieldCheck size={16} /> {p.imported?"Imported · verify on site":p.visited?"Visited "+formatDate(p.visited):"Visit date unknown"}
         </span>
         <span>
           {draftView
             ? "Working copy saved " + formatDate(record.updatedAt)
             : "Published " + formatDate(record.publishedAt)}
         </span>
-        <span>
+        {(p.reviewDue||more)&&<span>
           {p.reviewDue
             ? "Next review " + formatDate(p.reviewDue)
             : "Next review not scheduled"}
-        </span>
+        </span>}
       </div>
       {p.reviewDue && p.reviewDue <= chicagoDate() && (
         <div className="review-notice warning">
@@ -278,7 +287,7 @@ export default function RecordView({
           </b>
         </div>
       )}
-      <nav className="record-tabs" aria-label="Preplan views">
+      {(more||tab!=="arrival")&&<nav className="record-tabs" aria-label="Preplan views">
         {[
           ["arrival", "Arrival brief"],
           ["building", "Building & systems"],
@@ -289,13 +298,29 @@ export default function RecordView({
             key={key}
             aria-current={tab === key ? "page" : undefined}
             className={tab === key ? "active" : ""}
-            onClick={() => setTab(key)}
+            onClick={() => {setTab(key);setMore(false)}}
           >
             {label}
           </button>
         ))}
-      </nav>
+      </nav>}
+      {tab==="arrival"&&<>
+       {notesLoading&&<p role="status">Checking crew alerts…</p>}
+       {observationError&&<p role="alert" className="form-error">Crew alerts unavailable. <button className="btn" onClick={onObservationRefresh}>Retry</button></p>}
+       {notesLimited&&<p role="alert">Some observations could not be shown.</p>}
+       {observations.filter(o=>o.priority==="crew-alert"&&o.state!=="resolved").map(o=><div key={o.id} className="crew-alert"><b>Crew alert · {o.state}</b><p>{o.text}</p></div>)}
+       <CrewBrief key={record.id+"-"+record.revision} id={record.id} plan={p} linked={!draftView} edit={canEdit&&onEditDetails?(label)=>onEditDetails(record,label):undefined} report={onObserve} canPhoto={canPhoto}/>
+       <div className="crew-buttons crew-extra">
+        {canEdit&&onEditDetails&&record.status==="draft"&&<button className="btn" onClick={()=>onEditDetails(record,"Review")}>Review & send</button>}
+        {record.status==="review"&&!review&&onReviewCopy&&<button className="btn" onClick={onReviewCopy}>Open review copy</button>}
+        {!draftView&&!demo&&<button className="btn" disabled={busy} onClick={offline}><WifiOff size={17}/>{busy?"Saving…":"Save offline"}</button>}
+       </div>
+       {canEdit&&onEditDetails&&todo.length>0&&<details className="panel crew-missing"><summary>Finish missing items · {todo.length}</summary>
+        <p>Working copy · choose what you can verify.</p><div className="crew-buttons">{todo.map(label=><button className="btn" key={label} disabled={!canPhoto&&label.endsWith("-side photo")} onClick={()=>onEditDetails(record,label)}>{label}</button>)}</div>
+       </details>}
+      </>}
       {tab === "arrival" && !demo && (
+        <details className="crew-fold" open={printing||undefined}><summary>Field observations · {observations.length}</summary>
         <section className="panel record-observations">
           <div className="panel-title">
             <div>
@@ -337,10 +362,10 @@ export default function RecordView({
               {observationsLoadedAt ? "No active observations in the loaded list." : "Active observations have not been loaded yet."}
             </p>
           )}
-        </section>
+        </section></details>
       )}
       {tab === "arrival" && (
-        <>
+        <details className="crew-fold" open={printing||undefined}><summary>Full details & contacts</summary>
           {systemWarnings(p).length > 0 && (
             <section className="critical-card">
               <h2>Recorded system impairment</h2>
@@ -511,16 +536,7 @@ export default function RecordView({
                   </a>
                 )}
               </section>
-              {!draftView && !demo && (
-                <button
-                  className="btn offline-download"
-                  disabled={busy}
-                  onClick={offline}
-                >
-                  <WifiOff size={17} />
-                  {busy ? "Preparing packet…" : "Save published plan offline"}
-                </button>
-              )}
+
             </aside>
           </div>
           <section className="panel visual-panel">
@@ -532,7 +548,7 @@ export default function RecordView({
                 Photos & plans <ArrowRight size={16} />
               </button>
             </div>
-            <Sketch plan={p}/>
+            {(!p.footprint||p.pins.some(pin=>!pin.point))&&<Sketch plan={p}/>}
             {p.latitude && p.longitude && (
               <a
                 className="btn"
@@ -547,7 +563,7 @@ export default function RecordView({
               </a>
             )}
           </section>
-        </>
+        </details>
       )}
       {tab === "building" && (
         <div className="detail-grid">
@@ -600,11 +616,11 @@ export default function RecordView({
       {tab === "building" && <><BuildingDetailReadout data={p}/>{p.imported&&<ImportedSource recordId={p.imported.recordId}/>}</>}
       {tab === "arrival" && p.imported && p.imported.linkedHydrantIds.length>0 && <details className="panel"><summary>Source-linked hydrants · {p.imported.linkedHydrantIds.length} records</summary><HydrantLibrary planId={record.id} ownerId={userId||""}/></details>}
       {(tab === "arrival" || tab === "building") && <StreetView key={record.id} address={[p.address,p.city,p.region].filter(Boolean).join(", ")}/>}
-      {(tab === "arrival" || tab === "building") && p.footprint && (
+      {tab === "building" && p.footprint && (
         <FootprintReadout value={p.footprint} />
       )}
       {tab === "photos" && (
-        <section className="preplan-next-step"><strong>Photos and documents</strong><p>Use the A, B, C and D sides to show crews each side of the building. Existing source files stay linked to this record.</p>{canEdit&&onEditDetails&&access.has('field_preplans.manage_attachments')&&<button className="btn" onClick={()=>onEditDetails(record,'A-side photo')}>Edit photos & plans<ArrowRight size={16}/></button>}</section>
+        <section className="preplan-next-step"><strong>Photos and documents</strong><p>Use the A, B, C and D sides to show crews each side of the building. Existing source files stay linked to this record.</p>{canEdit&&onEditDetails&&access.has('field_preplans.manage_attachments')&&<button className="btn" onClick={()=>onEditDetails(record,'Photos & plans')}>Edit photos & plans<ArrowRight size={16}/></button>}</section>
       )}
       {tab === "photos" && (
         <section className="panel">
@@ -717,7 +733,7 @@ export default function RecordView({
           )}
         </section>
       )}
-      <section className="unknown-box">
+      {(review||!canEdit||tab!=="arrival"||printing)&&<section className="unknown-box">
         <div className="panel-title">
           <h2>{u.length} unknown or missing details</h2>
           <TriangleAlert size={19} />
@@ -733,7 +749,7 @@ export default function RecordView({
             <span>No tracked unknowns. Confirm current conditions.</span>
           )}
         </div>
-      </section>
+      </section>}
       {review && record.status === "review" && !demo && (
         <section className="panel approval-panel">
           <div>

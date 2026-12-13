@@ -1,4 +1,4 @@
-const CACHE_NAME = "stickney-firehouse-shell-v3";
+const CACHE_NAME = "stickney-firehouse-shell-v4";
 // Android uses the alpha silhouette here, not the colors of the full app logo.
 const NOTIFICATION_BADGE = "/icons/notification-badge-v1.png";
 // IDs only, no call details or credentials. Keep across service-worker upgrades.
@@ -27,7 +27,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => ![CACHE_NAME, PUSH_RECEIPTS, SCHEDULER_RECEIPTS].includes(key)).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith("stickney-firehouse-shell-") && ![CACHE_NAME, PUSH_RECEIPTS, SCHEDULER_RECEIPTS].includes(key)).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });

@@ -140,6 +140,8 @@ export const planSchema = z.object({
         id: z.string().max(100),
         label: z.string().max(100),
         point: coordinateSchema.optional(),
+        note: z.string().max(600).optional(),
+        photoId: z.string().max(100).optional(),
         x: z.number().min(0).max(100),
         y: z.number().min(0).max(100),
       }),

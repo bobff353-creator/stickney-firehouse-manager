@@ -15,6 +15,7 @@ import {inspectionDraftKey,readInspectionDraft} from './draft-backup';
 import {openInspectionVault,type InspectionVault} from './durable-store';
 import ReportDelivery from './report-delivery';
 import { fieldQueueKey,readFieldQueue, type PendingInspection } from './field-workflow';
+import PublishedButton from '../arrival/ui/published-button';
 import { PropertyHistory, PreplanReview } from './property-workflow';
 import './inspections.css';
 import {TeamReview} from './team-editor';
@@ -168,6 +169,7 @@ export default function FireInspectionsWorkspace(){
     <details className="fi-panel"><summary>Correction proof &amp; formal report notices</summary><NativeCorrectionPanel key={'case:'+record.id+':'+record.version} inspectionId={record.id} onSnapshot={setCaseState} onChanged={load}/></details>
     {record.data.changeReason && <p className="fi-note"><strong>Correction reason</strong> · {record.data.changeReason}</p>}
     <TeamReview key={'team:'+record.id+':'+record.version} record={record} busy={busy} onSave={mutate}/>
+    {snapshot.properties.some(p=>p.id===record.data.propertyId)&&<div className="fi-actions"><PublishedButton id={record.data.propertyId}/></div>}
     <PreplanReview key={'preplan:'+record.id+':'+record.version} record={record} property={snapshot.properties.find(p=>p.id===record.data.propertyId)} onRefresh={()=>fetchInspections().then(receive)}/>
     <AlternativeReviewSummary value={record.data.alternativeReview??emptyAlternativeReview()} onEdit={!record.archived&&record.data.status!=='Completed'?()=>edit(record,1):undefined}/>
     {!record.data.alternativeReview?.enabled&&!record.archived&&record.data.status!=='Completed'&&<details className="fi-panel"><summary>Optional advanced review</summary><p>Need a documented alternative approach to life safety? Open Plan, then Alternative Safety Review.</p><button onClick={()=>edit(record,1)}>Open Plan →</button></details>}

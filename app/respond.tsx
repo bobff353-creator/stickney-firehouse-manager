@@ -1,4 +1,5 @@
 "use client";
+import PublishedButton from "./arrival/ui/published-button";
 import { hydrantLocationLabel, parseSavedTime, responseFreshness, savedTimeLabel } from "./workflow-status";
 import { onOperationalPush } from './operational-push-refresh';
 import { useOperationalUpdates } from './use-operational-updates';
@@ -1427,7 +1428,7 @@ export default function Respond({
           <dl><div><dt>Access notes</dt><dd>{plan?.accessInfo?.trim() || "No access notes on record"}</dd></div>
           <div><dt>Saved alerts</dt><dd>{visibleAlerts.length ? <ul>{visibleAlerts.slice(0, 3).map(alert => <li key={alert.id}>{alert.title}{alert.expiredUnverified ? " · needs verification" : ""}</li>)}{visibleAlerts.length > 3 && <li>{visibleAlerts.length - 3} more in the preplan</li>}</ul> : "No alerts shown for this view"}</dd></div>
           <div><dt>Recorded hazardous materials</dt><dd>{visibleHazmat.length ? <ul>{visibleHazmat.slice(0, 3).map(material => <li key={material.id}>{material.materialName}</li>)}{visibleHazmat.length > 3 && <li>{visibleHazmat.length - 3} more in the preplan</li>}</ul> : "No material records shown for this view"}</dd></div></dl>
-          {plan?.id && onNavigate ? <button type="button" onClick={() => onNavigate("Field Preplans", { preplan: plan.id })}>Open full preplan</button> : !plan && <p>No matching saved preplan in the received records.</p>}
+          {plan?.id && respondSource!=="offline"&&<PublishedButton key={plan.id} id={plan.id} label="View building"/>}{plan?.id && onNavigate ? <button type="button" onClick={() => onNavigate("Field Preplans", { preplan: plan.id })}>Open full preplan</button> : !plan && <p>No matching saved preplan in the received records.</p>}
         </div>
       </section>}
       {respondSource === "offline" && (

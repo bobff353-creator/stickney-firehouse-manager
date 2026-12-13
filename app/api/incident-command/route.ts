@@ -47,7 +47,7 @@ async function actorName(request: Request, db: Db) {
 }
 
 async function matchedPreplan(db: Db, incident: ActiveIncident) {
-  const rows = await db.prepare("SELECT id,business_name businessName,address,latitude,longitude,floor_count floorCount,construction,access_info accessInfo,knox_box knoxBox,alarm_system alarmSystem,riser,fdc,sprinkler_system sprinklerSystem,status,updated_at updatedAt FROM field_preplans ORDER BY updated_at DESC").all<Row>();
+  const rows = await db.prepare("SELECT id,business_name businessName,address,latitude,longitude,floor_count floorCount,construction,access_info accessInfo,knox_box knoxBox,alarm_system alarmSystem,riser,fdc,sprinkler_system sprinklerSystem,status,updated_at updatedAt FROM field_preplans WHERE COALESCE(publication_status,'published')='published' ORDER BY updated_at DESC").all<Row>();
   const plans: Array<Row & { address: string; latitude: number; longitude: number; floorCount?: unknown }> = rows.results.map((row) => ({
     ...row,
     address: String(row.address || ""),

@@ -70,11 +70,18 @@ test('actual migration and API preserve published records, reject conflicts, and
     assert.equal(restored.working.latitude,draft.latitude);
     assert.equal(restored.working.longitude,draft.longitude);
     assert.equal(restored.published.footprint,undefined);
+    const beforeBrief=await call('GET','brief/'+native.id);
+    assert.equal(beforeBrief.body.plan.name,native.businessName);
+    assert.equal(beforeBrief.body.plan.frontWall,undefined);
+    assert.equal(beforeBrief.body.plan.working,undefined);
     const submitted=await call('POST','plans/'+native.id+'/transition',{revision:2,action:'submit'});assert.equal(submitted.status,200);assert.equal(submitted.body.plan.status,'review');
     permissions=new Set(['field_preplans.view','field_preplans.edit']);assert.equal((await call('POST','plans/'+native.id+'/transition',{revision:3,action:'publish',acknowledged:true})).status,403);
     permissions=new Set(['field_preplans.view']);const reader=await call('GET','plans/'+native.id);assert.equal(reader.body.plan.working.name,native.businessName,'read-only users receive the approved snapshot');
     permissions=new Set(['field_preplans.view','field_preplans.edit','field_preplans.publish']);
     const published=await call('POST','plans/'+native.id+'/transition',{revision:3,action:'publish',acknowledged:true});assert.equal(published.status,200);assert.equal(published.body.plan.published.name,draft.name);assert.equal((await pg.query('SELECT business_name FROM field_preplans')).rows[0].business_name,draft.name);
+    const afterBrief=await call("GET","brief/"+native.id);
+    assert.deepEqual(afterBrief.body.plan.frontWall,draft.frontWall);
+    assert.deepEqual(afterBrief.body.plan.pins,draft.pins);
     assert.equal(published.body.plan.published.frontFacing,"S");
     assert.deepEqual(published.body.plan.published.frontWall,draft.frontWall);
     assert.deepEqual(published.body.plan.published.pins,draft.pins);

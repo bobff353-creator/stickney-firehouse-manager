@@ -90,6 +90,8 @@ export default function Editor({
   }
   const p = draft.data;
   const photosOnly = initial.kind === "photos";
+  const sketchOnly=photosOnly && (initial.detailTarget==="Add location"||initial.detailTarget==="Side A");
+  const photoOnly=photosOnly && (initial.detailTarget==="Take photo"||initial.detailTarget?.endsWith("-side photo"));
   const step = photosOnly ? 4 : p.step;
   const destination = preplanDetailDestination(draft.detailTarget || "");
   const activeDetail = destination.step === step ? destination.target : "";
@@ -248,7 +250,7 @@ export default function Editor({
       setBusy(false);
     }
   }
-  async function upload(side: string, file: File | undefined) {
+  async function upload(side: string, file: File | undefined,pinId?:string) {
     if (!file) return;
     if (side !== "Plan" && !file.type.startsWith("image/")) {
       showError(
@@ -287,9 +289,10 @@ export default function Editor({
       const corrected = {
         ...nextData,
         photos:
-          side === "Plan"
+          side === "Plan" || pinId
             ? nextData.photos
-            : [...saved.working.photos.filter((x) => x.side !== side), photo],
+            : [...saved.working.photos.map(x=>x.side===side?{...x,side:"Overview" as const}:x), photo],
+        pins: saved.working.pins.map(pin=>pinId&&pin.id===pinId?{...pin,photoId:photo.id}:pin),
       };
       const final = await request<{ plan: PlanRecord }>(
         "/api/arrival/plans/" + saved.id,
@@ -356,7 +359,7 @@ export default function Editor({
       <div className="editor-heading">
         <div>
           <div className="eyebrow">
-            {photosOnly ? "PHOTOS & PLANS" : "EDIT PREPLAN"}{" "}
+            {photosOnly ? sketchOnly ? "ADD LOCATION" : "PHOTOS & PLANS" : "EDIT PREPLAN"}{" "}
             <span>/</span>{" "}
             {draft.revision === null ? "NEW PREPLAN" : "WORKING COPY"}
           </div>
@@ -403,7 +406,7 @@ export default function Editor({
                   "What kind of building is it?",
                   "How will the next crew get in?",
                   "What needs the crew’s attention?",
-                  "Give the next crew a visual.",
+                  sketchOnly?"Mark a location":photoOnly?"Take a building photo":"Photos & sketch",
                   "A final look before review.",
                 ][step]
               }
@@ -415,7 +418,7 @@ export default function Editor({
                   "Tap an occupancy, then record the details you know.",
                   "Use short, recognizable directions. Unknown is better than a guess.",
                   "Tap one answer for each system. Record locations when present.",
-                  "Photos and a simple site sketch are optional. Missing photos remain flagged.",
+                  sketchOnly?"Pick a symbol and tap the outline. Add a note or photo below.":"Choose a side. The photo is saved to that side of the working copy.",
                   "Check the summary. You can return to any section without losing your work.",
                 ][step]
               }
@@ -839,9 +842,11 @@ export default function Editor({
             )}
             {step === 4 && (
               <>
+                {!sketchOnly && <>
                 {!canUpload&&<p className="field-help">Your account can edit text. Ask a preplan attachment editor to upload or replace files.</p>}
                 <div className="photo-grid">
                   {(["A", "B", "C", "D"] as const).map((side, i) => {
+                    if (photoOnly && initial.detailTarget?.endsWith("-side photo") && initial.detailTarget[0] !== side) return null;
                     const photo = p.photos.find((x) => x.side === side);
                     return (
                       <div className="photo-tile" key={side} role="group" aria-label={`${side}-side photo`} data-preplan-detail={`${side}-side photo`} tabIndex={-1}>
@@ -935,7 +940,7 @@ export default function Editor({
                   or photo-library options. Convert HEIC photos to JPG before
                   upload.
                 </p>
-                <details className="optional">
+                {!photoOnly && <details className="optional">
                   <summary>
                     <FileImage size={17} /> Add floor plans or documents{" "}
                     <span>Optional</span>
@@ -984,8 +989,9 @@ export default function Editor({
                         </button>
                       </div>
                     ))}
-                </details>
-                <Sketch plan={p} change={changeSite}/>
+                </details>}
+                </>}
+                {!photoOnly && <Sketch plan={p} change={changeSite} onPhoto={canUpload?(pinId,file)=>void upload("Overview",file,pinId):undefined}/>}
               </>
             )}
             {step === 5 && (
@@ -1154,10 +1160,10 @@ export default function Editor({
           <footer className="editor-footer">
             <button
               className="btn"
-              disabled={busy || (!activeDetail && step === 0)}
-              onClick={() => update("step", activeDetail ? 5 : Math.max(0, step - 1))}
+              disabled={busy || (photosOnly&&!localAvailable) || (!activeDetail && step === 0)}
+              onClick={() => photosOnly?onClose():update("step", activeDetail ? 5 : Math.max(0, step - 1))}
             >
-              <ArrowLeft size={16} /> {activeDetail ? "Back to review" : "Back"}
+              <ArrowLeft size={16} /> {photosOnly?"Keep draft & exit":activeDetail ? "Back to review" : "Back"}
             </button>
             <span>
               {activeDetail ? "Saving a draft does not send it for review." : step === 4
@@ -1172,7 +1178,7 @@ export default function Editor({
                 disabled={busy}
                 onClick={() => void save(true)}
               >
-                Save photos & done
+                {sketchOnly?"Save location & done":"Save photos & done"}
               </button>
             ) : step < 5 ? (
               <button

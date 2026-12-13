@@ -125,7 +125,9 @@ function Marker({ pos, label }: { pos: Position; label: string }) {
   );
 }
 
-function RoofMap({
+export type RoofChoice = {kind:"side"; side:string}|{kind:"plans"}|{kind:"pin"; pin:SketchPin};
+export function RoofMap({
+  inspect,
   plan,
   frame,
   location = false,
@@ -135,6 +137,7 @@ function RoofMap({
 }: {
   plan: PlanData;
   frame: NonNullable<SketchFrame>;
+  inspect?: (choice:RoofChoice)=>void;
   location?: boolean;
   change?: Props["change"];
   placing?: string;
@@ -319,7 +322,10 @@ function RoofMap({
             {d === "N" ? "↑ N" : d}
           </span>
         ))}
-        {sides.map((side) => (
+        {inspect && <button type="button" className="crew-floor-hit" aria-label="Open floor plans" onClick={()=>inspect({kind:"plans"})}/>}
+        {sides.map((side) => inspect ? <button type="button" key={side.side}
+          className={"crew-side-hit crew-side-"+side.side} aria-label={"View Side "+side.side+" photo · "+side.direction}
+          style={{left:side.x+"%",top:side.y+"%"}} onClick={()=>inspect({kind:"side",side:side.side})}><b>{side.side}</b></button> : (
           <span
             key={side.side}
             className={"roof-side-label side-" + side.side}
@@ -333,6 +339,7 @@ function RoofMap({
         {!location &&
           plan.pins.map((pin) => {
             const pos = visiblePosition(frame, pin);
+            if(inspect&&pos)return <button className="crew-pin-hit" key={pin.id} type="button" aria-label={"View "+pin.label+" details"} style={{left:pos.x+"%",top:pos.y+"%"}} onClick={()=>inspect({kind:"pin",pin})}><b>{pin.label}</b></button>;
             return pos && <Marker key={pin.id} pos={pos} label={pin.label} />;
           })}
         {tapping ? (
@@ -404,7 +411,7 @@ export function LocationOutline({ plan, change }: Props) {
     center.latitude === plan.latitude &&
     center.longitude === plan.longitude;
   return (
-    <section className="roof-section">
+    <section className="roof-section" tabIndex={-1} data-preplan-detail="Roof outline">
       <div className="roof-toolbar">
         <h3>Roof outline</h3>
         <TraceButton plan={plan} change={change} />
@@ -539,11 +546,13 @@ function RelativeSketch({
 }
 
 export function Sketch({
+  onPhoto,
   plan,
   change,
 }: {
   plan: PlanData;
   change?: Props["change"];
+  onPhoto?:(pin:string,f:File)=>void;
 }) {
   const frame = sketchFrame(plan.footprint);
   const legacy = plan.pins.filter((p) => !p.point);
@@ -675,6 +684,15 @@ export function Sketch({
                 </div>
                 {change && (
                   <>
+                    <details className="crew-pin-info">
+                     <summary>{mark.photoId||mark.note?"Edit details":"Add details or photo"}</summary>
+                     <Field label="Location notes"><input value={mark.note||""} maxLength={600} onChange={e=>pins(plan.pins.map(p=>p===mark?{...p,note:e.target.value}:p))}/></Field>
+                     <Field label="Linked photo"><select value={mark.photoId||""} onChange={e=>pins(plan.pins.map(p=>p===mark?{...p,photoId:e.target.value||undefined}:p))}>
+                       <option value="">No linked photo</option>
+                       {plan.photos.filter(p=>p.type.startsWith("image/")).map((p,i)=><option key={p.id} value={p.id}>{p.side} · {p.caption||p.name} ({i+1})</option>)}
+                     </select></Field>
+                     {onPhoto && <label className="btn upload-label">Take photo<input type="file" capture="environment" accept="image/jpeg,image/png,image/webp" aria-label={"Take "+mark.label+" photo"} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)onPhoto(mark.id,file)}}/></label>}
+                    </details>
                     {pos && (
                       <details>
                         <summary>Edit position</summary>

@@ -1,5 +1,6 @@
 "use client";
 
+import PublishedButton from "./arrival/ui/published-button";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type SetStateAction } from "react";
 import CommandReviewTools,{SavedCommandEvidence} from './command-review-tools';
 import ConfirmDialog from "./confirm-dialog";
@@ -610,7 +611,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
         <span>{data.incident.callType || "Call type not provided"} · #{data.incident.reportNumber || "Unavailable"}</span>
         <div className={`${styles.headerStatus} ${!online || !readHealthy ? styles.connectionWarning : ""}`}>
           <span role="status">{!online || !readHealthy ? "Updates interrupted · Last known incident shown" : data.connection.label}</span>
-          {data.preplan && <b>Preplan · {data.preplan.businessName || data.preplan.address || data.preplan.status || "Matched"}</b>}
+           {data.preplan?.id&&<PublishedButton key={data.preplan.id} id={data.preplan.id}/>}{data.preplan && <b>Preplan · {data.preplan.businessName || data.preplan.address || data.preplan.status || "Matched"}</b>}
           {!data.canManage && <b>Read only</b>}
         </div>
       </div>

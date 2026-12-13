@@ -47,6 +47,7 @@ import {
 } from "../lib/observation-device";
 import RecordView from "./record";
 import { useWorkspaceViewState } from "../../workspace-view-state";
+import {remember} from "../lib/crew";
 import PreplanDirectory from "./preplan-directory";
 import type {ImportSummary,ImportEntity} from "../lib/imports";
 import ImportTools,{HydrantLibrary,ImportedSource} from "./import-tools";
@@ -120,6 +121,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
   useUnsavedWork(Boolean(draft||capture),importBusy);
   const prefix = "stickney-arrival-draft-" + (user?.id || "guest") + "-";
   useEffect(()=>{if(initialRoute.current||!records.length)return;initialRoute.current=true;const id=new URLSearchParams(window.location.search).get('preplan');const record=records.find(row=>row.id===id);if(record)setCurrent(record);},[records]);
+  useEffect(()=>{if(current&&user&&current.id!=="example")remember(user.id,current.id)},[current,user]);
   const notify = useCallback((s: string) => {
     setToast(s);
   }, []);
@@ -204,6 +206,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
     setMobileNav(false);
   }
   function observationSaved(o: Observation) {
+    setObservationsLoadedAt(new Date().toISOString());
     setObservations((prev) =>
       [o, ...prev.filter((x) => x.id !== o.id)].sort((a, b) =>
         b.createdAt.localeCompare(a.createdAt),
@@ -341,7 +344,9 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
   function editDetail(r:PlanRecord,label:string){
     if(!access.has('field_preplans.edit')){notify('Your account has read-only preplan access.');return;}
     const local=localDrafts.find(d=>d.id===r.id);
-    setDraft(recordEditingDraft(r,local,label));setCurrent(null);
+    const next=recordEditingDraft(r,local,label);
+    if(["Add location","Side A","Take photo","Photos & plans"].includes(label)||label.endsWith("-side photo"))next.kind="photos";
+    setDraft(next);setCurrent(null);
     if(local)notify('Your saved device draft was restored. Save to department when you are ready.');
   }
   function open(r: PlanRecord, review = false) {
@@ -365,9 +370,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
   function openPhotoTools(r: PlanRecord) {
     if(!access.has("field_preplans.edit")){notify("Your account has read-only preplan access.");return;}
     setDraft({
-      id: r.id,
-      revision: r.revision,
-      data: { ...r.working, step: 4 },
+      ...recordEditingDraft(r,localDrafts.find(d=>d.id===r.id),"Photos & plans"),
       kind: "photos",
     });
     setCurrent(null);
@@ -429,7 +432,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
         Skip to workspace
       </a>
       <div className="app-content" inert={!!capture}>
-        <header className="sfm-header">
+        {!current && <header className="sfm-header">
           <button className="sfm-brand" disabled={!!draft||importBusy} onClick={()=>navigate("preplans")}><img src="/stickney-fd-patch.png" alt=""/><span><strong>Stickney</strong><small>Firehouse Manager</small></span></button>
           <nav className="sfm-main-nav" aria-label="Preplan navigation">
             <button className={page==="overview"&&!current?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("overview")}><MapPin size={18}/>Map</button>
@@ -438,7 +441,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
             <button disabled={!!draft||importBusy} onClick={()=>onNavigate?.("Fire Inspections")}><ClipboardCheck size={18}/>Inspections</button>
           </nav>
           <button className="sfm-admin" disabled={!!draft||importBusy} onClick={()=>navigate("settings")}><Settings size={18}/><span>Tools</span></button>
-        </header>
+        </header>}
         {!draft&&!current&&["settings","observations","offline","imports","setup"].includes(page)&&<nav className="sfm-secondary-nav" aria-label="Preplan tools">{[...nav.filter(n=>["observations","offline","review"].includes(n.key)),{key:"setup",label:"Preplan setup",icon:Settings},...(canImport?[{key:"imports",label:"Data & imports",icon:FolderOpen}]:[])].map(n=><button className="btn" key={n.key} aria-pressed={page===n.key} disabled={importBusy} onClick={()=>navigate(n.key)}><n.icon size={18}/>{n.label}</button>)}</nav>}
         <main id="main" className={draft ? "main editor-main" : "main"}>
           {draft ? (
@@ -457,7 +460,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
             />
           ) : current ? (
             <RecordView
-              key={current.id}
+              key={current.id + (reviewMode ? "-review" : "-brief")}
               record={current}
               userId={user?.id || null}
               review={reviewMode}
@@ -466,6 +469,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
                 setCurrent(null);
                 setPage(preplanReturn(page).page);
               }}
+              onReviewCopy={()=>open(current,true)}
               onEdit={edit}
               onEditDetails={editDetail}
               onDetails={buildingDetails}
@@ -520,7 +524,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
                   {deviceError}
                 </div>
               )}
-              {page === "hydrants" && user && <HydrantLibrary initialId={typeof window!=="undefined"?new URLSearchParams(window.location.search).get("hydrant"):null} key={user.id} ownerId={user.id} workList={hydrantWorkList} onToggleWorkList={changeHydrantWorkList}/>}
+              {page === "hydrants" && user && <HydrantLibrary initialId={typeof window!=="undefined"?new URLSearchParams(window.location.search).get("hydrant"):null} key={user.id} plans={records} onPlan={r=>open(r)} ownerId={user.id} workList={hydrantWorkList} onToggleWorkList={changeHydrantWorkList}/>}
               {page === "imports" && user && canImport && <ImportTools onImported={load} onBusyChange={setImportBusy} onOpen={async id=>{try {const r=await request<{plan:PlanRecord}>("/api/arrival/plans/"+id);merge(r.plan);open(r.plan);}catch(e){notify((e as Error).message);}}} onStart={(v,id)=>{const planId="plan-"+id;const found=records.find(r=>r.id===planId);if(found){edit(found);return;}setDraft({id:planId,revision:null,kind:"quick",data:{...blankPlan(),scope:"quick",...v,imported:{recordId:id,sources:["Imported address"],importedAt:new Date().toISOString(),linkedHydrantIds:[]}}});}}/>}
               {(page === "observations" || page === "review") && (
                 <section className="panel observations-workspace">
@@ -648,12 +652,12 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
               )}
               {page === "overview" && <>
                 <header className="page-heading with-action"><div><h1>Maps & preplans</h1><p>Find a building, open its preplan, then read or update its details.</p></div><div className="action-group"><button className="btn" onClick={()=>navigate('preplans')}>{access.has('field_preplans.edit')?'Find or edit a preplan':'Find a preplan'}</button>{access.has('field_preplans.edit')&&<button className="btn primary" onClick={start}><Plus size={18}/>Add preplan</button>}</div></header>
-                <Overview records={records} loading={loading} signedIn={!!user} ownerId={user?.id||""} state={overview} onChange={setOverview} onOpen={r=>open(r,r.status==='review')} onObserve={addObservation} workList={hydrantWorkList} onToggleWorkList={user ? changeHydrantWorkList : undefined}/>
+                <Overview records={records} loading={loading} signedIn={!!user} ownerId={user?.id||""} state={overview} onChange={setOverview} onOpen={r=>open(r)} onObserve={addObservation} workList={hydrantWorkList} onToggleWorkList={user ? changeHydrantWorkList : undefined}/>
                 {localDrafts.length>0&&<div className="resume-strip"><span>{localDrafts.length} saved device {localDrafts.length===1?"draft":"drafts"}</span><button className="btn small" onClick={()=>navigate("preplans")}>Resume draft</button></div>}
               </>}
               {page==="preplans"&&<>
                 {localDrafts.length>0&&<section className="panel device-drafts"><div className="panel-title"><h2>Saved on this device</h2><Pill>{localDrafts.length} drafts</Pill></div>{localDrafts.map(d=><div className="draft-row" key={d.id}><FilePlus2 size={20}/><div><b>{d.data.name||"Untitled field visit"}</b><small>{d.data.address||"Address not entered"} · {draftProgressLabel(d)}</small></div><button className="btn small" disabled={!access.has("field_preplans.edit")} onClick={()=>setDraft(d)}>Resume</button><button className="icon-button" aria-label={"Export draft "+(d.data.name||"Untitled")} onClick={()=>downloadJson(d,"stickney-preplan-draft.json")}><ArrowDownToLine size={17}/></button></div>)}</section>}
-                <PreplanDirectory records={records} sources={sources} sourceError={sourceError} loading={loading} userId={user?.id||""} canEdit={access.has("field_preplans.edit")} query={query} onQuery={setQuery} onOpen={r=>open(r,r.status==="review")} onEdit={edit} onSource={source=>void openImported(source)} onNew={start} onReview={()=>navigate("review")} onRefresh={()=>void load()}/>{sourcePreview&&<section className="panel"><button className="btn" onClick={()=>setSourcePreview(null)}>Close source details</button><ImportedSource recordId={sourcePreview}/></section>}
+                <PreplanDirectory records={records} sources={sources} sourceError={sourceError} loading={loading} userId={user?.id||""} canEdit={access.has("field_preplans.edit")} query={query} onQuery={setQuery} onOpen={r=>open(r)} onEdit={edit} onSource={source=>void openImported(source)} onNew={start} onReview={()=>navigate("review")} onRefresh={()=>void load()}/>{sourcePreview&&<section className="panel"><button className="btn" onClick={()=>setSourcePreview(null)}>Close source details</button><ImportedSource recordId={sourcePreview}/></section>}
               </>}
               {page==="review"&&<><header className="page-heading with-action"><h1>Review queue</h1><button className="btn" onClick={()=>navigate("preplans")}>Back to preplans</button></header><section className="panel"><p>Review submitted working copies before publishing. Published arrival versions stay available while changes are being reviewed.</p><label className="search-field"><Search size={18}/><input type="search" aria-label="Search review queue" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Find a submitted preplan"/></label>{loading?<p role="status">Loading preplans…</p>:visible.length?<div className="plan-rows">{visible.map(r=><PlanRow key={r.id} record={r} onClick={()=>open(r,true)}/>)}</div>:<Empty title="Nothing waiting for review">Submitted preplans appear here.</Empty>}</section></>}
               {page === "offline" && (

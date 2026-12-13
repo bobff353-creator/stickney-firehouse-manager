@@ -18,6 +18,7 @@ import {
   removeObservationDraft,
 } from "../lib/observation-device";
 import { request } from "../lib/client";
+import Dictate from "./dictate";
 import { Field, Pill } from "./ui";
 export function ObservationCapture({
   initial,
@@ -194,7 +195,7 @@ export function ObservationCapture({
         <header>
           <div>
             <h2 id="observation-title" tabIndex={-1} ref={heading}>
-              Add an observation
+              Report a change
             </h2>
           </div>
           <button
@@ -237,13 +238,14 @@ export function ObservationCapture({
               />
             </Field>
           )}
-          <Field label="What did you notice?">
+          {!busy&&<Dictate append={text=>{setDraft(d=>({...d,data:{...d.data,text:[d.data.text,text].filter(Boolean).join(" ")},modifiedAt:Math.max(Date.now(),d.modifiedAt+1)}));setDevice("");setError("")}}/>}
+          <Field label="What changed?">
             <textarea
               rows={4}
               value={draft.data.text}
               onChange={(e) => change({ text: e.target.value })}
               maxLength={4000}
-              placeholder="e.g. Rear exit blocked by stored pallets. C side, by loading dock."
+              placeholder="Type a note or use your keyboard microphone to dictate."
             />
           </Field>
           <button
@@ -349,7 +351,7 @@ export function ObservationCapture({
               onClick={() => void save()}
             >
               <MessageSquarePlus size={17} />
-              {busy ? "Saving…" : "Save observation"}
+              {busy ? "Saving…" : "Send for review"}
             </button>
           </div>
         </footer>

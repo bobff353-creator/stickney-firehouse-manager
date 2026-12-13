@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { privatePacketResponse } from '../../lib/private-packet-response';
 import { chicagoOperationalContext } from "../../operational-day";
 import {
+  approvedResponseVisuals,
   distanceFeet,
   normalizeResponseAddress,
   rankPreplanMatch,
@@ -43,7 +44,8 @@ export async function GET(request: Request) {
       new URL(request.url).searchParams.get("apparatus"),
     );
     const requestedReport = new URL(request.url).searchParams.get("report")?.trim() || "";
-    await db
+    const fieldLookup=new URL(request.url).searchParams.get("fieldLookup")==="1";
+    if(!fieldLookup) await db
       .prepare(
         "UPDATE dispatch_incidents SET active=0,cleared_at=COALESCE(cleared_at,CURRENT_TIMESTAMP) WHERE active=1 AND EXISTS (SELECT 1 FROM daily_log_calls WHERE trim(daily_log_calls.report_number)=trim(dispatch_incidents.incident_id) AND trim(daily_log_calls.time_in)<>'')",
       )
@@ -82,6 +84,7 @@ export async function GET(request: Request) {
       address: String(call.address || ""), city: String(call.city || ""),
       respondingUnits: String(call.respondingUnits || ""), timeOut: String(call.timeOut || ""),
     }));
+    if(fieldLookup) return Response.json({activeCalls:activeCalls.map(({address,city})=>({address,city}))},{headers:{"Cache-Control":"private, no-store"}});
     // Recheck authority and live calls on every poll. Only skip reference-data
     // loading for this client's unchanged packet, for at most 30 seconds.
     const revision = createHash("sha256").update(JSON.stringify([
@@ -295,7 +298,7 @@ export async function GET(request: Request) {
     let preplan: Row | null = null;
     let operational: Row | null = null;
     if (matched) {
-      const [features, photos] = await Promise.all([
+      const [features, photos, snapshot] = await Promise.all([
         db
           .prepare(
             "SELECT id,feature_type featureType,label,latitude,longitude,system_type systemType,service_status serviceStatus,details,primary_level_id primaryLevelId,verified_at verifiedAt,updated_at updatedAt FROM field_preplan_features WHERE preplan_id=? ORDER BY created_at",
@@ -308,15 +311,21 @@ export async function GET(request: Request) {
           )
           .bind(String(matched.plan.id))
           .all<Row>(),
+        db.prepare("SELECT payload FROM arrival_preplan_records WHERE kind='plan' AND id=?")
+          .bind(String(matched.plan.id)).first<{payload:string}>().catch(()=>null),
       ]);
+      const visuals = approvedResponseVisuals(
+        matched.plan, photos.results, parseJson(snapshot?.payload,null),
+      );
       preplan = {
         ...matched.plan,
+        footprint: visuals.footprint,
         targetHazardReasons: parseJson<string[]>(
           matched.plan.targetHazardReasons,
           [],
         ),
         features: features.results,
-        photos: photos.results.map((photo) => ({
+        photos: visuals.photos.map((photo) => ({
           ...photo,
           illustrations:readIllustrations(photo.illustrations),
           url: `/api/field-preplans/photos/${photo.id}`,

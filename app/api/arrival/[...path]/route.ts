@@ -21,7 +21,7 @@ type FileRecord={id:string;planId:string;name:string;type:string;size:number;key
 type StoredObservation=Observation&{photoKey?:string;requestHash?:string};
 const canWork=(c:Context)=>["field_preplans.edit","field_preplans.review","field_preplans.publish"].some(p=>c.permissions.has(p as "field_preplans.edit"));
 function requirePermission(c:Context,p:"field_preplans.manage_settings"|"field_preplans.edit"|"field_preplans.review"|"field_preplans.publish"|"field_preplans.manage_attachments"){if(!c.permissions.has(p))throw new HttpError(403,"Your account does not have permission for this action.");}
-function visiblePlan(c:Context,p:PlanRecord){if(!canWork(c)){if(!p.published)throw new HttpError(404,"Published preplan not found.");return {...p,working:p.published,status:"published" as const};}return p;}
+function visiblePlan(c:Context,p:PlanRecord){if(!canWork(c)){if(!p.published)throw new HttpError(404,"Published preplan not found.");return {...p,name:p.published.name,address:p.published.address,working:p.published,status:"published" as const};}return p;}
 async function allPlans(request:Request,c:Context){
   const [native,saved]=await Promise.all([nativeData(request,c),savedRows<PlanRecord>(c,"plan")]);
   const map=new Map(native.plans.map(plan=>[plan.id,plan]));for(const plan of saved)map.set(plan.id,plan);
@@ -170,6 +170,11 @@ async function imports(request:Request,c:Context,path:string[]):Promise<Response
 
 async function dispatch(request:Request,route:RouteContext){const path=(await route.params).path,c=await identity(request),url=new URL(request.url),method=request.method,id=path[1];
   if(path[0]==="session"&&method==="GET")return json({user:{id:`${c.department.id}:${createHash("sha256").update(c.email).digest("hex").slice(0,16)}`,name:c.email},permissions:[...c.permissions],department:c.department});
+  if(path[0]==="brief"&&method==="GET"){
+    const record=await getPlan(request,c,validId(id));
+    if(!record.published)throw new HttpError(404,"No published plan for this building.");
+    return json({plan:record.published,revision:record.publishedRevision,publishedAt:record.publishedAt});
+  }
   if(path[0]==="plans"){
     if(!id&&method==="GET")return json({plans:(await allPlans(request,c)).plans,limited:false});
     if(!id&&method==="POST"){const input=await request.clone().json() as {id?:unknown};return savePlan(request,c,validId(input.id),true);}

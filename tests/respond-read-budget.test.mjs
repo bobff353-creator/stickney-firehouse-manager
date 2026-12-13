@@ -64,6 +64,12 @@ test('unchanged Respond polls skip catalogs while rechecking access and live cal
   assert.equal(changed.status,200,'new calls must take the full response path immediately');
   const activeRevision=changed.headers.get('x-respond-revision');
   assert.equal((await compiledModule.exports.GET(request(activeRevision))).status,204,'unchanged active calls also skip reference queries');
+  sql.length=0;
+  calls=[{reportNumber:'test',address:'1 Test Lane',city:'Test City',narrative:'test narrative',respondingUnits:'test units'}];
+  const lookup=await compiledModule.exports.GET(new Request('https://example.test/api/respond?fieldLookup=1'));
+  assert.deepEqual(await lookup.json(),{activeCalls:[{address:'1 Test Lane',city:'Test City'}]});
+  assert.ok(sql.every(query=>query.startsWith('SELECT ')));
+  assert.match(lookup.headers.get('cache-control'),/no-store/);
   calls=[];
   const cleared=await compiledModule.exports.GET(request(activeRevision));
   assert.equal(cleared.status,200,'cleared call immediately replaces the active packet');

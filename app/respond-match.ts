@@ -79,3 +79,25 @@ export function rankPreplanMatch<T extends GeoPoint & { address: string }>(
     ? { ...nearest, method: "gps" as const }
     : null;
 }
+
+/** Read approved geometry and photo assignments without changing dispatch coordinates,
+ * native feature attachments, or the department's existing calculation inputs. */
+export function approvedResponseVisuals<T extends Record<string,unknown>>(
+  source:{id:unknown; updatedAt?:unknown; footprint:unknown[]},
+  photos:T[],
+  record:import("./arrival/lib/preplan").PlanRecord|null,
+) {
+  const p=record?.published;
+  const fallback={footprint:source.footprint,photos};
+  if(!p || record?.id!==source.id || !p.imported?.importedAt || p.imported.importedAt!==source.updatedAt || !Array.isArray(p.photos))return fallback;
+  const ring=p.footprint?.checked?p.footprint.rings?.[0]:null;
+  const footprint=Array.isArray(ring)&&ring.length>=3&&ring.every(pt=>Array.isArray(pt)&&pt.length===2&&pt.every(Number.isFinite))
+    ?ring.map(([lng,lat])=>({lat,lng})):source.footprint;
+  const assigned=new Map(p.photos.map(photo=>[photo.id,photo.side]));
+  return {footprint,photos:photos.map(photo=>{
+    if(photo.featureId)return photo;
+    const id=String(photo.id);
+    const side=assigned.get("native-photo-"+id)??(id.startsWith("arrival-")?assigned.get(id.slice(8)):undefined);
+    return side || /^[ABCD]$/.test(String(photo.side)) ? {...photo,side:side||"Overview"}:photo;
+  })};
+}

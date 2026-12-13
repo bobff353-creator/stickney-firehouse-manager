@@ -227,8 +227,24 @@ function showPacket(packet) {
     const xs=projected.flat().map(p=>p[0]),ys=projected.flat().map(p=>p[1]); const minX=Math.min(...xs),maxY=Math.max(...ys),w=Math.max(...xs)-minX,h=maxY-Math.min(...ys),scale=260/Math.max(w,h);
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"); svg.setAttribute("viewBox","0 0 300 300");svg.setAttribute("role","img");svg.setAttribute("aria-label","Saved geographic building outline, north up");svg.style.maxWidth="300px";
     const shape=document.createElementNS("http://www.w3.org/2000/svg","path");shape.setAttribute("d",projected.map(r=>r.map((p,i)=>(i?"L":"M")+(20+(p[0]-minX)*scale)+","+(20+(maxY-p[1])*scale)).join(" ")+" Z").join(" "));shape.setAttribute("fill-rule","evenodd");shape.setAttribute("fill","#e7efdd");shape.setAttribute("stroke","#2c523e");shape.setAttribute("stroke-width","2");svg.append(shape);f.append(svg,element("small","North up · saved geometry; aerial imagery requires a connection"));
+    if(packet.drawing){
+      const drawing=packet.drawing;
+      svg.setAttribute("viewBox","0 0 1000 700");svg.style.maxWidth="720px";svg.style.width="100%";
+      shape.setAttribute("d",drawing.path);shape.setAttribute("stroke-width","5");
+      const tag=(pos,title,color)=>{
+        const label=document.createElementNS(svg.namespaceURI,"text");
+        label.setAttribute("x",pos.x*10);label.setAttribute("y",pos.y*7+16);
+        label.setAttribute("text-anchor","middle");label.setAttribute("font-size","48");label.setAttribute("font-weight","bold");
+        label.setAttribute("fill",color);label.setAttribute("paint-order","stroke");label.setAttribute("stroke","white");label.setAttribute("stroke-width","10");
+        label.textContent=title;svg.append(label);
+      };
+      for(const label of drawing.labels)tag(label,label.side,"#102d49");
+      if(drawing.stale)row(f,"Sides","Outline changed · verify Side A.");
+      if(drawing.labels.length)row(f,"Sides",drawing.labels.map(v=>v.side+" · "+v.direction).join("   "));
+      for(const mark of drawing.markers)tag(mark,String(p.pins.findIndex(x=>x.id===mark.id)+1),"#973b15");
+    }else if(p.frontFacing||p.frontWall)row(f,"Sides","Refresh this saved copy online to load side labels.");
     row(f,"Estimated footprint",Math.round(area).toLocaleString()+" sq ft · not total floor area");
-    row(f,"Source",(p.footprint.source === "cook-county-2022" ? "Cook County GIS" : "Traced / edited")+" · "+p.footprint.sourceYear);
+    row(f,"Source",(p.footprint.source === "cook-county-2022" ? "Cook County GIS" : p.footprint.source==="source-import"?"Imported · verify":"Traced / edited")+" · "+p.footprint.sourceYear);
     row(f,"Checked",date(p.footprint.checkedAt)); detail.append(f);
   }
   if (p.details) {
@@ -274,22 +290,19 @@ function showPacket(packet) {
   const overviews=p.photos.filter(x=>x.side==="Overview");
   if(overviews.length){const overview=panel("Imported overview photos · source sides unassigned");const tiles=element("div",undefined,"photos");for(const photo of overviews){const f=element("figure");if(packet.images[photo.id]){const img=element("img");img.src=packet.images[photo.id];img.alt=photo.caption||photo.name;f.append(img);}else f.append(element("p","No downloaded source image"));f.append(element("figcaption",photo.caption||photo.name));tiles.append(f);}overview.append(tiles);detail.append(overview);}
   detail.append(photos);
-  const sketch = panel("Relative sketch symbols · not geographic coordinates");
+  const sketch = panel("Saved sketch symbols · approximate positions");
   if (p.pins.length)
-    for (const pin of p.pins)
-      row(
-        sketch,
-        pin.label,
-        Math.round(pin.x) +
-          "% from left · " +
-          Math.round(pin.y) +
-          "% from top · A side at bottom",
-      );
+    for (const [index,pin] of p.pins.entries()){
+      const where=pin.point?(packet.drawing?.markers.some(m=>m.id===pin.id)?"On saved outline":"Outside saved map view"):Math.round(pin.x)+"% from left · "+Math.round(pin.y)+"% from top · relative sketch, A at bottom";
+      row(sketch,(index+1)+" · "+pin.label,[where,packet.symbolNotes?.[pin.id]].filter(Boolean).join(" · "));
+      if(pin.photoId && packet.images[pin.photoId]){const img=element("img");img.src=packet.images[pin.photoId];img.alt=pin.label;img.style.maxWidth="100%";sketch.append(img)}
+    }
   else
     sketch.append(
       element("p", "No symbols recorded. Use the written locations."),
     );
   detail.append(sketch);
+  for(const photo of p.photos.filter(x=>x.side==="Plan"&&packet.images[x.id])){const img=element("img");img.src=packet.images[photo.id];img.alt=photo.caption||photo.name;img.style.maxWidth="100%";detail.append(img)}
   const unknown = [];
   for (const [k, label] of Object.entries(labels)) {
     const s = p.systems[k];

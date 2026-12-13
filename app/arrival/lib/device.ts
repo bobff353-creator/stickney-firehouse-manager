@@ -1,5 +1,8 @@
+import {fieldGeometry,pinSummary} from "./crew.ts";
 import type { PlanRecord } from "./preplan";
 export type Packet = {
+  drawing?: ReturnType<typeof fieldGeometry>;
+  symbolNotes?: Record<string,string>;
   id: string;
   owner: string;
   record: PlanRecord;
@@ -103,6 +106,7 @@ export async function saveOffline(owner: string, record: PlanRecord) {
   }
   const approved = {
     ...record,
+    name:record.published.name,address:record.published.address,
     working: record.published,
     status: "published" as const,
   };
@@ -110,6 +114,8 @@ export async function saveOffline(owner: string, record: PlanRecord) {
     id: record.id,
     owner,
     record: approved,
+    drawing:fieldGeometry(record.published),
+    symbolNotes:Object.fromEntries(record.published.pins.map(pin=>[pin.id,pinSummary(record.published!,pin)])),
     savedAt: new Date().toISOString(),
     images,
   });
