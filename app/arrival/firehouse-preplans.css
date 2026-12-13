@@ -122,3 +122,17 @@
     .roof-surface {print-color-adjust:exact;break-inside:avoid}
   }
 }
+
+#portal-workspace .arrival-app.sfm-preplans {
+  .roof-side-tools,.roof-side-tools label,.roof-side-key {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .roof-side-tools label {color:var(--ink);font-size:14px;font-weight:650}
+  .roof-side-tools select {width:auto;min-height:44px;max-width:100%;padding:6px 28px 6px 12px;border-radius:8px;border:1px solid var(--line);color:var(--ink);background-color:var(--surface)}
+  .roof-prompt {font-size:15px;font-weight:650;color:var(--ink);border-left:4px solid var(--gold);padding:10px 12px;background:var(--surface-soft)}
+  .roof-side-label {position:absolute;z-index:1;pointer-events:none;transform:translate(-50%,-50%);display:grid;place-items:center;width:clamp(24px,3.2vw,34px);aspect-ratio:1;font-size:clamp(14px,1.6vw,19px);font-weight:850;line-height:1;background:#102d49;color:white;border:2px solid white;box-shadow:0 1px 6px #00132699;border-radius:7px;print-color-adjust:exact}
+  .roof-side-label.side-A {background:#ffcb4d;color:#102d49;border-color:#102d49}
+  .roof-side-key {width:100%;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px;font-size:15px}
+  .roof-side-key span {white-space:nowrap}
+  @media print {
+    .roof-side-tools,.roof-prompt {display:none}
+  }
+}

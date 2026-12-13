@@ -95,6 +95,7 @@ export const planSchema = z.object({
   imported:z.object({recordId:z.string().max(100),sources:z.array(z.string().max(100)).max(10),importedAt:z.string(),linkedHydrantIds:z.array(z.string().max(100)).max(100)}).optional(),
   footprint:footprintSchema.optional(),
   aSidePoint: coordinateSchema.optional(),
+  frontWall: z.tuple([coordinateSchema, coordinateSchema]).optional(),
   frontFacing: z.enum(bearings).optional(),
   scope: z.enum(["quick", "full"]).optional(),
   details: detailSchema.optional(),

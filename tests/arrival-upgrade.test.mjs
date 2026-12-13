@@ -57,6 +57,7 @@ test('actual migration and API preserve published records, reject conflicts, and
     const draft={...first.body.plan.working,name:'QA Updated Building',city:'Stickney',region:'IL',addressConfirmed:true,visited:'2026-11-22',entrance:'A-side door',hydrant:'Unknown',hydrantStatus:'Unknown',hazardStatus:'Unknown'};
     draft.footprint={rings:[[[-87.77,41.82],[-87.7698,41.82],[-87.7698,41.8202],[-87.77,41.8202]]],source:"traced",checked:true,checkedAt:"2026-11-22T12:00:00Z",sourceYear:"Unknown",sourceId:null,sourceAreaSqFt:null};
     draft.latitude="41.8201000"; draft.longitude="-87.7699000"; draft.frontFacing="S";
+    draft.frontWall=draft.footprint.rings[0].slice(0,2);
     draft.pins=[{id:"test-pin",label:"FDC",point:[-87.7699,41.82],x:50,y:83}];
     assert.equal(domain.blockers(draft).length,0);
     assert.equal((await call('PUT','plans/'+native.id,{revision:1,data:draft},'https://other.test')).status,403);
@@ -64,6 +65,7 @@ test('actual migration and API preserve published records, reject conflicts, and
     assert.equal((await call('PUT','plans/'+native.id,{revision:1,data:{...draft,name:'Stale'}})).status,409);
     const restored=(await call('GET','plans/'+native.id)).body.plan;
     assert.deepEqual(restored.working.footprint,draft.footprint);
+    assert.deepEqual(restored.working.frontWall,draft.frontWall);
     assert.deepEqual(restored.working.pins,draft.pins);
     assert.equal(restored.working.latitude,draft.latitude);
     assert.equal(restored.working.longitude,draft.longitude);
@@ -74,6 +76,7 @@ test('actual migration and API preserve published records, reject conflicts, and
     permissions=new Set(['field_preplans.view','field_preplans.edit','field_preplans.publish']);
     const published=await call('POST','plans/'+native.id+'/transition',{revision:3,action:'publish',acknowledged:true});assert.equal(published.status,200);assert.equal(published.body.plan.published.name,draft.name);assert.equal((await pg.query('SELECT business_name FROM field_preplans')).rows[0].business_name,draft.name);
     assert.equal(published.body.plan.published.frontFacing,"S");
+    assert.deepEqual(published.body.plan.published.frontWall,draft.frontWall);
     assert.deepEqual(published.body.plan.published.pins,draft.pins);
     assert.deepEqual(published.body.plan.published.footprint,draft.footprint);
     const count=(await pg.query("SELECT count(*)::int n FROM arrival_preplan_records WHERE kind='event'")).rows[0].n;assert.equal(count,3,'failed writes create no audit events');

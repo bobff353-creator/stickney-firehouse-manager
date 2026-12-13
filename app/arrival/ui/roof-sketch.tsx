@@ -4,7 +4,6 @@ import { Layers, PenLine, Trash2, Undo2, X } from "lucide-react";
 import type { PlanData } from "../lib/preplan";
 import {
   bearings,
-  buildingSides,
   positionPin,
   sketchFrame,
   visiblePosition,
@@ -12,6 +11,7 @@ import {
   type SketchFrame,
   type SketchPin,
 } from "../lib/site-sketch";
+import { exteriorWalls, pickFront, roofSides } from "../lib/roof-sides";
 import { roofCenter } from "../lib/roof-center";
 import AerialImage, { esriCredit, type AerialSource } from "./aerial-image";
 import FootprintCapture from "./footprint";
@@ -129,12 +129,14 @@ function RoofMap({
   plan,
   frame,
   location = false,
+  change,
   placing,
   place,
 }: {
   plan: PlanData;
   frame: NonNullable<SketchFrame>;
   location?: boolean;
+  change?: Props["change"];
   placing?: string;
   place?: (p: Position) => void;
 }) {
@@ -142,7 +144,20 @@ function RoofMap({
   const [loaded, setLoaded] = useState<{ url: string; source: AerialSource }>();
   const [failed, setFailed] = useState("");
   const show = aerial && frame.aerial && failed !== frame.aerial;
-  const sides = buildingSides(plan.frontFacing);
+  const [choosing, setChoosing] = useState(false);
+  const [missed, setMissed] = useState(false);
+  const [previous, setPrevious] =
+    useState<Pick<PlanData, "frontWall" | "frontFacing">>();
+  const walls = exteriorWalls(plan.footprint!.rings[0], frame);
+  const { front, labels: sides, stale } = roofSides(walls, plan);
+  const canChoose = change && walls.length > 0;
+  const tapping = canChoose && !placing && (choosing || !sides.length);
+  function setFront(fields: Pick<PlanData, "frontWall" | "frontFacing">) {
+    setPrevious({ frontWall: plan.frontWall, frontFacing: plan.frontFacing });
+    change?.(fields);
+    setChoosing(false);
+    setMissed(false);
+  }
   const a = plan.aSidePoint && frame.position(plan.aSidePoint);
   const aVisible = a && a.x >= 0 && a.x <= 100 && a.y >= 0 && a.y <= 100;
   return (
@@ -169,11 +184,91 @@ function RoofMap({
           </button>
         )}
       </div>
+      {stale && (
+        <p role="alert">
+          The outline changed. Check Side A before using the side labels.
+        </p>
+      )}
+      {canChoose && (
+        <>
+          <div className="roof-side-tools">
+            {sides.length > 0 && (
+              <button
+                type="button"
+                className="btn small"
+                aria-pressed={choosing}
+                disabled={!!placing}
+                onClick={() => {
+                  setChoosing(!choosing);
+                  setMissed(false);
+                }}
+              >
+                {choosing ? "Cancel" : "Change Side A"}
+              </button>
+            )}
+            <label>
+              Side A faces
+              <select
+                aria-label="Side A faces outward toward"
+                value={sides[0]?.direction || ""}
+                onChange={(e) =>
+                  setFront({
+                    frontWall: undefined,
+                    frontFacing: (e.target.value ||
+                      undefined) as PlanData["frontFacing"],
+                  })
+                }
+              >
+                <option value="">Unknown</option>
+                {bearings.map((d, i) => (
+                  <option value={d} key={d}>
+                    {
+                      [
+                        "North",
+                        "Northeast",
+                        "East",
+                        "Southeast",
+                        "South",
+                        "Southwest",
+                        "West",
+                        "Northwest",
+                      ][i]
+                    }
+                  </option>
+                ))}
+              </select>
+            </label>
+            {previous && !choosing && (
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => {
+                  change(previous);
+                  setPrevious(undefined);
+                  setMissed(false);
+                }}
+              >
+                <Undo2 size={16} />
+                Undo Side A
+              </button>
+            )}
+          </div>
+          {tapping && (
+            <p role="status" className="roof-prompt">
+              {missed
+                ? "Tap closer to the middle of a front wall, away from corners."
+                : "Tap the front wall on the outline to set Side A."}
+            </p>
+          )}
+        </>
+      )}
       {failed && failed === frame.aerial && (
         <p role="status">Aerial unavailable. Showing the saved outline.</p>
       )}
       <div
-        className={"site-sketch roof-surface" + (placing ? " placing" : "")}
+        className={
+          "site-sketch roof-surface" + (placing || tapping ? " placing" : "")
+        }
         role="group"
         aria-label="North-up roof outline"
       >
@@ -205,19 +300,70 @@ function RoofMap({
             strokeWidth={3}
             vectorEffect="non-scaling-stroke"
           />
+          {front && (
+            <line
+              className="roof-front-wall"
+              x1={front.start.x}
+              y1={front.start.y}
+              x2={front.end.x}
+              y2={front.end.y}
+              stroke="#ffab16"
+              strokeWidth={6}
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
         </svg>
         {["N", "E", "S", "W"].map((d) => (
           <span key={d} className={"roof-cardinal roof-" + d}>
             {d === "N" ? "↑ N" : d}
           </span>
         ))}
-        {a && aVisible && <Marker pos={a} label="A" />}
+        {sides.map((side) => (
+          <span
+            key={side.side}
+            className={"roof-side-label side-" + side.side}
+            aria-label={"Side " + side.side + " facing " + side.direction}
+            style={{ left: side.x + "%", top: side.y + "%" }}
+          >
+            {side.side}
+          </span>
+        ))}
+        {!sides.length && a && aVisible && <Marker pos={a} label="A" />}
         {!location &&
           plan.pins.map((pin) => {
             const pos = visiblePosition(frame, pin);
             return pos && <Marker key={pin.id} pos={pos} label={pin.label} />;
           })}
-        {place && <Placement label={placing} place={place} />}
+        {tapping ? (
+          <button
+            type="button"
+            className="sketch-surface"
+            aria-label="Set Side A by tapping the front wall"
+            onClick={(e) => {
+              if (!e.detail) {
+                e.currentTarget
+                  .closest(".roof-map")
+                  ?.querySelector("select")
+                  ?.focus();
+                return;
+              }
+              const box = e.currentTarget.getBoundingClientRect();
+              const wall = pickFront(
+                walls,
+                {
+                  x: ((e.clientX - box.left) * 100) / box.width,
+                  y: ((e.clientY - box.top) * 100) / box.height,
+                },
+                box.width,
+              );
+              if (wall) setFront(wall);
+              else setMissed(true);
+            }}
+          />
+        ) : (
+          place && <Placement label={placing} place={place} />
+        )}
       </div>
       <div className="roof-meta">
         {show && (
@@ -229,7 +375,7 @@ function RoofMap({
                 : esriCredit}
           </span>
         )}
-        {a && (
+        {a && !sides.length && (
           <span>
             {aVisible
               ? "A · recorded Side A point"
@@ -237,8 +383,12 @@ function RoofMap({
           </span>
         )}
         {sides.length > 0 && (
-          <strong>
-            {sides.map((s) => s.side + " · " + s.direction).join("    |    ")}
+          <strong className="roof-side-key" aria-live="polite">
+            {sides.map((s) => (
+              <span key={s.side}>
+                {s.side} · {s.direction}
+              </span>
+            ))}
           </strong>
         )}
       </div>
@@ -265,7 +415,7 @@ export function LocationOutline({ plan, change }: Props) {
           latitude and longitude.
         </p>
       )}
-      {frame && <RoofMap plan={plan} frame={frame} location />}
+      {frame && <RoofMap plan={plan} frame={frame} location change={change} />}
       {center && (
         <div className="roof-toolbar roof-coordinates">
           <div>
@@ -431,37 +581,6 @@ export function Sketch({
             <h3>Site sketch</h3>
             <TraceButton plan={plan} change={change} />
           </div>
-          {frame && (
-            <Field label="Side A faces outward toward">
-              <select
-                value={plan.frontFacing || ""}
-                onChange={(e) =>
-                  change({
-                    frontFacing: (e.target.value ||
-                      undefined) as PlanData["frontFacing"],
-                  })
-                }
-              >
-                <option value="">Unknown · select only if confirmed</option>
-                {bearings.map((d, i) => (
-                  <option value={d} key={d}>
-                    {
-                      [
-                        "North",
-                        "Northeast",
-                        "East",
-                        "Southeast",
-                        "South",
-                        "Southwest",
-                        "West",
-                        "Northwest",
-                      ][i]
-                    }
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
           <div className="sketch-tools">
             {["FDC", "Key box", "Gas", "Electrical", "Hydrant", "Hazard"].map(
               (label) => (
@@ -510,6 +629,7 @@ export function Sketch({
         <RoofMap
           plan={plan}
           frame={frame}
+          change={change}
           placing={placing}
           place={change ? place : undefined}
         />
