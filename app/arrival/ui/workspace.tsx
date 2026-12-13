@@ -10,7 +10,6 @@ import {
   Check,
   ClipboardCheck,
   FilePlus2,
-  Flame,
   FolderOpen,
   LayoutDashboard,
   LogOut,
@@ -72,7 +71,7 @@ const nav = [
   { key: "review", label: "Review queue", icon: ClipboardCheck },
   { key: "offline", label: "Offline library", icon: ArrowDownToLine },
 ];
-export default function Workspace({ user, readOnly = false,onNavigate }: { user: User; readOnly?: boolean;onNavigate?:(page:"Respond"|"Fire Inspections")=>void }) {
+export default function Workspace({ user, readOnly = false,onNavigate }: { user: User; readOnly?: boolean;onNavigate?:(page:"Fire Inspections")=>void }) {
   const access=useArrivalAccess();
   const canSetup = !readOnly && access.has("field_preplans.manage_settings");
   const canImport = canSetup && access.has("field_preplans.edit");
@@ -433,7 +432,6 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
         <header className="sfm-header">
           <button className="sfm-brand" disabled={!!draft||importBusy} onClick={()=>navigate("preplans")}><img src="/stickney-fd-patch.png" alt=""/><span><strong>Stickney</strong><small>Firehouse Manager</small></span></button>
           <nav className="sfm-main-nav" aria-label="Preplan navigation">
-            <button disabled={!!draft||importBusy} onClick={()=>onNavigate?.("Respond")}><Flame size={18}/>Respond</button>
             <button className={page==="overview"&&!current?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("overview")}><MapPin size={18}/>Map</button>
             <button className={(page==="preplans"||page==="review"||!!current)?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("preplans")}><Building2 size={18}/>Preplans</button>
             <button className={page==="hydrants"?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("hydrants")}><HydrantIcon size={18}/>Hydrants</button>
