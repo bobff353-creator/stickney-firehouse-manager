@@ -8,7 +8,7 @@ import {
   systemWarnings,
   type PlanData,
 } from "../lib/preplan";
-import { sketchFrame, visiblePosition } from "../lib/site-sketch";
+import { siteFrame, visiblePosition } from "../lib/site-sketch";
 import { pinSummary } from "../lib/crew";
 import { RoofMap, type RoofChoice } from "./roof-sketch";
 import { request } from "../lib/client";
@@ -166,7 +166,7 @@ export default function CrewBrief({
   linked?: boolean;
 }) {
   const [choice, setChoice] = useState<RoofChoice | null>(null);
-  const frame = sketchFrame(p.footprint);
+  const frame = siteFrame(p);
   const photo = p.photos.find(
     (x) => x.side === "A" && x.type.startsWith("image/"),
   );

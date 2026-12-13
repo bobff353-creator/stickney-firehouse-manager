@@ -8,7 +8,7 @@ import { request } from "../lib/client";
 import { alignedRoofSpan, roofZoom } from "../lib/roof-camera";
 import type { SketchFrame } from "../lib/site-sketch";
 
-export type SatelliteView = { url: string; span: number };
+export type SatelliteView = { url: string; span: number; requestedSpan: number };
 
 // A display-only base layer. All operational information stays in the existing
 // SVG and buttons. Never pass names, outlines or pins to the imagery provider.
@@ -104,7 +104,7 @@ export default function GoogleRoof({
           return;
         }
         window.clearTimeout(timeout);
-        onView({ url, span: size });
+        onView({ url, span: size, requestedSpan: span });
       }
       listeners.push(
         map.addListener("tilesloaded", () => {

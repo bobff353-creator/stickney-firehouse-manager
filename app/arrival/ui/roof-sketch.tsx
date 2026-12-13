@@ -6,6 +6,7 @@ import {
   bearings,
   positionPin,
   sketchFrame,
+  siteFrame,
   visiblePosition,
   type Position,
   type SketchFrame,
@@ -129,16 +130,7 @@ function Marker({ pos, label }: { pos: Position; label: string }) {
 }
 
 export type RoofChoice = {kind:"side"; side:string}|{kind:"plans"}|{kind:"pin"; pin:SketchPin};
-export function RoofMap({
-  inspect,
-  plan,
-  frame: base,
-  suggested = false,
-  location = false,
-  change,
-  placing,
-  place,
-}: {
+type RoofMapProps = {
   plan: PlanData;
   frame: NonNullable<SketchFrame>;
   inspect?: (choice:RoofChoice)=>void;
@@ -147,18 +139,57 @@ export function RoofMap({
   change?: Props["change"];
   placing?: string;
   place?: (p: Position) => void;
-}) {
+};
+
+// Share one frame between the displayed overlay, touch placement and the
+// editable percentages. The provider can show a wider area at maximum zoom.
+function useRoofView(plan: PlanData, base: SketchFrame, enabled: boolean) {
   const [aerial, setAerial] = useState(true);
-  const [loaded, setLoaded] = useState<{ url: string; source: AerialSource }>();
-  const [failed, setFailed] = useState("");
   const [satellite, setSatellite] = useState<SatelliteView | null>(null);
   const [alternate, setAlternate] = useState(false);
-  // Google is a display layer for reviewing an existing polygon and selecting
-  // one of its stored walls. Pin placement stays on the original sketch frame.
-  const satelliteEnabled = !!base.aerial && !!(inspect || change) && !placing;
-  const available = satelliteEnabled && satellite?.url === base.aerial;
+  const satelliteEnabled = !!base?.aerial && enabled;
+  // Reuse the current map when a new street-side pin expands the fallback
+  // drawing but still fits the loaded Google view.
+  const previous =
+    base && satellite && satellite.requestedSpan < base.span && satellite.span >= base.span
+      ? sketchFrame(plan.footprint, satellite.requestedSpan)
+      : null;
+  const camera = previous && previous.aerial === satellite?.url ? previous : base;
+  const available = !!(
+    satelliteEnabled && camera && satellite &&
+    satellite.url === camera.aerial && satellite.span <= camera.maxSpan
+  );
   const google = !!(available && aerial && !alternate);
   const frame = google && satellite ? sketchFrame(plan.footprint, satellite.span) ?? base : base;
+  return {
+    frame, camera, google, aerial, setAerial, alternate, setAlternate,
+    satelliteEnabled, available, setSatellite,
+  };
+}
+
+export function RoofMap(props: RoofMapProps) {
+  const view = useRoofView(props.plan, props.frame, !!(props.inspect || props.change));
+  return <RoofSurface {...props} view={view} />;
+}
+
+function RoofSurface({
+  view,
+  inspect,
+  plan,
+  frame: base,
+  suggested = false,
+  location = false,
+  change,
+  placing,
+  place,
+}: RoofMapProps & { view: ReturnType<typeof useRoofView> }) {
+  const {
+    google, aerial, setAerial, alternate, setAlternate,
+    satelliteEnabled, available, setSatellite,
+  } = view;
+  const frame = view.frame ?? base;
+  const [loaded, setLoaded] = useState<{ url: string; source: AerialSource }>();
+  const [failed, setFailed] = useState("");
   const show = google || (aerial && base.aerial && failed !== base.aerial);
   const [choosing, setChoosing] = useState(false);
   const [missed, setMissed] = useState(false);
@@ -295,7 +326,7 @@ export function RoofMap({
       )}
       <div className={google ? "crew-aerial active-satellite" : "crew-aerial"}>
       <div className="crew-aerial-frame">
-      {satelliteEnabled && <GoogleRoof frame={base} visible={google} onView={setSatellite}/>}
+      {satelliteEnabled && <GoogleRoof frame={view.camera ?? base} visible={google} onView={setSatellite}/>}
       <div
         className={
           "site-sketch roof-surface" + (placing || tapping ? " placing" : "")
@@ -595,7 +626,9 @@ export function Sketch({
   change?: Props["change"];
   onPhoto?:(pin:string,f:File)=>void;
 }) {
-  const frame = sketchFrame(plan.footprint);
+  const base = siteFrame(plan);
+  const view = useRoofView(plan, base, !!change);
+  const frame = view.frame;
   const legacy = plan.pins.filter((p) => !p.point);
   const [tool, setTool] = useState("");
   const [moving, setMoving] = useState("");
@@ -647,7 +680,7 @@ export function Sketch({
                     setTool(tool === label ? "" : label);
                   }}
                 >
-                  {label}
+                  {label === "Key box" ? "Knox / key box" : label}
                 </button>
               ),
             )}
@@ -670,15 +703,16 @@ export function Sketch({
             ) : plan.pins.length >= 60 ? (
               "60 symbols added. Remove a symbol to add another."
             ) : (
-              "Choose a symbol, then tap its approximate location."
+              "Choose a symbol, then tap the spot you confirmed on site."
             )}
           </div>
         </>
       )}
-      {frame && (
-        <RoofMap
+      {base && (
+        <RoofSurface
+          view={view}
           plan={plan}
-          frame={frame}
+          frame={base}
           change={change}
           placing={placing}
           place={change ? place : undefined}

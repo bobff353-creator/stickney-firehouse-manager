@@ -1,5 +1,6 @@
 import { project, type Coordinate } from "./footprint.ts";
 
+export const maxRoofScale = 3;
 const world = 2 * Math.PI * 6378137;
 
 // Use the roof's existing projected width and the actual CSS width of the map.
@@ -28,7 +29,7 @@ export function alignedRoofSpan(
       width > 0 &&
       height > 0 &&
       actual > 0 &&
-      actual <= span * 3 &&
+      actual <= span * maxRoofScale &&
       actual + pixel >= span &&
       Math.abs((east + west) / 2 - x) <= pixel &&
       Math.abs((north + south) / 2 - y) <= pixel &&

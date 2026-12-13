@@ -3,9 +3,12 @@ import test from "node:test";
 import { project, unproject } from "../app/arrival/lib/footprint.ts";
 import {
   sketchFrame,
+  positionPin,
+  siteFrame,
   visiblePosition,
 } from "../app/arrival/lib/site-sketch.ts";
 import { alignedRoofSpan, roofZoom } from "../app/arrival/lib/roof-camera.ts";
+import { fieldGeometry } from "../app/arrival/lib/crew.ts";
 
 const center = [-87.79, 41.82];
 const [x, y] = project(center);
@@ -64,4 +67,38 @@ test("shifted, cropped or extremely distant satellite views cannot replace the r
   assert.equal(measured(60, 590, 300), null);
   assert.equal(measured(60, 0, 60), null);
   assert.equal(measured(60, 590, NaN), null);
+});
+
+test("a symbol tapped on a wider satellite view stays located in backup and offline views", () => {
+  const footprint = {
+    rings: [[[-9, 6], [9, 6], [9, -6], [-9, -6]].map(([a, b]) =>
+      unproject([x + a, y + b]),
+    )],
+  };
+  const roof = sketchFrame(footprint);
+  const view = sketchFrame(footprint, measured(roof.span, 760, 110));
+  const tap = { x: 91, y: 20 };
+  const hydrant = positionPin({ id: "h", label: "Hydrant", note: "Test", photoId: "p" }, view, tap);
+  assert.equal(visiblePosition(roof, hydrant), null);
+  const plan = { footprint, pins: [hydrant] };
+  const backup = siteFrame(plan);
+  const offline = fieldGeometry(plan);
+  assert.equal(offline.markers.length, 1);
+  for (const frame of [view, backup]) {
+    const pos = visiblePosition(frame, hydrant);
+    assert.ok(pos.x < 100 && pos.y > 0);
+    const projected = view.position(frame.coordinate(pos));
+    assert.ok(Math.abs(projected.x - tap.x) < 1e-6);
+    assert.ok(Math.abs(projected.y - tap.y) < 1e-6);
+  }
+  assert.equal(offline.markers[0].x, backup.position(hydrant.point).x);
+  const moved = positionPin(hydrant, view, { x: 51, y: 52 });
+  assert.equal(moved.photoId, "p");
+  assert.equal(moved.note, "Test");
+  assert.notDeepEqual(moved.point, hydrant.point);
+  const distant = { ...hydrant, point: unproject([x + 1000, y]) };
+  const relative = positionPin(hydrant, null, tap);
+  const revised = { footprint, pins: [moved, distant, relative] };
+  assert.equal(siteFrame(revised).span, roof.span);
+  assert.equal(fieldGeometry(revised).markers.length, 1);
 });

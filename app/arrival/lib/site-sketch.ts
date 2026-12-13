@@ -6,6 +6,7 @@ import {
   type Coordinate,
   type Footprint,
 } from "./footprint.ts";
+import { maxRoofScale } from "./roof-camera.ts";
 import type { PlanData } from "./preplan.ts";
 
 export type SketchPin = PlanData["pins"][number];
@@ -34,7 +35,8 @@ export function sketchFrame(outline?: Footprint, minimumSpan = 40) {
   if (!(width > 0 && height > 0 && Number.isFinite(width + height)))
     return null;
   const [lng, lat] = unproject([left + width / 2, bottom + height / 2]);
-  const span = Math.max(40, minimumSpan, width * 1.5, (height * 1.5) / 0.7);
+  const roofSpan = Math.max(40, width * 1.5, (height * 1.5) / 0.7);
+  const span = Math.max(minimumSpan, roofSpan);
   const [west, , , north] = mapBounds(lng, lat, span);
   function position(point: Coordinate): Position {
     const [x, y] = project(point);
@@ -66,9 +68,26 @@ export function sketchFrame(outline?: Footprint, minimumSpan = 40) {
           span: String(span),
         })
       : null;
-  return { path, position, coordinate, aerial, center: { lat, lng }, span };
+  return { path, position, coordinate, aerial, center: { lat, lng }, span, maxSpan: roofSpan * maxRoofScale };
 }
 export type SketchFrame = ReturnType<typeof sketchFrame>;
+// A zoom-limited satellite view can show more of the street than the roof
+// alone. Keep nearby pins in the backup aerial and offline drawing as well.
+// Ignore old diagram marks and distant points from unrelated outlines.
+export function siteFrame(plan: Pick<PlanData, "footprint" | "pins">) {
+  const roof = sketchFrame(plan.footprint);
+  if (!roof) return null;
+  let span = roof.span;
+  for (const pin of plan.pins) {
+    if (!pin.point) continue;
+    const { x, y } = roof.position(pin.point);
+    const extent = Math.max(Math.abs(x - 50), Math.abs(y - 50)) / 50;
+    if (extent > 1.00000001 && extent <= maxRoofScale + 1e-8)
+      span = Math.max(span, Math.min(roof.maxSpan, roof.span * extent * 1.06));
+  }
+  return span > roof.span ? sketchFrame(plan.footprint, span) : roof;
+}
+
 export function visiblePosition(frame: SketchFrame, mark: SketchPin) {
   if (!mark.point) return frame ? null : { x: mark.x, y: mark.y };
   if (!frame) return null;

@@ -1,12 +1,12 @@
 import { unknowns, type PlanData, type PlanRecord } from "./preplan.ts";
 import { exteriorWalls, roofSides } from "./roof-sides.ts";
-import { sketchFrame, visiblePosition, type SketchPin } from "./site-sketch.ts";
+import { siteFrame, visiblePosition, type SketchPin } from "./site-sketch.ts";
 import { planPosition } from "./overview.ts";
 import { distanceMeters } from "./footprint.ts";
 import { normalizeResponseAddress } from "../../respond-match.ts";
 
 export function fieldGeometry(p: PlanData) {
-  const frame = sketchFrame(p.footprint);
+  const frame = siteFrame(p);
   if (!frame || !p.footprint) return null;
   const sides = roofSides(exteriorWalls(p.footprint.rings[0], frame), p);
   const markers = p.pins.flatMap((pin) => {
