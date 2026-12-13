@@ -1,4 +1,4 @@
-const CACHE_NAME = "stickney-firehouse-shell-v4";
+const CACHE_NAME = "stickney-firehouse-shell-v5";
 // Android uses the alpha silhouette here, not the colors of the full app logo.
 const NOTIFICATION_BADGE = "/icons/notification-badge-v1.png";
 // IDs only, no call details or credentials. Keep across service-worker upgrades.

@@ -113,6 +113,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
   }
   const [filter, setFilter] = useWorkspaceViewState("preplans-list-status", "all");
   const [offlinePackets, setOfflinePackets] = useState<Packet[]>([]);
+  useEffect(()=>{if(sourcePreview){const panel=document.getElementById("arrival-source-preview");panel?.focus({preventScroll:true});panel?.scrollIntoView({block:"start"});}},[sourcePreview]);
   const [toast, setToast] = useState("");
   const [, setMobileNav] = useState(false);
   const [, setOnline] = useState(true);
@@ -418,7 +419,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
     window.location.assign("/?display=portal");
   }
   async function openImported(source:ImportSummary){
-    try{const response=await request<{source:ImportEntity}>("/api/arrival/imports/"+encodeURIComponent(source.id));const p=response.source;if(p.kind!=="queue"||!access.has("field_preplans.edit")){setSourcePreview(source.id);return;}const id="plan-"+source.id,existing=records.find(r=>r.id===id);if(existing){open(existing);return;}setDraft({id,revision:null,kind:"full",data:{...blankPlan(),name:p.name,address:p.address,scope:"quick",imported:{recordId:p.id,sources:["Imported address"],importedAt:new Date().toISOString(),linkedHydrantIds:[]}}});}catch(e){notify((e as Error).message);}
+    try{const response=await request<{source:ImportEntity}>("/api/arrival/imports/"+encodeURIComponent(source.id));const p=response.source;if(p.kind!=="queue"||!access.has("field_preplans.edit")){setSourcePreview(source.id);return;}const id="plan-"+source.id,existing=records.find(r=>r.id===id);if(existing){open(existing);return;}const local=localDrafts.find(d=>d.id===id);if(local){setDraft(preplanDetailDraft(local,"Roof outline"));return;}setDraft({id,revision:null,kind:"full",detailTarget:"Roof outline",data:{...blankPlan(),name:p.name,address:p.address,scope:"quick",imported:{recordId:p.id,sources:["Imported address"],importedAt:new Date().toISOString(),linkedHydrantIds:[]}}});}catch(e){notify((e as Error).message);}
   }
   const DraftEditor =
     draft?.kind === "details"
@@ -657,7 +658,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
               </>}
               {page==="preplans"&&<>
                 {localDrafts.length>0&&<section className="panel device-drafts"><div className="panel-title"><h2>Saved on this device</h2><Pill>{localDrafts.length} drafts</Pill></div>{localDrafts.map(d=><div className="draft-row" key={d.id}><FilePlus2 size={20}/><div><b>{d.data.name||"Untitled field visit"}</b><small>{d.data.address||"Address not entered"} · {draftProgressLabel(d)}</small></div><button className="btn small" disabled={!access.has("field_preplans.edit")} onClick={()=>setDraft(d)}>Resume</button><button className="icon-button" aria-label={"Export draft "+(d.data.name||"Untitled")} onClick={()=>downloadJson(d,"stickney-preplan-draft.json")}><ArrowDownToLine size={17}/></button></div>)}</section>}
-                <PreplanDirectory records={records} sources={sources} sourceError={sourceError} loading={loading} userId={user?.id||""} canEdit={access.has("field_preplans.edit")} query={query} onQuery={setQuery} onOpen={r=>open(r)} onEdit={edit} onSource={source=>void openImported(source)} onNew={start} onReview={()=>navigate("review")} onRefresh={()=>void load()}/>{sourcePreview&&<section className="panel"><button className="btn" onClick={()=>setSourcePreview(null)}>Close source details</button><ImportedSource recordId={sourcePreview}/></section>}
+                <PreplanDirectory records={records} sources={sources} sourceError={sourceError} loading={loading} userId={user?.id||""} canEdit={access.has("field_preplans.edit")} query={query} onQuery={setQuery} onOpen={r=>open(r)} onEdit={edit} onRoof={r=>editDetail(r,"Roof outline")} onSource={source=>void openImported(source)} onNew={start} onReview={()=>navigate("review")} onRefresh={()=>void load()}/>{sourcePreview&&<section id="arrival-source-preview" tabIndex={-1} className="panel"><button className="btn" onClick={()=>setSourcePreview(null)}>Close source details</button><ImportedSource recordId={sourcePreview}/></section>}
               </>}
               {page==="review"&&<><header className="page-heading with-action"><h1>Review queue</h1><button className="btn" onClick={()=>navigate("preplans")}>Back to preplans</button></header><section className="panel"><p>Review submitted working copies before publishing. Published arrival versions stay available while changes are being reviewed.</p><label className="search-field"><Search size={18}/><input type="search" aria-label="Search review queue" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Find a submitted preplan"/></label>{loading?<p role="status">Loading preplans…</p>:visible.length?<div className="plan-rows">{visible.map(r=><PlanRow key={r.id} record={r} onClick={()=>open(r,true)}/>)}</div>:<Empty title="Nothing waiting for review">Submitted preplans appear here.</Empty>}</section></>}
               {page === "offline" && (

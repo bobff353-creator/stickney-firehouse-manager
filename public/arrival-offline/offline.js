@@ -244,7 +244,7 @@ function showPacket(packet) {
       for(const mark of drawing.markers)tag(mark,String(p.pins.findIndex(x=>x.id===mark.id)+1),"#973b15");
     }else if(p.frontFacing||p.frontWall)row(f,"Sides","Refresh this saved copy online to load side labels.");
     row(f,"Estimated footprint",Math.round(area).toLocaleString()+" sq ft · not total floor area");
-    row(f,"Source",(p.footprint.source === "cook-county-2022" ? "Cook County GIS" : p.footprint.source==="source-import"?"Imported · verify":"Traced / edited")+" · "+p.footprint.sourceYear);
+    row(f,"Source",(p.footprint.source==="area-map"?(p.footprint.sourceId?.startsWith("ml-")?"Microsoft building footprints":"© OpenStreetMap contributors, Overture Maps Foundation"):p.footprint.source === "cook-county-2022" ? "Cook County GIS" : p.footprint.source==="source-import"?(p.footprint.checked?"Imported · checked":"Imported · verify"):"Traced / edited")+" · "+p.footprint.sourceYear);
     row(f,"Checked",date(p.footprint.checkedAt)); detail.append(f);
   }
   if (p.details) {

@@ -22,6 +22,7 @@ import { request } from "../lib/client";
 import { Choices, Field, Pill } from "./ui";
 import { downloadJson } from "../lib/device";
 import { preplanDetailDestination } from "../lib/edit-navigation";
+import {LocationOutline} from "./roof-sketch";
 import {useArrivalAccess} from '../access';
 export default function QuickPreplan({
   initial,
@@ -386,6 +387,7 @@ export default function QuickPreplan({
                   <small>Confirm the building number and street.</small>
                 </span>
               </label>
+              <LocationOutline plan={p} change={change}/>
               <details className="optional">
                 <summary>
                   Occupancy and visit date<span>Optional</span>

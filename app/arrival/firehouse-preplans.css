@@ -82,6 +82,12 @@
 
 /* The SVG, placement surface and markers all use the same north-up 10:7 frame. */
 #portal-workspace .arrival-app.sfm-preplans {
+  .roof-offer {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;color:var(--ink)}
+  .roof-pan {aspect-ratio:10/7;width:100%;overflow:auto;overscroll-behavior:contain;border-radius:10px}
+  .roof-pan .site-sketch.roof-surface {touch-action:pan-x pan-y;max-width:none;max-height:none}
+  .roof-offer .roof-surface path[role=button]{cursor:pointer;pointer-events:all}
+  .roof-offer .roof-surface path[role=button]:is(:hover,:focus-visible){fill:#ffce4190;stroke:white;stroke-width:5}
+  .roof-offer .roof-toolbar small{font-size:13px;color:var(--muted)}
   .roof-section, .roof-map {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
   .roof-section {margin-block:16px;padding:clamp(10px,2vw,22px);border:1px solid var(--line);border-radius:12px;background:var(--surface)}
   .roof-section h3,.roof-section p {margin:0}

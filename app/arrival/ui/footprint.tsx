@@ -294,7 +294,7 @@ export default function FootprintCapture({
       rings: structuredClone(rings),
       source: source === "source-import" ? "traced" : source,
       sourceId,
-      sourceYear: source === "cook-county-2022" ? "2022" : loaded?.source === "esri" ? "Unknown" : "2025",
+      sourceYear: source==="area-map"?"Unknown":source === "cook-county-2022" ? "2022" : loaded?.source === "esri" ? "Unknown" : "2025",
       sourceAreaSqFt: reportedArea,
       checked: true,
       checkedAt: new Date().toISOString(),
@@ -705,7 +705,7 @@ export default function FootprintCapture({
             </div>
           </div>
           <p className="field-help">
-            {source === "source-import" ? "Imported source outline. Check it against the aerial and current building before accepting it." : source === "cook-county-2022"
+            {source==="area-map"?"Public building footprint. Verify against the aerial and the building.":source === "source-import" ? "Imported source outline. Check it against the aerial and current building before accepting it." : source === "cook-county-2022"
               ? "Selected county GIS outline from 2022 imagery/LiDAR. Check it against the aerial and current site."
               : "Traced or edited from the aerial. Roof overhangs and imagery can affect the estimate."}{" "}
             Ground footprint is not total floor area, usable area, or a survey
@@ -925,7 +925,7 @@ export function FootprintReadout({ value }: { value: Footprint }) {
         <Pill>
           {value.source === "cook-county-2022"
             ? "County GIS"
-            : value.source === "source-import" ? "Imported · check outline" : "Traced / edited"}
+            : value.source==="area-map"?"Public building footprint":value.source === "source-import" ? value.checked?"Imported · checked":"Imported · check outline" : "Traced / edited"}
         </Pill>
       </div>
       <div className="saved-outline-grid">

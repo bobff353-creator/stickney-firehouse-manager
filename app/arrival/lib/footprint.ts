@@ -7,7 +7,7 @@ export const coordinateSchema = z.tuple([
 export const footprintSchema = z
   .object({
     rings: z.array(z.array(coordinateSchema).min(3).max(400)).min(1).max(12),
-    source: z.enum(["traced", "cook-county-2022", "source-import"]),
+    source: z.enum(["traced", "cook-county-2022", "source-import", "area-map"]),
     sourceId: z.string().max(100).nullable(),
     sourceYear: z.string().max(10),
     checkedAt: z.string().datetime().nullable(),

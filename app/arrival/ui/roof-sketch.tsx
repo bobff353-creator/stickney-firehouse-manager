@@ -12,6 +12,8 @@ import {
   type SketchPin,
 } from "../lib/site-sketch";
 import { exteriorWalls, pickFront, roofSides } from "../lib/roof-sides";
+import RoofSuggestion, {RoofCredit} from "./roof-suggestion";
+import {acceptRoof} from "../lib/roof-lookup";
 import { roofCenter } from "../lib/roof-center";
 import AerialImage, { esriCredit, type AerialSource } from "./aerial-image";
 import FootprintCapture from "./footprint";
@@ -187,6 +189,14 @@ export function RoofMap({
           </button>
         )}
       </div>
+      {plan.footprint?.source==="area-map"&&<RoofCredit id={plan.footprint.sourceId}/>}
+      {location&&change&&plan.footprint&&!plan.footprint.checked&&<div className="roof-toolbar">
+       <strong>Check the outline against this building.</strong>
+       <button className="btn primary" type="button" disabled={!show||loaded?.url!==frame.aerial} onClick={()=>{
+         const patch=acceptRoof(plan.footprint!,plan.footprint);
+         if(patch)change(patch);
+       }}>Verify roof & set coordinates</button>
+      </div>}
       {stale && (
         <p role="alert">
           The outline changed. Check Side A before using the side labels.
@@ -404,6 +414,11 @@ export function RoofMap({
 }
 
 export function LocationOutline({ plan, change }: Props) {
+  const [undo,setUndo]=useState<{prior:Partial<PlanData>;at:string|null}|null>(null);
+  function verify(patch:Partial<PlanData>){
+   if(patch.footprint) setUndo({at:patch.footprint.checkedAt,prior:{footprint:plan.footprint,latitude:plan.latitude,longitude:plan.longitude,frontWall:plan.frontWall,frontFacing:plan.frontFacing}});
+   change(patch);
+  }
   const frame = sketchFrame(plan.footprint);
   const center = plan.footprint && roofCenter(plan.footprint.rings);
   const applied =
@@ -416,13 +431,9 @@ export function LocationOutline({ plan, change }: Props) {
         <h3>Roof outline</h3>
         <TraceButton plan={plan} change={change} />
       </div>
-      {!frame && (
-        <p>
-          Trace the roof on the aerial or select a county outline to fill in
-          latitude and longitude.
-        </p>
-      )}
-      {frame && <RoofMap plan={plan} frame={frame} location change={change} />}
+      {!frame && <RoofSuggestion plan={plan} change={verify}/>}
+      {frame && <RoofMap plan={plan} frame={frame} location change={verify} />}
+      {undo&&undo.at===plan.footprint?.checkedAt&&<button type="button" className="btn" onClick={()=>{change(undo.prior);setUndo(null)}}>Undo roof verification</button>}
       {center && (
         <div className="roof-toolbar roof-coordinates">
           <div>

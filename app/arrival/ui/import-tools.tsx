@@ -5,6 +5,8 @@ import {request} from '../lib/client';
 import {importEntitySchema,type ImportPackage,type ImportEntity,type ImportSummary,type Hydrant} from '../lib/imports';
 import {downloadJson} from '../lib/device';
 import {Field,Pill} from './ui';
+import RoofSuggestion from './roof-suggestion';
+import {useArrivalAccess} from '../access';
 import HydrantIcon from './hydrant-icon';
 import {hydrantNotes} from '../lib/hydrant-display';
 import type {HydrantRecord} from '../lib/hydrant-activity';
@@ -37,6 +39,7 @@ export default function ImportTools({onOpen,onStart,onBusyChange,onImported}:{on
  </div>;
 }
 export function ImportedSource({recordId,documentsOnly=false}:{recordId:string;documentsOnly?:boolean}){
+ const access=useArrivalAccess();
  const [source,setSource]=useState<ImportEntity|null>(null),[record,setRecord]=useState<ImportSummary|null>(null),[copied,setCopied]=useState<{source_key:string;file_id:string}[]>([]),[error,setError]=useState('');
  useEffect(()=>{request<{source:ImportEntity;record:ImportSummary;copied:typeof copied}>('/api/arrival/imports/'+recordId).then(r=>{setSource(r.source);setRecord(r.record);setCopied(r.copied);}).catch(e=>setError(e.message));},[recordId]);
  if(error)return <div className="form-error" role="alert">Original source details could not be loaded. {error}</div>;
@@ -44,6 +47,7 @@ export function ImportedSource({recordId,documentsOnly=false}:{recordId:string;d
  if(documentsOnly){const docs=source.files.filter(f=>f.side==="Plan");return docs.length?<div className="imported-source"><p className="field-help">Linked originals open in the source system.</p>{docs.map(f=>{const local=copied.find(x=>x.source_key===f.key);return <a className="file-row" key={f.key} href={local?"/api/arrival/files/"+local.file_id:f.originalUrl} target="_blank" rel="noreferrer"><FileText size={18}/><span>{f.name}<small>{local?"Copied original":"Linked original · not copied"}</small></span><ExternalLink size={16}/></a>;})}</div>:<p>No source documents recorded.</p>;}
  const raw=source.raw as Record<string,unknown>;
  return <section className="panel imported-source"><div className="panel-title"><div><h2>Original source details</h2><p>{source.sourceStatus} · {record?.complete?'Import complete':'Import still in progress'}</p></div><button className="btn small" onClick={()=>downloadJson(source,'arrival-original-source.json')}>Export original</button></div><p>Preserved Stickney / FlowMSP information. Source review dates and conditions may be old; importing is not a new verification or approval.</p>{source.warnings.map((w,i)=><p className="source-warning" key={i}><AlertTriangle size={16}/>{w}</p>)}
+ {source.kind==="held"&&access.has("field_preplans.edit")&&<RoofSuggestion plan={{address:source.address,city:"",region:"",latitude:"",longitude:""}}/>}
  {Object.entries(raw).filter(([key])=>!['files','queue'].includes(key)).map(([key,v])=><SourceDetail key={key} label={key} value={v}/>)}
  {source.files.length>0&&<><h3>Original attachments</h3>{source.files.map(f=>{const local=copied.find(x=>x.source_key===f.key);return <a className="file-row" key={f.key} href={local?'/api/arrival/files/'+local.file_id:f.originalUrl} target="_blank" rel="noreferrer"><FileText size={18}/><span>{f.name}<small>{local?'Private copied original':f.sha256?'Copy not finished · original system link':'Linked original · not copied'}{f.caption?' · '+f.caption:''}</small></span><ExternalLink size={16}/></a>;})}</>}
  </section>;
