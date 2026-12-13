@@ -53,11 +53,15 @@ test("only exact coordinate matches share a marker and preserve all manual and d
 test("wider view fits street records inside 500 feet without changing the roof frame", () => {
   const rows = [source, { ...source, id: "north", latitude: 41.8213 },
     { ...source, id: "east", longitude: -87.7684 },
+    { ...source, id: "outside-radius-in-rectangle", longitude: -87.768, latitude: 41.821 },
     { ...source, id: "far", latitude: 41.84 }];
   const small = mapHydrants(rows, roof, []);
   assert.equal(small.visible, 1);
   assert.equal(small.outside, 2);
-  const larger = mapHydrants(rows, sketchFrame(footprint, small.widerSpan), []);
+  assert.deepEqual(small.nearby.map(row => row.id), ["one", "north", "east"]);
+  const widerFrame = sketchFrame(footprint, small.widerSpan);
+  assert.equal(mapHydrants(rows, widerFrame, []).visible, 4);
+  const larger = mapHydrants(small.nearby, widerFrame, []);
   assert.equal(larger.visible, 3);
   assert.equal(larger.outside, 0);
   assert.equal(roof.span, 40);

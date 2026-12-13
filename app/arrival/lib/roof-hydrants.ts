@@ -31,6 +31,7 @@ export function mapHydrants(
   }>();
   const seen = new Set<string>();
   let widerSpan = frame.span;
+  const nearby: RoofHydrant[] = [];
   let outside = 0;
   let visible = 0;
   for (const row of rows) {
@@ -40,10 +41,12 @@ export function mapHydrants(
       continue;
     seen.add(id);
     const point: Coordinate = [lng, lat];
+    const withinRadius = distanceMeters(center, point) <= nearbyFeet * 0.3048;
+    if (withinRadius) nearby.push(row);
     const { x, y } = frame.position(point);
     const extent = Math.max(Math.abs(x - 50), Math.abs(y - 50)) / 50;
     if (extent > 1.00000001) {
-      if (distanceMeters(center, point) <= nearbyFeet * 0.3048) {
+      if (withinRadius) {
         outside++;
         widerSpan = Math.max(widerSpan, frame.span * extent * 1.22);
       }
@@ -61,7 +64,7 @@ export function mapHydrants(
         pin.point?.[0] === lng && pin.point[1] === lat),
     });
   }
-  return { markers: [...markers.values()], visible, outside, widerSpan };
+  return { markers: [...markers.values()], visible, nearby, outside, widerSpan };
 }
 
 export type MappedHydrants = ReturnType<typeof mapHydrants>;

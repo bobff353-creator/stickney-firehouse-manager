@@ -21,7 +21,7 @@ import GoogleRoof, {type SatelliteView} from "./google-roof";
 import FootprintCapture from "./footprint";
 import { Field } from "./ui";
 import { maxRoofScale } from "../lib/roof-camera";
-import { mapHydrants, type RoofHydrant } from "../lib/roof-hydrants";
+import { mapHydrants, nearbyFeet, type RoofHydrant } from "../lib/roof-hydrants";
 import { HydrantInfo, HydrantMarkers, useRoofHydrants } from "./roof-hydrants";
 
 type Props = { plan: PlanData; change: (fields: Partial<PlanData>) => void };
@@ -191,7 +191,7 @@ function HydrantArea({ plan, span, rows, close }: {
   return <dialog className="roof-dialog" ref={dialog} aria-label="Nearby Stickney hydrants"
     onCancel={e => { e.preventDefault(); close(); }}>
     <div className="roof-dialog-bar">
-      <strong>Nearby hydrants · {plan.address}</strong>
+      <strong>Hydrants within {nearbyFeet} ft · {plan.address}</strong>
       <button type="button" className="btn small" onClick={close}><X size={16} /> Back to roof</button>
     </div>
     {area && <RoofMap frame={{ ...area, maxSpan: area.span * maxRoofScale }} plan={plan} areaRows={rows} />}
@@ -217,7 +217,7 @@ function RoofSurface({
   const frame = view.frame ?? base;
   const hydrants = useRoofHydrants(!areaRows);
   const rows = areaRows ?? hydrants.rows;
-  const water = mapHydrants(rows ?? [], frame, location ? [] : plan.pins);
+  const water = mapHydrants(rows ?? [], frame, location || areaRows ? [] : plan.pins);
   const [activeHydrant, setActiveHydrant] = useState("");
   const [areaSpan, setAreaSpan] = useState(0);
   const [loaded, setLoaded] = useState<{ url: string; source: AerialSource }>();
@@ -264,7 +264,7 @@ function RoofSurface({
           </button>
         )}
       </div>
-      {(plan.footprint?.source==="area-map"||plan.footprint?.sourceId?.startsWith("aerial-"))&&<RoofCredit id={plan.footprint.sourceId}/>}
+      {!areaRows && (plan.footprint?.source==="area-map"||plan.footprint?.sourceId?.startsWith("aerial-"))&&<RoofCredit id={plan.footprint.sourceId}/>}
       {location && plan.footprint?.source === "source-import" &&
         streetKey({...plan, address: plan.address || plan.name}) === "6401 PERSHING" &&
         <p role="alert">Check the street number on site. Imported records conflict at 6401 and 6441 Pershing. Verify the address and roof together.</p>}
@@ -414,7 +414,7 @@ function RoofSurface({
           </span>
         ))}
         {inspect && <button type="button" className="crew-floor-hit" aria-label="Open floor plans" onClick={()=>inspect({kind:"plans"})}/>}
-        {sides.map((side) => inspect ? <button type="button" key={side.side}
+        {!areaRows && sides.map((side) => inspect ? <button type="button" key={side.side}
           className={"crew-side-hit crew-side-"+side.side} aria-label={"View Side "+side.side+" photo · "+side.direction}
           style={{left:side.x+"%",top:side.y+"%"}} onClick={()=>inspect({kind:"side",side:side.side})}><b>{side.side}</b></button> : (
           <span
@@ -426,8 +426,8 @@ function RoofSurface({
             {side.side}
           </span>
         ))}
-        {!sides.length && a && aVisible && <Marker pos={a} label="A" />}
-        {!location &&
+        {!areaRows && !sides.length && a && aVisible && <Marker pos={a} label="A" />}
+        {!areaRows && !location &&
           plan.pins.map((pin) => {
             const pos = visiblePosition(frame, pin);
             if(inspect&&pos)return <button className="crew-pin-hit" key={pin.id} type="button" aria-label={"View "+pin.label+" details"} style={{left:pos.x+"%",top:pos.y+"%"}} onClick={()=>inspect({kind:"pin",pin})}><b>{pin.label}</b></button>;
@@ -467,11 +467,11 @@ function RoofSurface({
       </div>
       </div>
       </div>
-      <HydrantInfo data={water} selected={activeHydrant} loading={!rows}
+      <HydrantInfo data={water} loading={!rows}
         failed={hydrants.failed} retry={hydrants.retry}
         showMore={areaRows ? undefined : () => setAreaSpan(water.widerSpan)} />
       {!areaRows && rows && areaSpan > 0 && <HydrantArea plan={plan} span={areaSpan}
-        rows={rows} close={() => setAreaSpan(0)} />}
+        rows={water.nearby} close={() => setAreaSpan(0)} />}
       <div className="roof-meta">
         {google && <span>Google satellite</span>}
         {!google && show && (
@@ -484,14 +484,14 @@ function RoofSurface({
           </span>
         )}
         {available && aerial && <button className="btn small" type="button" onClick={()=>{setLoaded(undefined);setAlternate(!alternate);setFailed("")}}>{google ? "Other aerial" : "Google satellite"}</button>}
-        {a && !sides.length && (
+        {!areaRows && a && !sides.length && (
           <span>
             {aVisible
               ? "A · recorded Side A point"
               : "Recorded Side A point is outside this view"}
           </span>
         )}
-        {sides.length > 0 && (
+        {!areaRows && sides.length > 0 && (
           <strong className="roof-side-key" aria-live="polite">
             {sides.map((s) => (
               <span key={s.side}>

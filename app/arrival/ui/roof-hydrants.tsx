@@ -51,7 +51,8 @@ export function HydrantMarkers({ data, selected, select, passive }: {
   select: (key: string) => void;
   passive: boolean;
 }) {
-  return data.markers.map(({ key, x, y, rows, manual }) => {
+  const active = !passive && data.markers.find(marker => marker.key === selected);
+  const icons = data.markers.map(({ key, x, y, rows, manual }) => {
     if (manual) return null;
     const out = rows.some(row => row.status === "out_of_service");
     const unknown = rows.some(row => row.status !== "in_service");
@@ -73,6 +74,15 @@ export function HydrantMarkers({ data, selected, select, passive }: {
           aria-label={rows.map(title).join(" / ")} aria-pressed={key === selected}
           onClick={() => select(key === selected ? "" : key)}>{icon}</button>;
   });
+  return <>
+    {icons}
+    {active && <div role="status" className="roof-water-selected"
+      style={active.y < 50 ? { top: "calc(" + active.y + "% + 30px)" }
+        : { bottom: "calc(" + (100 - active.y) + "% + 30px)" }}>
+      <Entries marker={active} />
+      <small>Stickney record · Verify on site</small>
+    </div>}
+  </>;
 }
 
 function Entries({ marker }: { marker: Marker }) {
@@ -88,12 +98,11 @@ function Entries({ marker }: { marker: Marker }) {
   ));
 }
 
-export function HydrantInfo({ data, loading, failed, retry, selected, showMore }: {
+export function HydrantInfo({ data, loading, failed, retry, showMore }: {
   data: MappedHydrants;
   loading: boolean;
   failed: boolean;
   retry: () => void;
-  selected: string;
   showMore?: () => void;
 }) {
   if (failed) return <div className="roof-water" role="status">
@@ -101,7 +110,6 @@ export function HydrantInfo({ data, loading, failed, retry, selected, showMore }
     <button type="button" className="btn small" onClick={retry}>Retry hydrants</button>
   </div>;
   if (loading) return <small role="status">Loading Stickney hydrants…</small>;
-  const active = data.markers.find(marker => marker.key === selected);
   const outCount = data.markers.reduce((n, m) =>
     n + m.rows.filter(row => row.status === "out_of_service").length, 0);
   return <div className="roof-water">
@@ -113,10 +121,6 @@ export function HydrantInfo({ data, loading, failed, retry, selected, showMore }
       <small>Saved locations and status. Verify on site.</small>
     </details> : <span>No mapped hydrants in this view</span>}
     {showMore && data.outside > 0 && <button type="button" className="btn small"
-      onClick={showMore}>Show {data.outside} more within {nearbyFeet} ft</button>}
-    {active && <div className="roof-water-selected" role="status">
-      <Entries marker={active} />
-      <small>Stickney record · Verify on site</small>
-    </div>}
+      onClick={showMore}>Show {data.nearby.length} within {nearbyFeet} ft</button>}
   </div>;
 }
