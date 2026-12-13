@@ -34,7 +34,7 @@ test("administrator setup avoids a single scroll-of-death workspace", () => {
   assert.match(shell, /const \[setupWorkspace, setSetupWorkspace\]/);
   assert.match(shell, /setupWorkspace === "apparatus" &&/);
   assert.match(shell, /setupWorkspace !== "apparatus" &&/);
-  assert.match(shell, /key=\{setupWorkspace\}/);
+  assert.match(shell, /key=\{setupWorkspace\+guideStep\}/);
   assert.match(shell, /const \[builderStep, setBuilderStep\]/);
   assert.match(shell, /className="builder-section-nav"/);
   assert.match(shell, /hidden=\{builderStep !== "identity"\}/);

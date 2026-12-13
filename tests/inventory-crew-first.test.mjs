@@ -14,7 +14,7 @@ test("Inventory opens on crew work and keeps setup administrator-only", async ()
   ]);
 
   assert.match(shell, /Today’s checks/);
-  for (const label of ["Today", "Checks", "Equipment", "Meds & stock", "Repairs", "Setup"]) {
+  for (const label of ["Today", "Checks", "Find equipment", "Meds & stock", "Repairs", "Administration"]) {
     assert.ok(menu.includes(label), label);
   }
   assert.match(shell, /view === "setup" && canSetup/);

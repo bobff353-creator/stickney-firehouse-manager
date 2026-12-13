@@ -1,5 +1,9 @@
 "use client";
 import { rigQueue, otherRigChecks, rigCheckLabels, rigReportsSavedToday, type CheckType, type RigJob } from "./inventory-rig-queue";
+import {CrewBoard,VisualRig,Handoff,PrintLabel,RepairFollowup} from "./rig-workspace"
+import {Connectivity,ReadingRecovery} from "./rig-extras"
+import {board} from "./rig-workspace-model"
+import {RigTools,VehiclePlans} from "./rig-setup"
 import { InventoryWorkIcon } from "./inventory-work-icon";
 import { WorkflowPractice } from "./scenario-help";
 import InventoryChecklistLibrary from "./inventory-checklist-library";
@@ -74,7 +78,7 @@ type OperationsData = {
   locationChanges: Row[];
   scbaTemplates: Row[];
   scbaEntries: Row[];
-  viewer?: { email?: string; role?: string };
+  viewer?: { email?: string; role?: string; scope?:string };
   error?: string;
 };
 
@@ -446,6 +450,7 @@ export default function InventoryOperations({
   showAllChecks = false,
   onMaintenance,
   onRigSelected,
+  startPreview=false,
   onCheckSubmitted,
   onCheckOpened,
   onOpenUnit,
@@ -476,6 +481,7 @@ export default function InventoryOperations({
   showAllChecks?: boolean;
   onMaintenance?: () => void;
   onRigSelected?: (apparatusId: string) => void;
+  startPreview?:boolean;
   onCheckSubmitted?: (apparatusId: string) => void;
   onCheckOpened?: (apparatusId: string, type: CheckType, id: string) => void;
   onOpenUnit?: (apparatusId: string, checkType: CheckCard["checkType"], resumeId?: string) => void;
@@ -507,6 +513,7 @@ export default function InventoryOperations({
   const [stockLocation, setStockLocation] = useState("all");
   const [selectedStockLots, setSelectedStockLots] = useState<Record<string, string>>({});
   const [dueRigId, setDueRigId] = useState(initialDueRigId);
+  const [outstanding,toggleOutstanding]=useState(false);
   const [previousDueRigId, setPreviousDueRigId] = useState(initialDueRigId);
   const [submittedCheck, setSubmittedCheck] = useState("");
   const [error, setError] = useState("");
@@ -559,7 +566,7 @@ export default function InventoryOperations({
   const [repairEquipment, setRepairEquipment] = useState<Row | null>(null);
   const [setupSearch, setSetupSearch] = useState("");
   const [setupLocation, setSetupLocation] = useState({rigId:'',locationId:'',containerId:''});
-  const [builderTask, setBuilderTask] = useState(setupSection === "checks" ? "library" : "items");
+  const [builderTask, setBuilderTask] = useState(startPreview?"preview":setupSection === "checks" ? "library" : "items");
   const [stockSetupDirty, setStockSetupDirty] = useState(false);
   const [stockWorkspace, setStockWorkspace] = useState<"supplies" | "add" | "requests">("supplies");
   const [showAllTemplateItems, setShowAllTemplateItems] = useState(false);
@@ -768,9 +775,10 @@ export default function InventoryOperations({
     readerMounted.current = true;
     void load();
     const refresh = () => { void load({ background: true }); };
+    const refreshAfterSave = () => {void load({background:true,fresh:true})};
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
-    window.addEventListener("firehouse:inventory-refresh", refresh);
+    window.addEventListener("firehouse:inventory-refresh", refreshAfterSave);
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") refresh();
     };
@@ -780,13 +788,13 @@ export default function InventoryOperations({
       readController.current?.abort();
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
-      window.removeEventListener("firehouse:inventory-refresh", refresh);
+      window.removeEventListener("firehouse:inventory-refresh", refreshAfterSave);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [load]);
 
   useEffect(() => {
-    const interval = window.setInterval(() => { void load({ background: true }); }, inventoryRefreshInterval(view));
+    const interval = window.setInterval(() => { if(document.visibilityState==="visible"&&navigator.onLine)void load({ background: true }); }, view==="check"?12000:view==="due"?45000:inventoryRefreshInterval(view));
     return () => window.clearInterval(interval);
   }, [load, view]);
 
@@ -945,10 +953,11 @@ export default function InventoryOperations({
     setMessage("");
     setSaveReceipt(null);
     try {
+      const currentItem = name==="deficiency"?deficiencyItem:data.checkItems.find(i=>i.id===payload.checkItemId);
       const response = await fetch("/api/operations", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({...payload,seen:name.startsWith("bulk-")?null:currentItem?.checked_at||null}),
         signal: AbortSignal.timeout(20000),
       });
       const result = await response.json().catch(() => ({})) as { checkItems?: Row[]; error?: string };
@@ -1391,7 +1400,7 @@ export default function InventoryOperations({
     const matches = data.equipment.filter((item) => {
       const apparatus = apparatusById.get(value(item, "apparatus_id"));
       const matchesRig = equipmentRigFilter === "all" || value(item, "apparatus_id") === equipmentRigFilter;
-      const matchesQuery = !query || [value(item, "name"), value(item, "manufacturer"), value(item, "model"), value(item, "serial_number"), value(item, "barcode"), value(item, "compartment_label"), value(item, "item_type"), value(item, "service_status"), apparatus ? value(apparatus, "name") : ""]
+      const matchesQuery = !query || [value(item, "name"), value(item,"asset_number"), value(item,"sku"),value(equipmentById.get(value(item,"parent_equipment_id"))||{},"name"), value(item, "manufacturer"), value(item, "model"), value(item, "serial_number"), value(item, "barcode"), value(item, "compartment_label"), value(item, "item_type"), value(item, "service_status"), apparatus ? value(apparatus, "name") : ""]
         .some((field) => field.toLowerCase().includes(query));
       const unavailable = ["out_of_service", "in_repair"].includes(value(item, "service_status"));
       const matchesAttention = equipmentAttention === "all" || (equipmentAttention === "attention" && assetAttention(item, Date.now(), openEquipmentIds.has(value(item, "id"))).length > 0) || (equipmentAttention === "service" && dueEquipment.has(value(item, "id"))) || (equipmentAttention === "unavailable" && unavailable);
@@ -1408,7 +1417,7 @@ export default function InventoryOperations({
             : `${apparatusName(right)} ${value(right, "compartment_label")} ${value(right, "name")}`;
       return equipmentNameOrder.compare(leftKey, rightKey);
     });
-  }, [apparatusById, data.equipment, equipmentRigFilter, equipmentSearch, equipmentSort, equipmentAttention, dueEquipment, openEquipmentIds]);
+  }, [equipmentById,apparatusById, data.equipment, equipmentRigFilter, equipmentSearch, equipmentSort, equipmentAttention, dueEquipment, openEquipmentIds]);
   const equipmentWindowKey = JSON.stringify([equipmentSearch, equipmentRigFilter, equipmentSort, equipmentAttention]);
   const equipmentVisibleCount = equipmentWindow.key === equipmentWindowKey ? equipmentWindow.limit : 50;
   const visibleEquipment = equipmentMatches.slice(0, equipmentVisibleCount);
@@ -1422,10 +1431,10 @@ export default function InventoryOperations({
     return role === "frontline" ? "First out (frontline)" : role === "reserve" ? "Second out (reserve)" : "First out not set";
   };
 
-  const engineRolesCard = roles ? <EngineWeeklyRolesCard roles={roles} busy={Boolean(busy)} canEdit={canSetup && !refreshError}
+  const engineRolesCard = roles ? <EngineWeeklyRolesCard roles={roles} busy={Boolean(busy)} canEdit={view==="builder" && canSetup && !refreshError}
     unavailable={data.apparatus.filter(row => row.status === "out_of_service").map(row => String(row.name))}
     onSwitch={firstOut => void action("first-out", { action: "set_first_out", firstOut, revision: roles.revision })} /> : null;
-  const previousDueRig = view === "due" && !dueRig && previousDueRigId ? data.apparatus.find(rig => value(rig, "id") === previousDueRigId) : undefined;
+
   const dueRigRepairs = dueRig ? openRepairs.filter(repair => repair.apparatus_id === dueRigId).length : 0;
   const rigWork = view === "due" ? rigQueue(data, dueRigId, today) : null;
   const availableRigChecks = dueRig ? otherRigChecks(data, dueRigId, today) : [];
@@ -1454,9 +1463,7 @@ export default function InventoryOperations({
     return [type && formatStatus(type), formatStatus(rig.status), station].filter(Boolean).join(" · ");
   }
 
-  const matchingRigs = view === "due" && !dueRig
-    ? data.apparatus.filter(rig => `${value(rig, "name")} ${rigSubtitle(rig)}`.toLowerCase().includes(unitSearch.trim().toLowerCase()))
-    : [];
+
 
   function renderRigJobs(jobs: RigJob[], available = false) {
     // Put the next available action first when a different checklist needs setup.
@@ -1571,7 +1578,8 @@ export default function InventoryOperations({
 
   return (
     <div className="inventory-ops">
-      {view !== "due" && !checkIsOpen && !submittedCheck && !initialRepairNotice && !maintenanceMode && view !== "builder" && <p className="ops-refresh-status">Saved snapshot · checks for updates every {inventoryRefreshInterval(view) < 60_000 ? `${inventoryRefreshInterval(view) / 1000} seconds` : `${inventoryRefreshInterval(view) / 60_000} minutes`} while visible.{lastSyncedAt ? ` Last received ${formatDate(lastSyncedAt)}.` : " No successful receipt confirmed yet."}</p>}
+      <Connectivity/>
+      {view !== "due" && !checkIsOpen && !submittedCheck && !initialRepairNotice && !maintenanceMode && view !== "builder" && <p className="ops-refresh-status">Saved snapshot · checks for updates every {(view==="check"?12000:inventoryRefreshInterval(view)) < 60_000 ? `${inventoryRefreshInterval(view) / 1000} seconds` : `${inventoryRefreshInterval(view) / 60_000} minutes`} while visible.{lastSyncedAt ? ` Last received ${formatDate(lastSyncedAt)}.` : " No successful receipt confirmed yet."}</p>}
       {message && !submittedCheck ? <div className="ops-message" role="status">{message}</div> : null}
       {saveReceipt && !submittedCheck && <div className="ops-save-receipt" role="status">Server confirmed {formatDate(saveReceipt.at)}{saveReceipt.reference && <small>Record: {saveReceipt.reference}</small>}<small>Saved results are not submission, approval, or confirmation that equipment is safe to use.</small></div>}
       {submittedCheck && <section className="check-submission-receipt" aria-labelledby="check-saved-heading">
@@ -1593,13 +1601,16 @@ export default function InventoryOperations({
 
       {view === "due" ? (
         <>
-          <section className="ops-card due-now-card rig-check-queue">
-            {dueRig && rigWork ? <>
+          <CrewBoard data={data} query={unitSearch} search={setUnitSearch} pick={pickRig} find={()=>onNavigate?.("equipment")} report={duePrimaryAction} open={onOpenUnit} history={onReports} canCheck={canCheck} stale={Boolean(refreshError)} all={showAllChecks} last={previousDueRigId} active={!!dueRig} outstanding={outstanding} toggle={toggleOutstanding}/>
+          {dueRig&&rigWork&&!outstanding&&<section className="ops-card due-now-card rig-check-queue">
               <div className="rig-check-heading">
                 <span className="rig-check-symbol"><InventoryWorkIcon name="rig" /></span>
                 <div><small>Current rig</small><h2 id="rig-check-heading" tabIndex={-1}>{value(dueRig, "name")}</h2><p>{rigSubtitle(dueRig)}</p><p>{refreshError ? "Last received: " : ""}{dueRigRepairs} open work order{dueRigRepairs === 1 ? "" : "s"}</p></div>
                 <button type="button" onClick={() => pickRig("")}>Change rig</button>
               </div>
+              <div className="sf-board"><Handoff row={board(data,dueRig)} orders={data.workOrders} canCheck={canCheck&&!refreshError}/>
+              <VisualRig key={dueRigId} id={dueRigId} data={data} initial={typeof window!=="undefined"?new URLSearchParams(window.location.search).get("bay")||"":""}/>
+              <PrintLabel path={"apparatus="+dueRigId} label={value(dueRig,"name")}/></div>
               {!showAllChecks && <>
                 <dl className="rig-check-summary" aria-label={refreshError ? "Last received check summary" : "Current rig check summary"}>
                   <div><dt>Due today</dt><dd>{rigWork.due.length}</dd></div>
@@ -1637,21 +1648,7 @@ export default function InventoryOperations({
                   <summary>Other checks</summary>
                   <button type="button" disabled={!canCheck} onClick={() => onOpenUnit?.(dueRigId, "inventory")}>Open inventory count</button>
                 </details>}
-            </> : <>
-              <h2 id="rig-picker-heading" tabIndex={-1}>Choose a rig</h2>
-              {previousDueRig && <div className="rig-check-return"><p>Last selected: {value(previousDueRig, "name")}</p><button type="button" onClick={() => pickRig(previousDueRigId)}>Back to that rig</button></div>}
-              {data.apparatus.length ? <>
-                <label className="rig-check-search">Find a rig<input type="search" value={unitSearch} onChange={event => setUnitSearch(event.target.value)} placeholder="Unit name, type, station, or status" /></label>
-                {matchingRigs.length ? <div className="rig-check-picks">{matchingRigs.map(rig =>
-                <button type="button" key={value(rig, "id")} onClick={() => pickRig(value(rig, "id"))}>
-                  <span className="rig-check-symbol"><InventoryWorkIcon name="rig" /></span>
-                  <span className="rig-check-rig-copy"><strong>{value(rig, "name")}</strong><small>{rigSubtitle(rig)}</small></span>
-                  <InventoryWorkIcon name="next" />
-                </button>)}</div> : <p role="status">No rigs match your search.</p>}
-              </> : <p className="rig-check-empty">No saved apparatus are available.</p>}
-            </>}
-          </section>
-          {duePrimaryAction}
+          </section>}
       {view === "due" && (criticalAssetCount > 0 || urgentRepairCount > 0 || stockStatusCounts.expired > 0) && <section className="inventory-priority-notice inventory-critical-work" aria-label="Saved critical issues">
         <strong>{refreshError ? "Last received critical issues · update unavailable" : "Saved critical issues to review"}</strong>
         {criticalAssetCount > 0 && <>
@@ -1670,7 +1667,7 @@ export default function InventoryOperations({
         <small>Department-wide saved records. Review the original issue and service status before use.</small>
       </section>}
           {engineRolesCard && <details className="engine-order-disclosure">
-            <summary>{canSetup && !refreshError ? "Change first-out engine" : "View first-out engine"}</summary>
+            <summary>View first-out engine</summary>
             {engineRolesCard}
           </details>}
           <details className="scenario-guide"><summary>Practice a check</summary><WorkflowPractice page="Inventory"/></details>
@@ -1754,12 +1751,13 @@ export default function InventoryOperations({
             return <article ref={directorySummaryRef} tabIndex={-1} className="equipment-record-summary" aria-label="Selected equipment record">
               <header><div><span>SELECTED EQUIPMENT</span><h3>{value(selectedDirectoryEquipment, "name")}</h3></div><button type="button" onClick={() => setSelectedDirectoryEquipment(null)}>Close</button></header>
               {value(selectedDirectoryEquipment, "photo_url") ? <img className="equipment-record-photo" src={value(selectedDirectoryEquipment, "photo_url")} alt={value(selectedDirectoryEquipment, "name")} /> : null}
+              <PrintLabel path={"equipment="+selectedDirectoryEquipment.id} label={value(selectedDirectoryEquipment,"name")}/>
               <dl>
                 <div><dt>Assigned vehicle</dt><dd>{apparatus ? value(apparatus, "name") : "Not recorded"}</dd></div>
                 <div><dt>Exact location</dt><dd>{value(selectedDirectoryEquipment, "compartment_label") || "Not recorded"}</dd></div>
                 <div><dt>Item / grouping type</dt><dd>{formatStatus(selectedDirectoryEquipment.item_type) || "Individual"}{parent ? ` · inside ${value(parent, "name")}` : ""}</dd></div>
                 <div><dt>Service status</dt><dd>{formatStatus(selectedDirectoryEquipment.service_status) || "In Service"}</dd></div>
-                <div><dt>Manufacturer / model</dt><dd>{[value(selectedDirectoryEquipment, "manufacturer"), value(selectedDirectoryEquipment, "model")].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
+                <div><dt>Manufacturer / model</dt><dd>{[value(selectedDirectoryEquipment,"model_year"),value(selectedDirectoryEquipment, "manufacturer"), value(selectedDirectoryEquipment, "model")].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
                 <div><dt>Serial number</dt><dd>{value(selectedDirectoryEquipment, "serial_number") || "Not recorded"}</dd></div>
                 <div><dt>Barcode / asset tag</dt><dd>{value(selectedDirectoryEquipment, "barcode") || "Not assigned"}</dd></div>
                 <div><dt>Required quantity</dt><dd>{value(selectedDirectoryEquipment, "quantity_required") || "1"}</dd></div>
@@ -1882,6 +1880,16 @@ export default function InventoryOperations({
                 {(Boolean(busy) || itemSaveError || error || unsavedCheck) && <SaveStatus state={busy ? "saving" : itemSaveError || error ? "failed" : "unsaved"} detail={unsavedCheck ? "Save changed entries before submitting." : undefined} />}
                 {activeChecklistRows.length > 0 && !pendingItems && currentSection !== "review" && <button className="ops-primary" type="button" disabled={Boolean(busy)} onClick={() => changeCheckSection("review")}>Review check</button>}
               </section>
+              <div className="sf-board">
+                {data.viewer?.scope&&canCheck&&<ReadingRecovery key={data.viewer.scope+activeCheckId} scope={data.viewer.scope+":"+activeCheckId} items={activeItems} numeric={numericReadings} vehicle={vehicleReadings} dirty={unsavedReadings||unsavedVehicleReadings} restore={(n,v)=>{setNumericReadings(n);setVehicleReadings(v);changeCheckSection("all")}}/>}
+                {data.workOrders.filter(o=>o.apparatus_id===selectedApparatusId&&o.verification==="pending").map(o=><RepairFollowup o={o} orders={data.workOrders} key={String(o.id)} canCheck={canCheck&&!refreshError}/>)}
+                {activeCheckType!=="air_pack"&&<VisualRig key={activeCheckId} id={selectedApparatusId} data={data} jump={bay=>{
+                  const item=activeItems.find(i=>equipmentById.get(value(i,"equipment_id"))?.compartment_id===bay)
+                  if(!item)return false
+                  changeCheckSection(checklistLocation(item,groupJumpBag));return true
+                }}/>}
+                {!!pendingItems&&<details><summary>What’s left · {pendingItems} items</summary><div className="sf-tabs">{checkSections.filter(s=>s.pending>0).map(s=><button type="button" key={s.id} onClick={()=>changeCheckSection(s.id)}>{s.label} · {s.pending}</button>)}</div></details>}
+              </div>
               {savedIssue && <section className="ops-save-receipt check-issue-receipt" aria-label="Saved item issue">
                 <p role="status">Issue saved for {value(savedIssue, "equipment_name")}. {savedIssueRepair ? `Repair reference ${value(savedIssueRepair, "id")}.` : "The repair reference is pending confirmation."}</p>
                 {savedIssueRepair && <a href={`/inventory?workOrder=${encodeURIComponent(value(savedIssueRepair, "id"))}`} target="_blank" rel="noopener">View open repair</a>}
@@ -1986,6 +1994,7 @@ export default function InventoryOperations({
           <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setSetupEntryDirty(false); setSelectedApparatusId(event.target.value); onRigSelected?.(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label>{setupSection !== "equipment" && builderTask !== "library" && <label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setSetupEntryDirty(false);setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}</div>
           <nav className="inventory-task-nav" aria-label="Checklist administration tasks">{[["library","Checklist library"],["items",setupSection === "checks" ? "Checklist items" : "Equipment directory"],["kits","Kits & containers"],["add",setupSection === "checks" ? "Add checklist item" : "Add item"],["schedules","Check schedules"],["scba","Air pack setup"],["approvals",`Location requests (${pendingLocationChanges.length})`],["preview","Member preview"]].filter(([id]) => !setupSection ? id !== "library" && id !== "kits" : (setupSection === "checks" ? ["library", "items", "add", "schedules", "scba", "preview"].includes(id) : ["items", "kits", "add", "approvals"].includes(id))).map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => changeBuilderTask(id)}>{label}</button>)}</nav>
         </section>
+        {setupSection==="equipment"&&!refreshError&&selectedApparatusId&&<RigTools key={selectedApparatusId} data={data} rig={selectedApparatusId}/>}
         {setupSection === "checks" && builderTask === "library" && selectedApparatus && <InventoryChecklistLibrary
           rig={value(selectedApparatus, "name")}
           rows={inspectionTypes.map(([id, name]) => {
@@ -2052,7 +2061,7 @@ export default function InventoryOperations({
               action: "create_equipment", compartmentId: entryLocation, parentEquipmentId: entryParent || null,
               name: String(fields.get("name") || "").trim(), itemType: entryKind, quantityRequired: Number(fields.get("quantityRequired")),
               equipmentCategory: fields.get("equipmentCategory"), manufacturer: fields.get("manufacturer"),
-              model: fields.get("model"), serialNumber: fields.get("serialNumber"), barcode: fields.get("barcode"),
+              model: fields.get("model"), modelYear:fields.get("modelYear"), serialNumber: fields.get("serialNumber"), barcode: fields.get("barcode"),
               expirationDate: fields.get("expirationDate"), checkTypes: fields.getAll("checkTypes"),
               responseType: requireExpiration && fields.get("responseType") !== "medication" ? "equipment_readings" : fields.get("responseType"),
               ...(requireExpiration && fields.get("responseType") !== "medication" ? { requiredFields: ["expiration_date"] } : {}),
@@ -2090,7 +2099,7 @@ export default function InventoryOperations({
                 <div className="ops-form ops-form-wide">
                   <label>Equipment category<select name="equipmentCategory" defaultValue="equipment"><option value="equipment">Equipment</option><option value="vehicle">Vehicle</option><option value="air_pack">Air pack</option></select></label>
                   <label>Manufacturer<input name="manufacturer" /></label>
-                  <label>Model<input name="model" /></label>
+                  <label>Model<input name="model" /></label><label>Model year<input name="modelYear" type="number" min={1900} max={2100}/></label>
                   <label>Serial number<input name="serialNumber" /></label>
                   <label>Barcode / asset tag<input name="barcode" /></label>
                   <label>Logging method<select name="responseType" defaultValue={templateType==="drug"?"medication":"pass_fail"}><option value="pass_fail">Pass / fail</option><option value="medication">Medication count, expirations &amp; locations</option><option value="quantity">Quantity count</option><option value="numeric">Numeric reading</option><option value="mileage">Mileage / odometer</option><option value="text">Text entry</option></select></label>
@@ -2158,12 +2167,12 @@ export default function InventoryOperations({
             <header><div><span>EQUIPMENT SETUP</span><h2>Add real equipment to an apparatus compartment</h2></div><b>{data.equipment.length} items</b></header>
             {!data.compartments.length ? <div className="ops-empty"><strong>No compartments configured</strong><p>Create apparatus compartments before adding equipment.</p><button onClick={onSetup}>Manage apparatus setup</button></div> : <form ref={equipmentFormRef} className="ops-form ops-form-wide" onSubmit={(event) => {
               const form = new FormData(event.currentTarget);
-              submit(event, "equipment", { action: "create_equipment", compartmentId: form.get("compartmentId"), name: form.get("name"), manufacturer: form.get("manufacturer"), model: form.get("model"), serialNumber: form.get("serialNumber"), barcode: form.get("barcode"), quantityRequired: form.get("quantityRequired") });
+              submit(event, "equipment", { action: "create_equipment", compartmentId: form.get("compartmentId"), name: form.get("name"), manufacturer: form.get("manufacturer"), model: form.get("model"), modelYear:form.get("modelYear"), serialNumber: form.get("serialNumber"), barcode: form.get("barcode"), quantityRequired: form.get("quantityRequired") });
             }}>
               <label>Compartment<select name="compartmentId" required>{data.compartments.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "label")} · {value(item, "side")}</option>)}</select></label>
               <label>Equipment name<input name="name" required /></label>
               <label>Manufacturer<input name="manufacturer" /></label>
-              <label>Model<input name="model" /></label>
+              <label>Model<input name="model" /></label><label>Model year<input name="modelYear" type="number" min={1900} max={2100}/></label>
               <label>Serial number<input name="serialNumber" /></label>
               <label>Barcode / asset tag<input name="barcode" /></label>
               <label>Required quantity<input name="quantityRequired" type="number" min="1" defaultValue="1" /></label>
@@ -2183,6 +2192,7 @@ export default function InventoryOperations({
         </section>
       ) : null}
 
+      {view==="service"&&!maintenanceMode&&<div className="sf-board">{data.workOrders.filter(o=>initialWorkOrderId?o.id===initialWorkOrderId:o.verification==="pending"||(!canManageRepairs&&openRepair(o)&&(!initialApparatusId||o.apparatus_id===initialApparatusId))).map(o=><RepairFollowup key={String(o.id)} o={o} orders={data.workOrders} canCheck={canCheck&&!refreshError&&(openRepair(o)||o.verification==="pending")}/>)}</div>}
       {view === "service" && canCheck && !canManageRepairs && !initialWorkOrderId && <InventoryCrewProblem
         rigs={data.apparatus.map(row => ({ id: value(row,"id"), name: value(row,"name") }))}
         equipment={data.equipment.map(row => ({ id: value(row,"id"), name: value(row,"name"), apparatus_id: value(row,"apparatus_id"), compartment_label: value(row,"compartment_label"), asset_number: value(row,"asset_number") }))}
@@ -2193,7 +2203,7 @@ export default function InventoryOperations({
         <>
           {maintenanceMode && <section className="ops-card maintenance-home">
             <div className="maintenance-home-toolbar">
-              <label>Choose a rig<select value={maintenanceApparatusId} onChange={event => { if (confirmLeavingWork()) { setMaintenanceApparatusId(event.target.value); setWorkOrderDirty(false); } }}>
+              <label>Choose a rig<select value={maintenanceApparatusId} onChange={event => { if (confirmLeavingWork()) { setMaintenanceApparatusId(event.target.value);if(event.target.value!=="all")onRigSelected?.(event.target.value); setWorkOrderDirty(false); } }}>
                 <option value="all">All rigs</option>
                 {data.apparatus.map(item => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")}</option>)}
               </select></label>
@@ -2202,6 +2212,7 @@ export default function InventoryOperations({
             <nav className="inventory-task-nav" aria-label="Maintenance sections">
               {([["history", "History"], ["open", "Open work"], ["reminders", "Equipment reminders"]] as const).map(([id, label]) => <button type="button" key={id} aria-pressed={repairPath !== "work" && maintenanceSection === id} onClick={() => { if (confirmLeavingWork()) { setMaintenanceSection(id); setRepairPath(null); setWorkOrderDirty(false); } }}>{label}</button>)}
             </nav>
+            {canManageRepairs&&!refreshError&&(maintenanceApparatusId==="all"?<small>Choose a rig to set up recurring vehicle service.</small>:data.apparatus.filter(rig=>rig.id===maintenanceApparatusId).map(rig=><VehiclePlans key={String(rig.id)} rig={rig} orders={data.workOrders}/>))}
           </section>}
           {maintenanceMode && repairPath !== "work" && maintenanceSection === "open" && <section className="ops-card">
             <header><h2>Open work</h2></header>
@@ -2586,7 +2597,7 @@ export default function InventoryOperations({
               try {
                 setBusy("edit-equipment");
                 const schedule = serviceScheduleInput(Object.fromEntries(form.entries()));
-                const saved = await action("edit-equipment", { action: "update_equipment", serviceSchedule: schedule, expectedUpdatedAt: editingEquipment.updated_at ?? null, equipmentId: value(editingEquipment, "id"), compartmentId: form.get("compartmentId"), name: form.get("name"), manufacturer: form.get("manufacturer"), model: form.get("model"), serialNumber: form.get("serialNumber"), barcode: form.get("barcode"), quantityRequired: form.get("quantityRequired"), equipmentCategory: form.get("equipmentCategory"), checkTypes: form.getAll("checkTypes"), itemType: form.get("itemType"), parentEquipmentId: form.get("parentEquipmentId"), purchaseDate: form.get("purchaseDate"), inServiceDate: form.get("inServiceDate"), expirationDate: form.get("expirationDate"), responseType: form.get("responseType"), requiredFields: form.getAll("checkFields"), weeklyRecurrence: form.get("weeklyRecurrence"), serviceStatus: form.get("serviceStatus"), serviceNotes: form.get("serviceNotes"), retirementReason: form.get("retirementReason") });
+                const saved = await action("edit-equipment", { action: "update_equipment", serviceSchedule: schedule, expectedUpdatedAt: editingEquipment.updated_at ?? null, equipmentId: value(editingEquipment, "id"), compartmentId: form.get("compartmentId"), name: form.get("name"), manufacturer: form.get("manufacturer"), model: form.get("model"), modelYear:form.get("modelYear"), serialNumber: form.get("serialNumber"), barcode: form.get("barcode"), quantityRequired: form.get("quantityRequired"), equipmentCategory: form.get("equipmentCategory"), checkTypes: form.getAll("checkTypes"), itemType: form.get("itemType"), parentEquipmentId: form.get("parentEquipmentId"), purchaseDate: form.get("purchaseDate"), inServiceDate: form.get("inServiceDate"), expirationDate: form.get("expirationDate"), responseType: form.get("responseType"), requiredFields: form.getAll("checkFields"), weeklyRecurrence: form.get("weeklyRecurrence"), serviceStatus: form.get("serviceStatus"), serviceNotes: form.get("serviceNotes"), retirementReason: form.get("retirementReason") });
                 if (saved && photo instanceof File && photo.size > 0) {
                   await uploadEquipmentPhoto(editingEquipment, photo);
                   await load();
@@ -2635,6 +2646,7 @@ export default function InventoryOperations({
             <div className="ops-form ops-form-wide inventory-editor-group" data-editor-section="asset" hidden={editorSection !== "asset"}>
               <label>Manufacturer<input name="manufacturer" defaultValue={value(editingEquipment, "manufacturer")} /></label>
               <label>Model<input name="model" defaultValue={value(editingEquipment, "model")} /></label>
+              <label>Model year<input name="modelYear" type="number" min={1900} max={2100} defaultValue={value(editingEquipment,"model_year")}/></label>
               <label>Serial number<input name="serialNumber" defaultValue={value(editingEquipment, "serial_number")} /></label>
               <label>Barcode / asset tag<input name="barcode" defaultValue={value(editingEquipment, "barcode")} /></label>
               <label>Purchase date<input name="purchaseDate" type="date" defaultValue={value(editingEquipment, "purchase_date")} /></label>

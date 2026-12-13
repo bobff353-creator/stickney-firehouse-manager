@@ -89,12 +89,12 @@ export async function GET(request: Request) {
     ] = await Promise.all([
       supabase
         .from("inventory_apparatus_profiles")
-        .select("id,name,asset_type,weekly_due_day")
+        .select("id,name,asset_type,weekly_due_day,rig_references,service_plans,manufacturer,model,year")
         .eq("department_id", departmentId)
         .order("name"),
       supabase
         .from("department_apparatus")
-        .select("id,status,station")
+        .select("id,status,station,cad_unit_id,call_sign")
         .eq("department_id", departmentId),
       supabase
         .from("inventory_compartments")
@@ -103,7 +103,7 @@ export async function GET(request: Request) {
         .order("sort_order"),
       collectPages((from, to) => supabase
         .from("inventory_equipment")
-        .select("id,apparatus_id,compartment_id,name,manufacturer,model,serial_number,barcode,quantity_required,equipment_category,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,purchase_date,in_service_date,expiration_date,response_type,check_fields,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role")
+        .select("id,apparatus_id,compartment_id,name,manufacturer,model,model_year,serial_number,barcode,quantity_required,equipment_category,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,purchase_date,in_service_date,expiration_date,response_type,check_fields,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role")
         .eq("department_id", departmentId)
         .order("item_order")
         .order("name")
@@ -119,7 +119,7 @@ export async function GET(request: Request) {
         .order("opened_at", { ascending: false }).order("id").range(from, to)),
       collectPages((from, to) => supabase
         .from("inventory_work_orders")
-        .select("id,apparatus_id,equipment_id,status,priority,summary,details,assigned_to,opened_by,opened_at,due_at,closed_at,linked_exception_id,assigned_employee_ids,assigned_employee_names,repair_date,repair_cost,vendor,invoice_number,resolution_notes,closed_by,service_type,odometer,labor_hours,performed_by,parts_used,next_service_due_date,next_service_due_mileage")
+        .select("id,apparatus_id,equipment_id,status,priority,summary,details,assigned_to,opened_by,opened_at,due_at,closed_at,linked_exception_id,assigned_employee_ids,assigned_employee_names,repair_date,repair_cost,vendor,invoice_number,resolution_notes,closed_by,service_type,odometer,labor_hours,performed_by,parts_used,next_service_due_date,next_service_due_mileage,verification,crew_log")
         .eq("department_id", departmentId)
         .order("opened_at", { ascending: false }).order("id").range(from, to)),
       supabase
@@ -196,6 +196,7 @@ export async function GET(request: Request) {
       ...item,
       status: fleetById.get(item.id)?.status || "not_recorded",
       station: fleetById.get(item.id)?.station || null,
+      cad_unit_id:fleetById.get(item.id)?.cad_unit_id||"",call_sign:fleetById.get(item.id)?.call_sign||"",
     }));
     const engineRoles = apparatus.some(rig => rig.name === "1201") && apparatus.some(rig => rig.name === "1203")
       ? await supabase.from("inventory_engine_weekly_roles").select("first_out,revision").eq("department_id", departmentId).maybeSingle()
@@ -311,6 +312,7 @@ export async function GET(request: Request) {
       scbaEntries: scbaEntriesResult.data || [],
       viewer: {
         email: session.context.user.email,
+        scope: departmentId+":"+session.context.user.id,
         role: session.context.role,
       },
     });
@@ -343,6 +345,7 @@ export async function POST(request: Request) {
       return privateJson({ error: "Your Inventory permission does not allow this change." }, 403);
     }
     const departmentId = session.context.department.id;
+    if (["create_equipment","update_equipment"].includes(action)&&body.modelYear!=null&&body.modelYear!==""&&(!/^\d{4}$/.test(String(body.modelYear))||Number(body.modelYear)<1900||Number(body.modelYear)>2100)) return privateJson({error:"Choose a model year between 1900 and 2100."},400);
     const actorId = session.context.user.id;
     const actor = session.context.user.email;
     const supabase = await createInventorySupabaseClient();
@@ -691,6 +694,7 @@ export async function POST(request: Request) {
         name,
         manufacturer: clean(body.manufacturer) || null,
         model: clean(body.model) || null,
+        ...(body.modelYear===undefined?{}:{model_year:body.modelYear?Number(body.modelYear):null}),
         serial_number: clean(body.serialNumber, 120) || null,
         barcode: clean(body.barcode, 120) || null,
         quantity_required: Math.max(1, number(body.quantityRequired, 1)),
@@ -805,6 +809,7 @@ export async function POST(request: Request) {
         name,
         manufacturer: clean(body.manufacturer) || null,
         model: clean(body.model) || null,
+        ...(body.modelYear===undefined?{}:{model_year:body.modelYear?Number(body.modelYear):null}),
         serial_number: clean(body.serialNumber, 120) || null,
         barcode: clean(body.barcode, 120) || null,
         quantity_required: Math.max(1, number(body.quantityRequired, 1)),
@@ -1111,7 +1116,9 @@ export async function POST(request: Request) {
           .maybeSingle();
         if (!evidence) return privateJson({ error: "The attached photo does not match this item." }, 400);
       }
-      const { data: saved, error } = await supabase.rpc("inventory_record_item_atomic", {
+      if (!("seen" in body)) return privateJson({error:"Refresh to load the latest shared check before saving."},409);
+      const { data: saved, error } = await supabase.rpc("inventory_record_reviewed_item", {
+        p_seen:clean(body.seen,80)||null,
         p_department_id: departmentId,
         p_check_item_id: checkItemId,
         p_result: result,
@@ -1122,6 +1129,7 @@ export async function POST(request: Request) {
         p_assigned_ids: assignedEmployeeIds,
         p_assigned_names: assignedEmployeeNames,
       });
+      if(error?.code==="40001")return privateJson({error:"Another crew member saved this item. Refresh and review their result before making another change."},409);
       if (error) throw error;
       return privateJson(saved);
     }

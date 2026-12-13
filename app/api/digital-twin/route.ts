@@ -74,7 +74,7 @@ export async function GET(request: Request) {
     const [profilesResult, fleetResult] = await Promise.all([
       supabase
         .from("inventory_apparatus_profiles")
-        .select("id,name,asset_type,vin,manufacturer,model,year,weekly_due_day,vin_decoded_json,vin_decoded_at,vin_source,oil_specification,oil_capacity,transmission_fluid_specification,coolant_specification,front_tire_size,rear_tire_size,tire_pressure_notes,fuel_capacity,battery_specification,filter_part_numbers,maintenance_schedule,owner_manual_url,service_manual_url,parts_catalog_url,preferred_vendor,ordering_notes,service_profile_verified_at,created_at,updated_at")
+        .select("id,name,asset_type,rig_references,vin,manufacturer,model,year,weekly_due_day,vin_decoded_json,vin_decoded_at,vin_source,oil_specification,oil_capacity,transmission_fluid_specification,coolant_specification,front_tire_size,rear_tire_size,tire_pressure_notes,fuel_capacity,battery_specification,filter_part_numbers,maintenance_schedule,owner_manual_url,service_manual_url,parts_catalog_url,preferred_vendor,ordering_notes,service_profile_verified_at,created_at,updated_at")
         .eq("department_id", session.context.department.id)
         .order("name"),
       supabase

@@ -5,6 +5,7 @@ import Link from "next/link";
 import PortalModuleMenu from "./components/PortalModuleMenu";
 import InventoryOperations from "./inventory-operations";
 import { ApparatusSetupHeading, ApparatusSetupNavigation, type ApparatusSetupArea } from "./inventory-admin-navigation";
+import {RigIdentifiers} from "./rig-setup"
 import InventoryWorkspaceNavigation from "./inventory-workspace-navigation";
 import { inventoryWorkspaceUrl, type InventoryWorkspaceView } from "./inventory-workspace-model";
 import TaskQueueReturn from './task-queue-return';
@@ -31,7 +32,7 @@ type FleetFilter = "all" | "in-service" | "out-impaired" | "digital-twins";
 
 function replaceCheckAddress(apparatusId: string, type?: CheckType, resume?: string) {
   const url = new URL(window.location.href);
-  for (const key of ["apparatus", "check", "resume", "view", "report", "equipment", "workOrder", "adminTask"]) url.searchParams.delete(key);
+  for (const key of ["apparatus", "check", "resume", "view", "report", "equipment", "workOrder", "adminTask", "bay"]) url.searchParams.delete(key);
   if (apparatusId) url.searchParams.set("apparatus", apparatusId);
   if (type) url.searchParams.set("check", type);
   if (resume) url.searchParams.set("resume", resume);
@@ -381,6 +382,7 @@ export default function Inventory360({
     if (!confirmLeavingWork()) return;
     window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, next, selectedApparatusId, reportId));
     setSelectedReportId(reportId);
+    if(next==="setup"&&selectedApparatusId)setSetupRigId(selectedApparatusId);
     setStartRepairNotice(false);
     setViewState(next);
   }, [selectedApparatusId]);
@@ -423,7 +425,8 @@ export default function Inventory360({
   const [toast, setToast] = useState("");
   const [scanRequest, setScanRequest] = useState(0);
   const [setupRigId, setSetupRigId] = useState(initialApparatusId);
-  const [setupWorkspace, setSetupWorkspace] = useState<ApparatusSetupArea>("checks");
+  const [setupWorkspace, setSetupWorkspace] = useState<ApparatusSetupArea>("apparatus");
+  const [guideStep,guide]=useState("");
   const workspaceHeadingRef = useRef<HTMLElement>(null);
   const previousView = useRef(view);
   useEffect(() => {
@@ -746,7 +749,7 @@ export default function Inventory360({
         </section>
       ) : null}
 
-      {view === "fleet" && <section className="page due-now-page"><InventoryOperations view="due" showAllChecks initialDueRigId={selectedApparatusId} onRigSelected={id => { setSelectedApparatusId(id); window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, "fleet", id)); }} onOpenUnit={openRigCheck} onRecords={receiveOperations} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section>}
+      {view === "fleet" && <section className="page due-now-page"><InventoryOperations view="due" showAllChecks initialDueRigId={selectedApparatusId} onRigSelected={id => { setSelectedApparatusId(id); window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, "fleet", id)); }} onOpenUnit={openRigCheck} onReports={id=>setView("reports",id)} onRecords={receiveOperations} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section>}
 
       {view === "apparatus" ? (
         <section className="page fleet-page">
@@ -1008,9 +1011,17 @@ export default function Inventory360({
       {(view === "setup" && !canSetup || view === "maintenance" && !canManageRepairs || view === "stock" && !canSetup) && <section className="page"><OperationalState title="Administration access is required" kind="unavailable" action={<button type="button" onClick={() => setView("due")}>Back to Today</button>}>Your account can use the crew workspaces. Ask an authorized administrator to manage this setup.</OperationalState></section>}
       {view === "setup" && canSetup ? (
         <section className="setup-page">
+          <nav className="sf-board sf-guide" aria-label="Set up a rig">
+            {([["identity","Vehicle & IDs","apparatus"],["compartments","Compartments","apparatus"],["photos","Photos & pins","apparatus"],["gear","Equipment & kits","equipment"],["checks","Checks & schedules","checks"],["service","Maintenance","maintenance"],["preview","Crew preview","checks"]] as const)
+              .filter(([, ,area])=>area!=="maintenance"||canManageRepairs)
+              .map(([step,label,area],i)=><button key={step} type="button" aria-pressed={setupWorkspace===area&&step===(guideStep||"identity")} onClick={()=>{
+                if(!confirmLeavingWork())return
+                guide(step);setSetupWorkspace(area)
+              }}><b>{i+1}</b> {label}</button>)}
+          </nav>
           <div className="apparatus-admin-layout">
             <ApparatusSetupNavigation current={setupWorkspace} canManageRepairs={canManageRepairs} onSelect={area => {
-              if (area !== setupWorkspace && confirmLeavingWork()) setSetupWorkspace(area);
+              if ((area !== setupWorkspace||guideStep) && confirmLeavingWork()) {guide("");setSetupWorkspace(area);}
             }} />
             <div className="apparatus-admin-panel">
               <ApparatusSetupHeading area={setupWorkspace}/>
@@ -1025,6 +1036,7 @@ export default function Inventory360({
                 </OperationalState>
               ) : (
                 <DigitalTwinBuilder
+                key={guideStep} firstStep={guideStep==="photos"||guideStep==="compartments"?guideStep:"identity"}
                   data={twinData}
                   suiteApparatus={suite.apparatus}
                   preferredApparatusId={setupRigId || selectedApparatusId}
@@ -1035,7 +1047,7 @@ export default function Inventory360({
                 />
               ))}
               {setupWorkspace !== "apparatus" && ((setupWorkspace !== "repairs" && setupWorkspace !== "maintenance") || canManageRepairs) && (
-                <InventoryOperations key={setupWorkspace} adminWorkspace
+                <InventoryOperations key={setupWorkspace+guideStep} startPreview={guideStep==="preview"} adminWorkspace
                   view={setupWorkspace === "repairs" || setupWorkspace === "maintenance" ? "service" : setupWorkspace === "stock" ? "stock" : setupWorkspace === "air" ? "air" : "builder"}
                   setupSection={setupWorkspace === "equipment" || setupWorkspace === "checks" || setupWorkspace === "settings" ? setupWorkspace : undefined}
                   maintenanceMode={setupWorkspace === "maintenance"}
@@ -1083,6 +1095,7 @@ export default function Inventory360({
 }
 
 function DigitalTwinBuilder({
+  firstStep,
   data,
   suiteApparatus,
   preferredApparatusId,
@@ -1092,6 +1105,7 @@ function DigitalTwinBuilder({
   notify,
 }: {
   data: TwinData;
+  firstStep:"identity"|"compartments"|"photos";
   suiteApparatus: SuiteApparatus[];
   preferredApparatusId: string;
   onApparatusSelected: (id: string) => void;
@@ -1115,7 +1129,7 @@ function DigitalTwinBuilder({
     yBasisPoints: number;
   } | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [builderStep, setBuilderStep] = useState<"identity" | "compartments" | "photos" | "hotspots">("identity");
+  const [builderStep, setBuilderStep] = useState<"identity" | "compartments" | "photos" | "hotspots">(firstStep);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoFormRef = useRef<HTMLFormElement>(null);
   useEffect(() => () => { if (photoDraft) URL.revokeObjectURL(photoDraft.preview); }, [photoDraft]);
@@ -1125,6 +1139,7 @@ function DigitalTwinBuilder({
   ));
   const effectiveSourceUnitId = sourceUnitId || unlinkedUnits[0]?.id || "";
   const effectiveApparatusId = data.apparatus.find(item => item.id === preferredApparatusId)?.id || data.apparatus[0]?.id || "";
+  useEffect(()=>{if(effectiveApparatusId&&effectiveApparatusId!==preferredApparatusId)onApparatusSelected(effectiveApparatusId)},[effectiveApparatusId,preferredApparatusId,onApparatusSelected])
   const loadingLocations = Boolean(effectiveApparatusId && data.loadedApparatusId !== effectiveApparatusId);
   useEffect(() => {
     if (!effectiveApparatusId) return;
@@ -1624,6 +1639,7 @@ function DigitalTwinBuilder({
         ) : (
           <p>Every department apparatus has an Inventory record.</p>
         )}
+        {selectedApparatus&&<RigIdentifiers key={effectiveApparatusId} id={effectiveApparatusId} base={(selectedApparatus as unknown as {rig_references?:Record<string,string>}).rig_references||{}}/>}
         {selectedApparatus ? <InventoryVinProfile
           apparatus={selectedApparatus}
           onReload={() => onReload(effectiveApparatusId)}

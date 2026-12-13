@@ -10,9 +10,9 @@ export default function InventoryWorkspaceNavigation({ current, canCheck = false
 }) {
   const primary: Array<{ id: Destination; label: string; icon: "home" | "check" | "repair" | "equipment" }> = [
     { id: "due", label: "Today", icon: "home" },
-    { id: "fleet", label: "Checks", icon: "check" },
+    { id: "fleet", label: "All Checks", icon: "check" },
     { id: "service", label: canManageRepairs ? "Repairs" : canCheck ? "Report a problem" : "Repairs", icon: "repair" },
-    ...(canSetup ? [{ id: "equipment" as const, label: "Equipment", icon: "equipment" as const }] : []),
+    { id: "equipment", label: "Find equipment", icon: "equipment" },
     ...(canManageRepairs ? [{ id: "maintenance" as const, label: "Maintenance", icon: "repair" as const }] : []),
     { id: "reports", label: "Saved reports", icon: "check" },
   ];
@@ -28,7 +28,7 @@ export default function InventoryWorkspaceNavigation({ current, canCheck = false
         <p>Your shift</p>
         <nav aria-label="Apparatus workspaces">{primary.map(item => <button type="button" key={item.id} aria-current={current === item.id || current === "check" && item.id === "fleet" ? "page" : undefined} onClick={event => go(item.id, event)}><InventoryWorkIcon name={item.icon} /><span>{item.label}</span></button>)}</nav>
         {(canSetup || canManageRepairs) && <details className="inventory-workspace-extra"><summary>More tools</summary><nav aria-label="Additional apparatus tools">{extra.filter(([id]) => id !== "stock" || canSetup).map(([id, label]) => <button key={id} type="button" aria-current={current === id ? "page" : undefined} onClick={event => go(id, event)}>{label}</button>)}</nav></details>}
-        {canSetup && <button className="inventory-workspace-admin" type="button" aria-current={current === "setup" ? "page" : undefined} onClick={event => go("setup", event)}><InventoryWorkIcon name="equipment" />Setup</button>}
+        {canSetup && <button className="inventory-workspace-admin" type="button" aria-current={current === "setup" ? "page" : undefined} onClick={event => go("setup", event)}><InventoryWorkIcon name="equipment" />Administration</button>}
         <p className="inventory-workspace-record-note">Saved department records</p>
       </div>
     </details>

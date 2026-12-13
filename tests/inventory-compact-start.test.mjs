@@ -10,6 +10,7 @@ import * as services from '../app/inventory-service-schedule.ts';
 import * as filters from '../app/inventory-workspace-filters.ts';
 import * as attention from '../app/inventory-asset-attention.ts';
 import * as air from '../app/inventory-air-checks.ts';
+import * as rigModel from '../app/rig-workspace-model.ts';
 import * as rigQueue from '../app/inventory-rig-queue.ts';
 import * as recurrence from '../app/inventory-check-recurrence.ts';
 import * as containers from '../app/inventory-check-containers.ts';
@@ -27,13 +28,16 @@ const text=node=>Array.isArray(node)?node.map(text).join(''):node&&typeof node==
 function fixture({critical=true,loading=false,unavailable=false,equipmentRows,canLeave=true,selected=true,canSetup=true,outOfService=false}={}){
   let state=0,data;
   const navigations=[],opened=[];
-  const react={useState(initial){const slot=state++;return[slot===0?data:slot===1?loading:slot===16&&unavailable?'Preview source unavailable':typeof initial==='function'?initial():initial,()=>{}];},useRef:initial=>({current:initial}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn(),useDeferredValue:value=>value};
-  const mods={react,'react/jsx-runtime':jsx,'./inventory-index':indices,'./inventory-check-flow':workflow,'./workflow-status':statuses,'./inventory-service-schedule':services,'./inventory-workspace-filters':filters,'./inventory-asset-attention':attention,'./inventory-air-checks':air,'./inventory-rig-queue':rigQueue,
+  const react={useState(initial){const slot=state++;return[slot===0?data:slot===1?loading:slot===17&&unavailable?'Preview source unavailable':typeof initial==='function'?initial():initial,()=>{}];},useRef:initial=>({current:initial}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn(),useDeferredValue:value=>value};
+  const mods={react,'react/jsx-runtime':jsx,'./rig-workspace-model':rigModel,'./inventory-index':indices,'./inventory-check-flow':workflow,'./workflow-status':statuses,'./inventory-service-schedule':services,'./inventory-workspace-filters':filters,'./inventory-asset-attention':attention,'./inventory-air-checks':air,'./inventory-rig-queue':rigQueue,
     './inventory-check-recurrence':recurrence,'./inventory-check-containers':containers,'./inventory-vehicle-readings':vehicleReadings,
     './workspace-view-state':{useWorkspaceViewState:(_key,initial)=>[initial,()=>{}]},'./use-unsaved-work':{useUnsavedWork(){},confirmLeavingWork:()=>canLeave},'./inventory-save-reference':{createInventorySaveReferences:()=>({})},'./conditional-json-reader':{createConditionalJsonReader:()=>({})},
   };
   const target={exports:{}};
   mods['./inventory-location-filter']=locationFilters;
+  const boardTarget={exports:{}};
+  new Function('require','module','exports','Date',compile('../app/rig-workspace.tsx').replace('exports.emptyData = emptyData;', ''))(name=>mods[name]??{},boardTarget,boardTarget.exports,Clock);
+  mods['./rig-workspace']=boardTarget.exports;
   new Function('require','module','exports','Date',compile('../app/inventory-operations.tsx'))(name=>mods[name]??{},target,target.exports,Clock);
   const rig={id:'preview-engine',name:'1203',status:'in_service'};
   const reserve={id:'preview-reserve',name:'1201',status:outOfService?'out_of_service':'in_service'};
@@ -44,7 +48,10 @@ function fixture({critical=true,loading=false,unavailable=false,equipmentRows,ca
     stock:critical?[{id:'preview-supply',name:'Preview supply',lot_id:'preview-expired',expires_at:'2020-01-01',quantity_on_hand:2},{id:'preview-zero',name:'Preview empty lot',lot_id:'preview-empty',expires_at:'2020-01-01',quantity_on_hand:0}]:[],
   };
   const tree=target.exports.default({view:'due',initialDueRigId:selected?rig.id:'',onSetup(){},canCheck:true,canSetup,onNavigate:view=>navigations.push(view),onOpenUnit:(id,type,resume)=>opened.push([id,type,resume])});
-  return{tree,items:walk(tree),navigations,opened};
+  const items=walk(tree)
+  const board=items.find(x=>x.node.type===boardTarget.exports.CrewBoard)?.node
+  const rendered=board?.type(board.props)
+  return{tree:[tree,rendered],items:[...items,...walk(rendered)],navigations,opened};
 }
 
 test('Due Now picks a rig before showing due work and resumes the exact saved check',()=>{
@@ -141,14 +148,16 @@ test('first-out is available in one place and keeps permission and out-of-servic
     const disclosure=f.items.filter(({node})=>node.props?.className==='engine-order-disclosure');
     assert.equal(disclosure.length,1);
     const nested=disclosure[0].node.props.children[1];
-    const card=nested.type(nested.props);
+    assert.equal(nested.props.canEdit,false,'crew workflow is read-only even for administrators');
+    assert.match(readFileSync(new URL('../app/inventory-operations.tsx',import.meta.url),'utf8'),/canEdit=\{view==="builder" && canSetup && !refreshError\}/);
+    const card=nested.type({...nested.props,canEdit:true});
     const change=walk(card).find(({node})=>node.type==='button');
     assert.match(text(card),/First out · Engine 1203/);
     assert.equal(text(change.node),'Move 1201 to first out');
     assert.equal(change.node.props.disabled,false);
   }
   const down=fixture({outOfService:true}).items.find(({node})=>node.props?.className==='engine-order-disclosure').node.props.children[1];
-  assert.equal(walk(down.type(down.props)).find(({node})=>node.type==='button').node.props.disabled,true);
+  assert.equal(walk(down.type({...down.props,canEdit:true})).find(({node})=>node.type==='button').node.props.disabled,true);
   const member=fixture({canSetup:false}).items.find(({node})=>node.props?.className==='engine-order-disclosure').node;
   assert.match(text(member.props.children[0]),/View first-out engine/);
   const readOnly=member.props.children[1];
