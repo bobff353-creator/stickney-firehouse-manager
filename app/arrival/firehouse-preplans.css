@@ -79,3 +79,46 @@
 @media(max-width:780px){#portal-workspace .arrival-app.sfm-preplans .sfm-directory-heading{flex-wrap:wrap;gap:12px}#portal-workspace .arrival-app.sfm-preplans .sfm-directory h1{font-size:28px}#portal-workspace .arrival-app.sfm-preplans .sfm-toolbar{flex-wrap:wrap;gap:8px}#portal-workspace .arrival-app.sfm-preplans .sfm-search{flex-basis:100%}#portal-workspace .arrival-app.sfm-preplans .sfm-view-toggle{margin-left:auto}#portal-workspace .arrival-app.sfm-preplans .sfm-subbar{flex-wrap:wrap;gap:0}#portal-workspace .arrival-app.sfm-preplans .sfm-status-tabs{width:100%;justify-content:space-between;gap:5px}#portal-workspace .arrival-app.sfm-preplans .sfm-status-tabs button{font-size:14px}#portal-workspace .arrival-app.sfm-preplans .sfm-status-tabs b{font-size:13px}#portal-workspace .arrival-app.sfm-preplans .sfm-list .sfm-card-cover{width:110px}#portal-workspace .arrival-app.sfm-preplans .sfm-list .sfm-card-info h2{font-size:17px}}
 @media(max-width:600px){#portal-workspace .arrival-app.sfm-preplans .sfm-main-nav :is(a,button){flex-direction:column;font-size:14px;gap:3px}#portal-workspace .arrival-app.sfm-preplans .sfm-brand img{width:48px;height:48px}#portal-workspace .arrival-app.sfm-preplans .sfm-brand strong{font-size:20px}#portal-workspace .arrival-app.sfm-preplans .sfm-brand{gap:9px;min-height:72px}#portal-workspace .arrival-app.sfm-preplans .sfm-admin{padding:9px}#portal-workspace .arrival-app.sfm-preplans .sfm-cards{grid-template-columns:1fr;gap:16px}#portal-workspace .arrival-app.sfm-preplans .sfm-actions{width:100%;gap:6px}#portal-workspace .arrival-app.sfm-preplans .sfm-actions .sfm-button{flex:1;padding:10px;font-size:14px}#portal-workspace .arrival-app.sfm-preplans .sfm-header{padding-inline:12px}#portal-workspace .arrival-app.sfm-preplans .sfm-main-nav{gap:3px}#portal-workspace .arrival-app.sfm-preplans .sfm-list .sfm-card-main{flex-direction:column}#portal-workspace .arrival-app.sfm-preplans .sfm-list .sfm-card-cover{width:100%;aspect-ratio:2.4;min-height:0}#portal-workspace .arrival-app.sfm-preplans .sfm-list .sfm-card-info{padding-right:19px}}
 @media print{#portal-workspace .arrival-app.sfm-preplans :is(.sfm-header,.sfm-secondary-nav,.sfm-star,.sfm-card-actions){display:none!important}}
+
+/* The SVG, placement surface and markers all use the same north-up 10:7 frame. */
+#portal-workspace .arrival-app.sfm-preplans {
+  .roof-section, .roof-map {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+  .roof-section {margin-block:16px;padding:clamp(10px,2vw,22px);border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+  .roof-section h3,.roof-section p {margin:0}
+  .roof-toolbar,.roof-dialog-bar,.roof-meta,.roof-row {display:flex;align-items:center;flex-wrap:wrap;gap:10px;justify-content:space-between}
+  .roof-toolbar,.roof-meta,.roof-row small,.roof-coordinates small {font-size:14px;color:var(--muted)}
+  .roof-toolbar strong,.roof-toolbar h3,.roof-meta strong {color:var(--ink)}
+  .roof-meta:empty {display:none}
+  .roof-section .btn,.roof-dialog .btn,.roof-row .icon-button,.roof-row summary {min-height:44px;max-width:100%;white-space:normal}
+  .roof-dialog {width:min(900px,96vw);max-width:96vw;max-height:94dvh;overscroll-behavior:contain;margin:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:0 clamp(12px,2vw,24px) 20px;box-shadow:0 10px 55px #07172966}
+  .roof-dialog::backdrop {background:#071729bd}
+  .roof-dialog-bar {position:sticky;top:0;z-index:10;background:var(--surface);padding:12px 0;margin-bottom:14px;border-bottom:1px solid var(--line);flex-wrap:nowrap}
+  .roof-dialog-bar strong {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .roof-dialog-bar button {flex:none}
+  .roof-coordinates {background:var(--surface-soft);border:1px solid var(--line);border-radius:9px;padding:14px;color:var(--ink);overflow-wrap:anywhere}
+  .roof-coordinates strong,.roof-coordinates small,.roof-row small {display:block}
+  .roof-coordinates strong {font-size:16px;font-variant-numeric:tabular-nums}
+  .site-sketch.roof-surface {width:100%;min-height:0;aspect-ratio:10/7;isolation:isolate;border:0;box-shadow:inset 0 0 0 1px var(--line)}
+  .roof-surface svg {display:block;position:absolute;inset:0;width:100%;height:100%}
+  .site-sketch button.sketch-surface {border:none!important;background:transparent!important;box-shadow:none;padding:0;min-height:0}
+  .roof-cardinal {position:absolute;color:white;background:#0d233be6;border:1px solid #ffffff96;padding:2px 7px;font-weight:800;border-radius:6px;font-size:13px;line-height:18px;pointer-events:none}
+  .roof-N,.roof-S {left:50%;transform:translateX(-50%)}
+  .roof-N {top:5px;color:#ffd15e}
+  .roof-S {bottom:5px}
+  .roof-W,.roof-E {top:50%;transform:translateY(-50%)}
+  .roof-W {left:5px}
+  .roof-E {right:5px}
+  .roof-pin {position:absolute;pointer-events:none;width:12px;height:12px;margin:-6px;border-radius:50%;background:#123752;border:2px solid #fff;box-shadow:0 0 0 1px #123752;z-index:1}
+  .roof-pin b {position:absolute;left:50%;top:50%;color:white;background:#123752;border:1px solid white;white-space:nowrap;font-size:12px;line-height:18px;padding:1px 5px;border-radius:5px}
+  .roof-pin.hazard,.roof-pin.hazard b {background:#9a301e}
+  .roof-row {border-top:1px solid var(--line);padding-block:9px;justify-content:flex-start}
+  .roof-row>div {margin-right:auto}
+  .roof-row details {max-width:100%}
+  .roof-row summary {cursor:pointer;line-height:44px}
+  .roof-row input {width:110px}
+  .roof-map .roof-meta strong {white-space:pre-wrap}
+  @media print {
+    .roof-toolbar button {display:none}
+    .roof-surface {print-color-adjust:exact;break-inside:avoid}
+  }
+}

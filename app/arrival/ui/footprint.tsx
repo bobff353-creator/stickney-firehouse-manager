@@ -25,6 +25,8 @@ import {
   mapBounds,
   inCookCounty,
 } from "../lib/footprint";
+import { roofCenter, type RoofCenter } from "../lib/roof-center";
+import AerialImage, { esriCredit, type AerialSource } from "./aerial-image";
 import { request } from "../lib/client";
 import { Field, Pill } from "./ui";
 type View = { lng: number; lat: number; span: number };
@@ -57,6 +59,7 @@ function initialView(
 function svgPath(rings: Coordinate[][], view: View) {
   const b = mapBounds(view.lng, view.lat, view.span);
   return rings
+    .filter(r=>r.length>0)
     .map(
       (r) =>
         r
@@ -76,13 +79,15 @@ export default function FootprintCapture({
   onChange,
   onPendingChange,
   choicesRef,
+  embedded = false,
 }: {
   value: Footprint | undefined;
   address: string;
   latitude: string;
   longitude: string;
-  onChange: (v: Footprint | undefined) => void;
+  onChange: (v: Footprint | undefined, center?: RoofCenter) => void;
   onPendingChange: (v: boolean) => void;
+  embedded?: boolean;
   choicesRef?: React.Ref<HTMLDivElement>;
 }) {
   const [search, setSearch] = useState(address);
@@ -107,6 +112,7 @@ export default function FootprintCapture({
   const [reportedArea, setReportedArea] = useState<number | null>(
     value?.sourceAreaSqFt || null,
   );
+  const [useCenter, setUseCenter] = useState(true);
   const [checked, setChecked] = useState(false);
   const [candidates, setCandidates] = useState<FootprintCandidate[]>([]);
   const [busy, setBusy] = useState(false);
@@ -114,14 +120,14 @@ export default function FootprintCapture({
   const [error, setError] = useState("");
   const [lookupError, setLookupError] = useState("");
   const [limited, setLimited] = useState(false);
-  const [imageLoaded, setImageLoaded] = useState(false);
+  const [loaded, setLoaded] = useState<{url:string;source:AerialSource}>();
   const [imageError, setImageError] = useState(false);
   const [ringIndex, setRingIndex] = useState(0);
   const svg = useRef<SVGSVGElement>(null);
   const dragging = useRef<{ ring: number; point: number } | null>(null);
   useEffect(() => {
     if (!view || !inCookCounty(view.lng, view.lat)) return;
-    setImageLoaded(false);
+    setChecked(false);
     setImageError(false);
     setLookupBusy(true);
     setLookupError("");
@@ -168,6 +174,12 @@ export default function FootprintCapture({
     ? footprintIssue(rings)
     : "Select a GIS outline, or trace at least three outside corners.";
   const metrics = footprintMetrics(rings);
+  const center = issue ? null : roofCenter(rings);
+  const bounds = view && mapBounds(view.lng, view.lat, view.span);
+  const inView = view && bounds && rings.flat().every(point => {
+    const [x, y] = project(point);
+    return x >= bounds[0] && x <= bounds[2] && y >= bounds[1] && y <= bounds[3];
+  });
   const mapQuery = view
     ? new URLSearchParams({
         lng: String(view.lng),
@@ -176,6 +188,7 @@ export default function FootprintCapture({
         retry: String(retry),
       }).toString()
     : "";
+  const imageLoaded = loaded?.url === mapQuery;
   async function find() {
     setBusy(true);
     setError("");
@@ -257,6 +270,7 @@ export default function FootprintCapture({
     setChecked(false);
   }
   function trace() {
+    if (rings.length && JSON.stringify(rings) !== JSON.stringify(value?.rings || []) && !window.confirm("Start a new trace and discard the unaccepted corners?")) return;
     setRings([[]]);
     setRingIndex(0);
     setMode("trace");
@@ -275,24 +289,24 @@ export default function FootprintCapture({
     setChecked(false);
   }
   function accept() {
-    if (issue || !checked || !imageLoaded) return;
+    if (issue || !checked || !imageLoaded || !inView || !center) return;
     onChange({
       rings: structuredClone(rings),
       source: source === "source-import" ? "traced" : source,
       sourceId,
-      sourceYear: source === "cook-county-2022" ? "2022" : "2025",
+      sourceYear: source === "cook-county-2022" ? "2022" : loaded?.source === "esri" ? "Unknown" : "2025",
       sourceAreaSqFt: reportedArea,
       checked: true,
       checkedAt: new Date().toISOString(),
-    });
+    }, useCenter ? center : undefined);
     setError("");
   }
   return (
     <div className="footprint-capture">
       <div className="outline-intro">
         <div>
-          <h3>Capture outline</h3>
-          <p>Select a GIS outline or trace the outside corners.</p>
+          <h3>Roof outline</h3>
+          <p>Choose the building on the aerial or trace the roof corners in order.</p>
         </div>
         <Pill>Cook County imagery</Pill>
       </div>
@@ -385,7 +399,7 @@ export default function FootprintCapture({
               onClick={trace}
             >
               <PenLine size={16} />
-              Trace new outline
+              Trace roof corners
             </button>
             <button
               className={"btn small " + (mode === "edit" ? "active-tool" : "")}
@@ -414,7 +428,7 @@ export default function FootprintCapture({
               aria-label="North-up aerial map with geographic building outlines"
               role="group"
               onClick={(e) => {
-                if (mode !== "trace") return;
+                if (mode !== "trace" || !imageLoaded) return;
                 const p = toPoint(e.clientX, e.clientY);
                 if (!p) return;
                 setRings((old) =>
@@ -423,18 +437,9 @@ export default function FootprintCapture({
                 setChecked(false);
               }}
             >
-              <image
-                href={"/api/arrival/map/aerial?" + mapQuery}
-                width="1000"
-                height="700"
-                onLoad={() => {
-                  setImageLoaded(true);
-                  setImageError(false);
-                }}
-                onError={() => {
-                  setImageError(true);
-                  setImageLoaded(false);
-                }}
+              <AerialImage key={mapQuery} url={"/api/arrival/map/aerial?" + mapQuery}
+                onReady={source=>{setLoaded({url:mapQuery,source});setImageError(false);}}
+                onFailure={()=>{setImageError(true);setLoaded(undefined);}}
               />
               {mode === "select" &&
                 candidates.map((c, i) => (
@@ -474,6 +479,11 @@ export default function FootprintCapture({
                   pointerEvents="none"
                 />
               )}
+              {mode === "trace" && bounds && rings[ringIndex]?.map((point,index)=>{
+                const [x,y]=project(point);
+                return <rect key={index} x={(x-bounds[0])*1000/view.span-6} y={(bounds[3]-y)*1000/view.span-6}
+                  width="12" height="12" fill="#fff" stroke="#102a43" strokeWidth="2" pointerEvents="none"/>;
+              })}
               {mode === "edit" &&
                 rings.flatMap((ring, ri) =>
                   ring.map((p, pi) => {
@@ -549,7 +559,7 @@ export default function FootprintCapture({
               <div className="map-image-status">
                 {imageError
                   ? "Aerial unavailable. Your saved outline is unchanged; retry or return later."
-                  : "Loading 2025 county aerial…"}
+                  : "Loading aerial…"}
               </div>
             )}
             <div className="map-zoom">
@@ -576,9 +586,21 @@ export default function FootprintCapture({
             </div>
             <span className="north-label">N ↑</span>
             <span className="map-attribution">
-              Cook County GIS · 2025 aerial · 2022 footprints
+              {imageLoaded ? loaded.source === "county" ? "Cook County · 2025 aerial" : esriCredit : ""}
             </span>
           </div>
+          {center && (
+            <label className="check-card roof-coordinates">
+              <input type="checkbox" checked={useCenter} onChange={e=>setUseCenter(e.target.checked)} />
+              <span>
+                <b>Use {center.fallback ? "interior roof point" : "roof center"} for latitude and longitude</b>
+                <strong>{center.latitude}, {center.longitude}</strong>
+                {center.fallback && <small>The center falls outside the roof. These coordinates are inside the outline.</small>}
+                <small>{latitude && longitude ? "Current coordinates " + latitude + ", " + longitude + ". Clear this box to keep them." : "Only applied when you accept this outline."}</small>
+              </span>
+            </label>
+          )}
+          {!issue && !inView && <p role="alert" className="outline-issue">Move or zoom out to see the entire outline before confirming it.</p>}
           <div className="map-pan">
             <span>Move map</span>
             <button
@@ -684,7 +706,7 @@ export default function FootprintCapture({
           </div>
           <p className="field-help">
             {source === "source-import" ? "Imported source outline. Check it against the aerial and current building before accepting it." : source === "cook-county-2022"
-              ? "Selected county GIS outline from 2022 imagery/LiDAR. Check it against the 2025 aerial and current site."
+              ? "Selected county GIS outline from 2022 imagery/LiDAR. Check it against the aerial and current site."
               : "Traced or edited from the aerial. Roof overhangs and imagery can affect the estimate."}{" "}
             Ground footprint is not total floor area, usable area, or a survey
             measurement.
@@ -827,21 +849,21 @@ export default function FootprintCapture({
           </label>
           <button
             className="btn primary"
-            disabled={!!issue || !checked || !imageLoaded}
+            disabled={!!issue || !checked || !imageLoaded || !inView || !center}
             onClick={accept}
           >
             <Check size={17} />
-            Use this outline in the working copy
+            {useCenter ? "Use outline and coordinates" : "Use outline only"}
           </button>
           {value && (
             <p className="field-help">
-              A checked outline is already in this working copy. Choosing a
+              An outline is already in this working copy. Choosing a
               replacement only takes effect when you use it above.
             </p>
           )}
         </>
       )}
-      {value && (
+      {value && !embedded && (
         <button
           className="text-button muted"
           onClick={() => {
@@ -854,7 +876,7 @@ export default function FootprintCapture({
         </button>
       )}
       <p className="field-help">
-        Sources:{" "}
+        Map sources ·{" "}
         <a
           href="https://gis.cookcountyil.gov/traditional/rest/services/buildingFootprint_2022/MapServer/0"
           target="_blank"
@@ -870,8 +892,7 @@ export default function FootprintCapture({
         >
           2025 county aerials
         </a>
-        . Address search uses the U.S. Census geocoder. These are reference
-        datasets, not live conditions.
+         · Esri World Imagery backup. Verify current conditions on site.
       </p>
     </div>
   );

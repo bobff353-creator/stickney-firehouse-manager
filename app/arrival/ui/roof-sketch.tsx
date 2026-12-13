@@ -1,0 +1,634 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { Layers, PenLine, Trash2, Undo2, X } from "lucide-react";
+import type { PlanData } from "../lib/preplan";
+import {
+  bearings,
+  buildingSides,
+  positionPin,
+  sketchFrame,
+  visiblePosition,
+  type Position,
+  type SketchFrame,
+  type SketchPin,
+} from "../lib/site-sketch";
+import { roofCenter } from "../lib/roof-center";
+import AerialImage, { esriCredit, type AerialSource } from "./aerial-image";
+import FootprintCapture from "./footprint";
+import { Field } from "./ui";
+
+type Props = { plan: PlanData; change: (fields: Partial<PlanData>) => void };
+
+function OutlineDialog({ plan, change, close }: Props & { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  useEffect(() => {
+    if (!pending) return;
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pending]);
+  function cancel() {
+    if (
+      !pending ||
+      window.confirm(
+        "Discard unaccepted outline changes? Your saved outline will stay in place.",
+      )
+    )
+      close();
+  }
+  return (
+    <dialog
+      className="roof-dialog"
+      ref={dialog}
+      aria-label="Trace roof outline"
+      onCancel={(e) => {
+        e.preventDefault();
+        cancel();
+      }}
+    >
+      <div className="roof-dialog-bar">
+        <strong>{plan.name || plan.address || "Trace roof outline"}</strong>
+        <button type="button" className="btn small" onClick={cancel}>
+          <X size={16} /> Cancel
+        </button>
+      </div>
+      <FootprintCapture
+        embedded
+        value={plan.footprint}
+        address={[plan.address, plan.city, plan.region]
+          .filter(Boolean)
+          .join(", ")}
+        latitude={plan.latitude}
+        longitude={plan.longitude}
+        onPendingChange={setPending}
+        onChange={(footprint, center) => {
+          change({
+            footprint,
+            ...(center && {
+              latitude: center.latitude,
+              longitude: center.longitude,
+            }),
+          });
+          close();
+        }}
+      />
+    </dialog>
+  );
+}
+
+function TraceButton({ plan, change }: Props) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="btn primary"
+        onClick={() => setOpen(true)}
+      >
+        <PenLine size={17} />{" "}
+        {plan.footprint ? "Edit or trace roof outline" : "Trace roof outline"}
+      </button>
+      {open && (
+        <OutlineDialog
+          plan={plan}
+          change={change}
+          close={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function Marker({ pos, label }: { pos: Position; label: string }) {
+  return (
+    <span
+      className={"roof-pin" + (label === "Hazard" ? " hazard" : "")}
+      style={{ left: pos.x + "%", top: pos.y + "%" }}
+    >
+      <b
+        style={{
+          transform: `translate(${pos.x < 16 ? "0" : pos.x > 84 ? "-100%" : "-50%"},${pos.y < 18 ? "8px" : "calc(-100% - 8px)"})`,
+        }}
+      >
+        {label}
+      </b>
+    </span>
+  );
+}
+
+function RoofMap({
+  plan,
+  frame,
+  location = false,
+  placing,
+  place,
+}: {
+  plan: PlanData;
+  frame: NonNullable<SketchFrame>;
+  location?: boolean;
+  placing?: string;
+  place?: (p: Position) => void;
+}) {
+  const [aerial, setAerial] = useState(true);
+  const [loaded, setLoaded] = useState<{ url: string; source: AerialSource }>();
+  const [failed, setFailed] = useState("");
+  const show = aerial && frame.aerial && failed !== frame.aerial;
+  const sides = buildingSides(plan.frontFacing);
+  const a = plan.aSidePoint && frame.position(plan.aSidePoint);
+  const aVisible = a && a.x >= 0 && a.x <= 100 && a.y >= 0 && a.y <= 100;
+  return (
+    <div className="roof-map">
+      <div className="roof-toolbar">
+        <strong>
+          ↑ True north ·{" "}
+          {plan.footprint?.checked
+            ? "Checked outline"
+            : "Imported outline · verify"}
+        </strong>
+        {frame.aerial && (
+          <button
+            type="button"
+            className="btn small"
+            aria-pressed={!!show}
+            onClick={() => {
+              setAerial(!show);
+              setFailed("");
+            }}
+          >
+            <Layers size={16} />
+            {show ? "Outline only" : failed ? "Retry aerial" : "Show aerial"}
+          </button>
+        )}
+      </div>
+      {failed && failed === frame.aerial && (
+        <p role="status">Aerial unavailable. Showing the saved outline.</p>
+      )}
+      <div
+        className={"site-sketch roof-surface" + (placing ? " placing" : "")}
+        role="group"
+        aria-label="North-up roof outline"
+      >
+        <svg
+          viewBox="0 0 1000 700"
+          role="img"
+          aria-label="Geographic roof outline with true north up"
+        >
+          {show && frame.aerial && (
+            <AerialImage
+              key={frame.aerial}
+              url={frame.aerial}
+              onReady={(source) => setLoaded({ url: frame.aerial!, source })}
+              onFailure={() => setFailed(frame.aerial!)}
+            />
+          )}
+          <path
+            d={frame.path}
+            fillRule="evenodd"
+            fill={show ? "#ffd4473d" : "#e4b64155"}
+            stroke="#132f48"
+            strokeWidth={6}
+            vectorEffect="non-scaling-stroke"
+          />
+          <path
+            d={frame.path}
+            fill="none"
+            stroke="#ffcd4b"
+            strokeWidth={3}
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        {["N", "E", "S", "W"].map((d) => (
+          <span key={d} className={"roof-cardinal roof-" + d}>
+            {d === "N" ? "↑ N" : d}
+          </span>
+        ))}
+        {a && aVisible && <Marker pos={a} label="A" />}
+        {!location &&
+          plan.pins.map((pin) => {
+            const pos = visiblePosition(frame, pin);
+            return pos && <Marker key={pin.id} pos={pos} label={pin.label} />;
+          })}
+        {place && <Placement label={placing} place={place} />}
+      </div>
+      <div className="roof-meta">
+        {show && (
+          <span>
+            {loaded?.url !== frame.aerial
+              ? "Loading aerial…"
+              : loaded.source === "county"
+                ? "Cook County · 2025 aerial"
+                : esriCredit}
+          </span>
+        )}
+        {a && (
+          <span>
+            {aVisible
+              ? "A · recorded Side A point"
+              : "Recorded Side A point is outside this view"}
+          </span>
+        )}
+        {sides.length > 0 && (
+          <strong>
+            {sides.map((s) => s.side + " · " + s.direction).join("    |    ")}
+          </strong>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function LocationOutline({ plan, change }: Props) {
+  const frame = sketchFrame(plan.footprint);
+  const center = plan.footprint && roofCenter(plan.footprint.rings);
+  const applied =
+    center &&
+    center.latitude === plan.latitude &&
+    center.longitude === plan.longitude;
+  return (
+    <section className="roof-section">
+      <div className="roof-toolbar">
+        <h3>Roof outline</h3>
+        <TraceButton plan={plan} change={change} />
+      </div>
+      {!frame && (
+        <p>
+          Trace the roof on the aerial or select a county outline to fill in
+          latitude and longitude.
+        </p>
+      )}
+      {frame && <RoofMap plan={plan} frame={frame} location />}
+      {center && (
+        <div className="roof-toolbar roof-coordinates">
+          <div>
+            <b>{center.fallback ? "Interior roof point" : "Roof center"}</b>
+            <strong>
+              {center.latitude}, {center.longitude}
+            </strong>
+            {center.fallback && (
+              <small>
+                The center falls outside the roof. The coordinates are inside
+                the outline.
+              </small>
+            )}
+            {applied ? (
+              <small>Used for this preplan’s latitude and longitude</small>
+            ) : (
+              plan.latitude &&
+              plan.longitude && (
+                <small>
+                  Current coordinates {plan.latitude}, {plan.longitude}
+                </small>
+              )
+            )}
+          </div>
+          {!applied && plan.footprint?.checked && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                change({
+                  latitude: center.latitude,
+                  longitude: center.longitude,
+                })
+              }
+            >
+              Use these coordinates
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Placement({
+  label,
+  place,
+}: {
+  label?: string;
+  place: (p: Position) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="sketch-surface"
+      disabled={!label}
+      aria-label={
+        label
+          ? "Place " + label + " on sketch. Keyboard places at center."
+          : "Select a symbol to add to the sketch"
+      }
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        const percent = (v: number) => Math.max(0, Math.min(100, v * 100));
+        place(
+          e.detail === 0
+            ? { x: 50, y: 50 }
+            : {
+                x: percent((e.clientX - r.left) / r.width),
+                y: percent((e.clientY - r.top) / r.height),
+              },
+        );
+      }}
+    />
+  );
+}
+
+function RelativeSketch({
+  pins,
+  placing,
+  place,
+}: {
+  pins: SketchPin[];
+  placing?: string;
+  place?: (p: Position) => void;
+}) {
+  return (
+    <>
+      <p className="field-help">
+        Relative sketch · A side at bottom · no compass orientation
+      </p>
+      <div
+        className={"site-sketch" + (placing ? " placing" : "")}
+        role="group"
+        aria-label="Relative site sketch"
+      >
+        <div className="sketch-building">
+          BUILDING<span>Not to scale</span>
+        </div>
+        <span className="sketch-side side-a">A · FRONT</span>
+        <span className="sketch-side side-b">B</span>
+        <span className="sketch-side side-c">C · REAR</span>
+        <span className="sketch-side side-d">D</span>
+        {place && <Placement label={placing} place={place} />}
+        <div className="sketch-pins">
+          {pins.map((mark) => (
+            <span
+              key={mark.id}
+              className={
+                "sketch-pin " + (mark.label === "Hazard" ? "hazard" : "")
+              }
+              style={{ left: mark.x + "%", top: mark.y + "%" }}
+            >
+              {mark.label}
+            </span>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function Sketch({
+  plan,
+  change,
+}: {
+  plan: PlanData;
+  change?: Props["change"];
+}) {
+  const frame = sketchFrame(plan.footprint);
+  const legacy = plan.pins.filter((p) => !p.point);
+  const [tool, setTool] = useState("");
+  const [moving, setMoving] = useState("");
+  const selected = plan.pins.find((p) => p.id === moving);
+  const placing = selected?.label || tool;
+  function pins(next: SketchPin[]) {
+    change?.({ pins: next });
+    setTool("");
+    setMoving("");
+  }
+  function place(pos: Position) {
+    if (selected)
+      pins(
+        plan.pins.map((pin) =>
+          pin === selected ? positionPin(pin, frame, pos) : pin,
+        ),
+      );
+    else if (tool)
+      pins([
+        ...plan.pins,
+        positionPin(
+          { id: crypto.randomUUID(), label: tool, ...pos },
+          frame,
+          pos,
+        ),
+      ]);
+  }
+  return (
+    <div className="roof-section">
+      {change && (
+        <>
+          <div className="roof-toolbar">
+            <h3>Site sketch</h3>
+            <TraceButton plan={plan} change={change} />
+          </div>
+          {frame && (
+            <Field label="Side A faces outward toward">
+              <select
+                value={plan.frontFacing || ""}
+                onChange={(e) =>
+                  change({
+                    frontFacing: (e.target.value ||
+                      undefined) as PlanData["frontFacing"],
+                  })
+                }
+              >
+                <option value="">Unknown · select only if confirmed</option>
+                {bearings.map((d, i) => (
+                  <option value={d} key={d}>
+                    {
+                      [
+                        "North",
+                        "Northeast",
+                        "East",
+                        "Southeast",
+                        "South",
+                        "Southwest",
+                        "West",
+                        "Northwest",
+                      ][i]
+                    }
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <div className="sketch-tools">
+            {["FDC", "Key box", "Gas", "Electrical", "Hydrant", "Hazard"].map(
+              (label) => (
+                <button
+                  type="button"
+                  key={label}
+                  className={
+                    "btn small " + (tool === label ? "active-tool" : "")
+                  }
+                  aria-pressed={tool === label}
+                  disabled={plan.pins.length >= 60}
+                  onClick={() => {
+                    setMoving("");
+                    setTool(tool === label ? "" : label);
+                  }}
+                >
+                  {label}
+                </button>
+              ),
+            )}
+          </div>
+          <div className="roof-toolbar" role="status">
+            {placing ? (
+              <>
+                Tap the sketch to {selected ? "move" : "place"} {placing}.
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    setMoving("");
+                    setTool("");
+                  }}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : plan.pins.length >= 60 ? (
+              "60 symbols added. Remove a symbol to add another."
+            ) : (
+              "Choose a symbol, then tap its approximate location."
+            )}
+          </div>
+        </>
+      )}
+      {frame && (
+        <RoofMap
+          plan={plan}
+          frame={frame}
+          placing={placing}
+          place={change ? place : undefined}
+        />
+      )}
+      {frame && legacy.length > 0 && (
+        <p>
+          Older symbols are shown separately below. Their diagram positions have
+          no map coordinates.
+        </p>
+      )}
+      {(!frame || legacy.length > 0) && (
+        <RelativeSketch
+          pins={legacy}
+          placing={frame ? undefined : placing}
+          place={!frame && change ? place : undefined}
+        />
+      )}
+      {change && plan.pins.length > 0 && (
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => pins(plan.pins.slice(0, -1))}
+        >
+          <Undo2 size={16} />
+          Undo last symbol
+        </button>
+      )}
+      {plan.pins.length > 0 && (
+        <div className="roof-list">
+          {plan.pins.map((mark) => {
+            const pos = visiblePosition(frame, mark);
+            return (
+              <div key={mark.id} className="roof-row">
+                <div>
+                  <b>{mark.label}</b>
+                  <small>
+                    {!mark.point
+                      ? "Relative sketch"
+                      : pos
+                        ? "Approximate position"
+                        : "Outside current view · check location"}
+                  </small>
+                </div>
+                {change && (
+                  <>
+                    {pos && (
+                      <details>
+                        <summary>Edit position</summary>
+                        {(["x", "y"] as const).map((axis) => (
+                          <Field
+                            key={axis}
+                            label={axis === "x" ? "% from left" : "% from top"}
+                          >
+                            <input
+                              aria-label={
+                                (axis === "x" ? "Horizontal" : "Vertical") +
+                                " position of " +
+                                mark.label
+                              }
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="any"
+                              value={Number(pos[axis].toFixed(3))}
+                              onChange={(e) =>
+                                pins(
+                                  plan.pins.map((p) =>
+                                    p === mark
+                                      ? positionPin(p, frame, {
+                                          ...pos,
+                                          [axis]: Math.min(
+                                            100,
+                                            Math.max(0, Number(e.target.value)),
+                                          ),
+                                        })
+                                      : p,
+                                  ),
+                                )
+                              }
+                            />
+                          </Field>
+                        ))}
+                      </details>
+                    )}
+                    {(frame || !mark.point) && (
+                      <button
+                        type="button"
+                        className="btn small"
+                        onClick={(e) => {
+                          setMoving(mark.id);
+                          setTool("");
+                          e.currentTarget
+                            .closest(".roof-section")
+                            ?.querySelector(".site-sketch")
+                            ?.scrollIntoView({ block: "center" });
+                        }}
+                      >
+                        {frame && !mark.point ? "Place on outline" : "Move"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={"Remove " + mark.label + " symbol"}
+                      onClick={() => pins(plan.pins.filter((x) => x !== mark))}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {!change && !plan.pins.length && <p>No sketch symbols added.</p>}
+      <p className="field-help">
+        Verify symbols against written locations and current site conditions.
+      </p>
+    </div>
+  );
+}

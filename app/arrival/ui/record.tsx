@@ -29,11 +29,12 @@ import {useArrivalAccess} from "../access";
 import { request } from "../lib/client";
 import type { Observation } from "../lib/observations";
 import { ObservationList } from "./observation";
+import { Sketch } from "./roof-sketch";
 import { FootprintReadout } from "./footprint";
 import StreetView from "./street-view";
 import {ImportedSource,HydrantLibrary} from "./import-tools";
 import { BuildingDetailReadout } from "./record-deep";
-import { Pill, Field, Blueprint } from "./ui";
+import { Pill, Field } from "./ui";
 import { downloadJson, saveOffline } from "../lib/device";
 import {preplanDetailDestination} from '../lib/edit-navigation';
 export default function RecordView({
@@ -526,73 +527,25 @@ export default function RecordView({
             <div className="panel-title">
               <div>
                 <h2>Site reference</h2>
-                <p>Relative sketch · not to scale · A side at bottom</p>
               </div>
               <button className="text-button" onClick={() => setTab("photos")}>
                 Photos & plans <ArrowRight size={16} />
               </button>
             </div>
-            <div className="site-reference">
-              <div className="site-sketch">
-                <div className="sketch-building">
-                  {p.name}
-                  <span>Not a geographic footprint</span>
-                </div>
-                <span className="sketch-side side-a">A · FRONT</span>
-                <span className="sketch-side side-b">B</span>
-                <span className="sketch-side side-c">C · REAR</span>
-                <span className="sketch-side side-d">D</span>
-                {p.pins.map((mark) => (
-                  <span
-                    className={
-                      "sketch-pin " + (mark.label === "Hazard" ? "hazard" : "")
-                    }
-                    key={mark.id}
-                    style={{ left: mark.x + "%", top: mark.y + "%" }}
-                  >
-                    {mark.label}
-                  </span>
-                ))}
-                {!p.pins.length && (
-                  <span className="sketch-empty">
-                    No relative symbols added
-                  </span>
-                )}
-              </div>
-              <div className="site-reference-list">
-                <h3>Sketch symbols</h3>
-                {p.pins.length ? (
-                  p.pins.map((m, i) => (
-                    <p key={m.id}>
-                      <b>{String(i + 1).padStart(2, "0")}</b> {m.label}
-                      <small>
-                        {Math.round(m.x)}% from left · {Math.round(m.y)}% from
-                        top
-                      </small>
-                    </p>
-                  ))
-                ) : (
-                  <p>No sketch symbols. Use the written locations above.</p>
-                )}
-                <p className="field-help">
-                  Symbol positions are diagram coordinates. They do not
-                  establish geographic locations.
-                </p>
-                {p.latitude && p.longitude && (
-                  <a
-                    className="btn"
-                    href={
-                      "https://www.google.com/maps/search/?api=1&query=" +
-                      encodeURIComponent(p.latitude + "," + p.longitude)
-                    }
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <MapPin size={16} /> Open recorded coordinates
-                  </a>
-                )}
-              </div>
-            </div>
+            <Sketch plan={p}/>
+            {p.latitude && p.longitude && (
+              <a
+                className="btn"
+                href={
+                  "https://www.google.com/maps/search/?api=1&query=" +
+                  encodeURIComponent(p.latitude + "," + p.longitude)
+                }
+                target="_blank"
+                rel="noreferrer"
+              >
+                <MapPin size={16} /> Open recorded coordinates
+              </a>
+            )}
           </section>
         </>
       )}

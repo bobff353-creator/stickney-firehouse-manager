@@ -6,7 +6,7 @@ import type {HydrantRecord} from './hydrant-activity.ts';
 import {isOperationallyVisible,lifecycleState} from '../../preplans/domain.ts';
 export type NativeOperational={constructionProfile?:Record<string,unknown>;occupancyProfile?:Record<string,unknown>;levels?:{id:string;name:string}[];alerts?:{title:string;message:string;archived?:number;effectiveAt?:string;expiresAt?:string;expirationAction?:"hide"|"mark_expired"|"require_verification"}[];[key:string]:unknown};
 type Photo={id:string;side:string;filename:string;caption:string;featureId?:string|null};
-export type NativePlan={id:string;businessName:string;address:string;publicationStatus:string;updatedAt:string;updatedBy:string;latitude:number;longitude:number;footprint:{lat:number;lng:number}[];contactInfo:string;construction:string;accessInfo:string;floorCount:number;constructionType:string;alarmSystem:string;knoxBox:string;riser:string;fdc:string;sprinklerSystem:string;photos:Photo[];features:{id:string;featureType:string;label:string;details:string;serviceStatus:string}[];fieldInfo?:{record:{hydrants?:{id:string}[];building?:Record<string,unknown>;highHazardDescription?:string};reviewNotes:string}[]};
+export type NativePlan={aSideLatitude?:number|null;aSideLongitude?:number|null;id:string;businessName:string;address:string;publicationStatus:string;updatedAt:string;updatedBy:string;latitude:number;longitude:number;footprint:{lat:number;lng:number}[];contactInfo:string;construction:string;accessInfo:string;floorCount:number;constructionType:string;alarmSystem:string;knoxBox:string;riser:string;fdc:string;sprinklerSystem:string;photos:Photo[];features:{id:string;featureType:string;label:string;details:string;serviceStatus:string}[];fieldInfo?:{record:{hydrants?:{id:string}[];building?:Record<string,unknown>;highHazardDescription?:string};reviewNotes:string}[]};
 export type NativeHydrant={id:string;hydrantNumber:string;address:string;latitude:number;longitude:number;serviceStatus:string;reportedFlow?:number|null;reportedFlowDate?:string|null;updatedAt?:string;notes:string;flushes:{id:string;flushedAt:string;notes:string}[];flowTests:{availableFlow:number;testedAt:string}[]};
 export type NativeImport={id:string;businessName:string;address:string;status:string;linkedPreplanId:string|null;geocodeNote:string;sourcePayload?:Record<string,unknown>};
 export type Asset={id:string;preplanId:string;filename:string;caption:string;contentType:string;sizeBytes:number};
@@ -41,7 +41,12 @@ export function toArrival(row:NativePlan & {operational?:NativeOperational},asse
   const alerts=row.operational?.alerts?.filter(alert=>!alert.archived&&isOperationallyVisible(alert))||[];
   if(alerts.length){p.hazardNotes=[p.hazardNotes,...alerts.map(alert=>`${alert.title}: ${alert.message}${lifecycleState(alert)==="expired"?" · expired / verify":""}`)].filter(Boolean).join("\n");p.hazardStatus="Present";}
   for(const [nativeType,key] of [["gas","gas"],["electric","electric"]] as const){const feature=row.features.find(feature=>feature.featureType===nativeType);if(feature)p.systems[key]={answer:"Yes",location:[feature.label,feature.details].filter(Boolean).join(" · ")||"Saved mapped location · see Stickney source",status:feature.serviceStatus==="out_of_service"?"Out of service":"Not checked"};}
-  if(row.footprint.length>=3)p.footprint={rings:[row.footprint.map(point=>[point.lng,point.lat])],source:"source-import",sourceId:row.id,sourceYear:"Unknown",checkedAt:null,checked:false,sourceAreaSqFt:null};
+  // GIS rings can include a closing copy of the first vertex. Arrival closes rings itself.
+  const ring=row.footprint.map(({lng,lat}):[number,number]=>[lng,lat]);
+  if(ring.length>3 && ring[0][0]===ring.at(-1)![0] && ring[0][1]===ring.at(-1)![1]) ring.pop();
+  if(ring.length>=3)p.footprint={rings:[ring],source:"source-import",sourceId:row.id,sourceYear:"Unknown",checkedAt:null,checked:false,sourceAreaSqFt:null};
+  if(row.aSideLatitude!=null && row.aSideLongitude!=null && Math.abs(row.aSideLatitude)<=85 && Math.abs(row.aSideLongitude)<=180)
+    p.aSidePoint=[row.aSideLongitude,row.aSideLatitude];
   const status=row.publicationStatus==="published"?"published":row.publicationStatus==="in_review"?"review":"draft";
   return {id:row.id,name:p.name,address:p.address,working:p,published:status==="published"?p:null,status,revision:1,publishedRevision:status==="published"?1:null,publishedAt:null,updatedAt:row.updatedAt,createdAt:row.updatedAt};
 }

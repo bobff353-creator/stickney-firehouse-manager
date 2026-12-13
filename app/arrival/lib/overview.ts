@@ -1,3 +1,4 @@
+import { roofCenter } from './roof-center.ts';
 import type { PlanData, PlanRecord } from './preplan';
 import type { HydrantRecord } from './hydrant-activity';
 export type MapView = { lat: number; lng: number; zoom: number };
@@ -6,8 +7,8 @@ export type OverviewState = { mode: 'map'|'list'; basemap:Basemap; query: string
 export const initialOverview: OverviewState = {mode:'map',basemap:'street',query:'',filter:'all',buildings:true,hydrants:true,selected:null};
 export type MapItem = {id:string;kind:'building'|'hydrant';name:string;address:string;position:[number,number]|null;status:string;plan?:PlanRecord;hydrant?:HydrantRecord};
 export function planPosition(p:PlanData):[number,number]|null {
-  const ring=p.footprint?.rings[0];
-  if(ring?.length){const xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]);return [(Math.min(...ys)+Math.max(...ys))/2,(Math.min(...xs)+Math.max(...xs))/2];}
+  const center=p.footprint && roofCenter(p.footprint.rings);
+  if(center)return [center.point[1],center.point[0]];
   if(!p.latitude.trim()||!p.longitude.trim())return null;
   const lat=Number(p.latitude),lng=Number(p.longitude);
   return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=85&&Math.abs(lng)<=180?[lat,lng]:null;

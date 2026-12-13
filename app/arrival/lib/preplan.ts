@@ -1,5 +1,6 @@
 import { z } from "zod";
-import {footprintSchema} from './footprint.ts';
+import { bearings } from './site-sketch.ts';
+import {coordinateSchema, footprintSchema} from './footprint.ts';
 export const tri = z.enum(["", "Yes", "No", "Unknown"]);
 export const systemKeys = [
   "sprinklers",
@@ -93,6 +94,8 @@ export const photoSchema = z.object({
 export const planSchema = z.object({
   imported:z.object({recordId:z.string().max(100),sources:z.array(z.string().max(100)).max(10),importedAt:z.string(),linkedHydrantIds:z.array(z.string().max(100)).max(100)}).optional(),
   footprint:footprintSchema.optional(),
+  aSidePoint: coordinateSchema.optional(),
+  frontFacing: z.enum(bearings).optional(),
   scope: z.enum(["quick", "full"]).optional(),
   details: detailSchema.optional(),
   name: z.string().trim().max(200),
@@ -135,6 +138,7 @@ export const planSchema = z.object({
       z.object({
         id: z.string().max(100),
         label: z.string().max(100),
+        point: coordinateSchema.optional(),
         x: z.number().min(0).max(100),
         y: z.number().min(0).max(100),
       }),

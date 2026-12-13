@@ -12,8 +12,6 @@ import {
   MapPin,
   Plus,
   Save,
-  Trash2,
-  Undo2,
   X,
 } from "lucide-react";
 import {
@@ -27,6 +25,7 @@ import {
   chicagoDate,
   answered,
 } from "../lib/preplan";
+import { LocationOutline, Sketch } from "./roof-sketch";
 import { Choices, Field, Pill, StepHint } from "./ui";
 import { request } from "../lib/client";
 import { downloadJson } from "../lib/device";
@@ -73,7 +72,6 @@ export default function Editor({
   const [error, setError] = useState("");
   const [cloudSaved, setCloudSaved] = useState(false);
   const [localStatus, setLocalStatus] = useState("");
-  const [pin, setPin] = useState("");
   const [uploadSide, setUploadSide] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
   const fields = useRef<HTMLFieldSetElement>(null);
@@ -141,6 +139,11 @@ export default function Editor({
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
   }, [cloudSaved, localAvailable]);
+  function changeSite(fields: Partial<PlanData>) {
+    setCloudSaved(false);
+    setDraft(current => ({ ...current, data: { ...current.data, ...fields } }));
+    showError("");
+  }
   function update<K extends keyof PlanData>(key: K, value: PlanData[K]) {
     setCloudSaved(false);
     setDraft((v) => ({ ...v, data: { ...v.data, [key]: value } }));
@@ -408,7 +411,7 @@ export default function Editor({
             <p>
               {
                 [
-                  "Start with the address on the building. No outline or map work required.",
+                  "Confirm the address. You can trace the roof to set the building coordinates.",
                   "Tap an occupancy, then record the details you know.",
                   "Use short, recognizable directions. Unknown is better than a guess.",
                   "Tap one answer for each system. Record locations when present.",
@@ -510,9 +513,10 @@ export default function Editor({
                     onChange={(e) => update("visited", e.target.value)}
                   />
                 </Field>
+                <LocationOutline plan={p} change={changeSite}/>
                 <details className="optional">
                   <summary>
-                    <MapPin size={17} /> Add map coordinates{" "}
+                    <MapPin size={17} /> Enter or edit map coordinates{" "}
                     <span>Optional</span>
                   </summary>
                   <p>
@@ -981,194 +985,7 @@ export default function Editor({
                       </div>
                     ))}
                 </details>
-                <div className="section-rule">
-                  <span>RELATIVE SITE SKETCH · OPTIONAL</span>
-                </div>
-                <p className="field-help">
-                  This is a diagram, not a geographic map. A side is at the
-                  bottom. Choose a symbol, then tap its approximate location.
-                  Use the location fields for directions.
-                </p>
-                <div className="sketch-tools">
-                  {[
-                    "FDC",
-                    "Key box",
-                    "Gas",
-                    "Electrical",
-                    "Hydrant",
-                    "Hazard",
-                  ].map((label) => (
-                    <button
-                      type="button"
-                      className={
-                        "btn small " + (pin === label ? "active-tool" : "")
-                      }
-                      key={label}
-                      aria-pressed={pin === label}
-                      onClick={() => setPin(pin === label ? "" : label)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div
-                  className={"site-sketch " + (pin ? "placing" : "")}
-                  role="group"
-                  aria-label="Relative site sketch"
-                >
-                  <div className="sketch-building">
-                    BUILDING<span>Not to scale</span>
-                  </div>
-                  <span className="sketch-side side-a">A · FRONT</span>
-                  <span className="sketch-side side-b">B</span>
-                  <span className="sketch-side side-c">C · REAR</span>
-                  <span className="sketch-side side-d">D</span>
-                  <button
-                    type="button"
-                    className="sketch-surface"
-                    aria-label={
-                      pin
-                        ? "Place " + pin + " in center of sketch"
-                        : "Select a symbol to add to the sketch"
-                    }
-                    disabled={!pin}
-                    onClick={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      update("pins", [
-                        ...p.pins,
-                        {
-                          id: crypto.randomUUID(),
-                          label: pin,
-                          x:
-                            e.detail === 0
-                              ? 50
-                              : Math.max(
-                                  2,
-                                  Math.min(
-                                    98,
-                                    ((e.clientX - rect.left) / rect.width) *
-                                      100,
-                                  ),
-                                ),
-                          y:
-                            e.detail === 0
-                              ? 50
-                              : Math.max(
-                                  2,
-                                  Math.min(
-                                    98,
-                                    ((e.clientY - rect.top) / rect.height) *
-                                      100,
-                                  ),
-                                ),
-                        },
-                      ]);
-                      setPin("");
-                    }}
-                  />
-                  <div className="sketch-pins">
-                    {p.pins.map((mark) => (
-                      <span
-                        className={
-                          "sketch-pin " +
-                          (mark.label === "Hazard" ? "hazard" : "")
-                        }
-                        key={mark.id}
-                        style={{ left: mark.x + "%", top: mark.y + "%" }}
-                      >
-                        {mark.label}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="sketch-footer">
-                  <span>
-                    {pin
-                      ? "Tap the sketch to place " + pin
-                      : "Select a symbol above to add a location."}
-                  </span>
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={!p.pins.length}
-                    onClick={() => update("pins", p.pins.slice(0, -1))}
-                  >
-                    <Undo2 size={16} /> Undo last
-                  </button>
-                </div>
-                {p.pins.length > 0 && (
-                  <details className="optional">
-                    <summary>
-                      Edit symbol positions <span>Keyboard accessible</span>
-                    </summary>
-                    {p.pins.map((mark) => (
-                      <div key={mark.id} className="pin-edit">
-                        <b>{mark.label}</b>
-                        <Field label={"Horizontal position of " + mark.label}>
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            value={Math.round(mark.x)}
-                            onChange={(e) =>
-                              update(
-                                "pins",
-                                p.pins.map((x) =>
-                                  x.id === mark.id
-                                    ? {
-                                        ...x,
-                                        x: Math.max(
-                                          0,
-                                          Math.min(100, Number(e.target.value)),
-                                        ),
-                                      }
-                                    : x,
-                                ),
-                              )
-                            }
-                          />
-                        </Field>
-                        <Field label={"Vertical position of " + mark.label}>
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            value={Math.round(mark.y)}
-                            onChange={(e) =>
-                              update(
-                                "pins",
-                                p.pins.map((x) =>
-                                  x.id === mark.id
-                                    ? {
-                                        ...x,
-                                        y: Math.max(
-                                          0,
-                                          Math.min(100, Number(e.target.value)),
-                                        ),
-                                      }
-                                    : x,
-                                ),
-                              )
-                            }
-                          />
-                        </Field>
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={"Remove " + mark.label + " symbol"}
-                          onClick={() =>
-                            update(
-                              "pins",
-                              p.pins.filter((x) => x.id !== mark.id),
-                            )
-                          }
-                        >
-                          <Trash2 size={17} />
-                        </button>
-                      </div>
-                    ))}
-                  </details>
-                )}
+                <Sketch plan={p} change={changeSite}/>
               </>
             )}
             {step === 5 && (

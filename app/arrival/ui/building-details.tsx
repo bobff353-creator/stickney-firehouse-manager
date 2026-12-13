@@ -99,7 +99,7 @@ export default function BuildingDetailEditor({
   async function persist() {
     if (outlinePending)
       throw new Error(
-        "Use this outline in the working copy, or discard outline changes, before saving.",
+        "Accept the outline or discard outline changes before saving.",
       );
     const parsed = planSchema.safeParse(p);
     if (!parsed.success)
@@ -217,7 +217,7 @@ export default function BuildingDetailEditor({
           <strong>Choose what to do with your outline edits</strong>
           <p>
             To keep the edits, check the outline against the aerial and select
-            “Use this outline in the working copy.” If the aerial is unavailable,
+            “Use outline and coordinates” or “Use outline only.” If the aerial is unavailable,
             try “Retry aerial.” To leave with your previous outline, select
             “Discard outline changes.” Then choose “Keep on this device &amp; exit.”
           </p>
@@ -396,7 +396,7 @@ export default function BuildingDetailEditor({
               address={[p.address, p.city, p.region].filter(Boolean).join(", ")}
               latitude={p.latitude}
               longitude={p.longitude}
-              onChange={(v) => change({ footprint: v })}
+              onChange={(v, center) => change({ footprint: v, ...(center && { latitude: center.latitude, longitude: center.longitude }) })}
               onPendingChange={setOutlinePending}
               choicesRef={outlineChoices}
             />
