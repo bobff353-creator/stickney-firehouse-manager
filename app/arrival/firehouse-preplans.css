@@ -217,3 +217,7 @@
     .crew-front,.crew-pin-hit,.crew-side-hit {display:grid!important}
   }
 }
+
+#portal-workspace .arrival-app.sfm-preplans .housing-filter{margin:16px 0}
+#portal-workspace .arrival-app.sfm-preplans .housing-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+#portal-workspace .arrival-app.sfm-preplans .housing-row small{display:block;color:var(--muted)}

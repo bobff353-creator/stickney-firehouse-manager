@@ -12,6 +12,7 @@ type Site = Pick<
 >;
 type Props = { plan: Site; change?: (patch: Partial<PlanData>) => void };
 export function RoofCredit({ id }: { id?: string | null }) {
+  if (id?.startsWith("aerial-")) return <small>Traced from Esri World Imagery · Check roof edges on site.</small>;
   return (
     <small>
       {id?.startsWith("ml-") ? (
@@ -95,6 +96,8 @@ function Lookup({ body, change }: { body: string; change?: Props["change"] }) {
       </p>
     );
   if (!result) return <p role="status">Looking for the roof…</p>;
+  if (result.needsReview)
+    return <p role="status">Roof unconfirmed. Check the address and building on site before tracing.</p>;
   if (!result.roofs.length)
     return <p>No local roof found. Check the address or trace the building.</p>;
   const chosen = selection === null ? null : result.roofs[selection];
@@ -147,12 +150,12 @@ function Lookup({ body, change }: { body: string; change?: Props["change"] }) {
         }
       />
       <div className="roof-toolbar">
-        {chosen && (
+        {chosen && result.roofs.length > 1 && (
           <button type="button" className="btn" onClick={() => select(null)}>
             Choose another roof
           </button>
         )}
-        {(!chosen || !chosen.sourceId?.startsWith("ml-")) && <RoofCredit />}
+        {(!chosen || !chosen.sourceId?.startsWith("ml-")) && <RoofCredit id={chosen?.sourceId} />}
         {(chosen ? [chosen] : result.roofs).some((r) =>
           r.sourceId?.startsWith("ml-"),
         ) && <RoofCredit id="ml-" />}

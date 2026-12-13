@@ -18,13 +18,14 @@ export type RoofLookup = {
   roofs: Footprint[];
   shared: boolean;
   reference?: string;
+  needsReview?: boolean;
 };
 type Site = Pick<
   PlanData,
   "address" | "city" | "region" | "latitude" | "longitude"
 >;
 
-function streetKey(site: Site) {
+export function streetKey(site: Pick<Site, "address" | "city" | "region">) {
   const [street, town, region] = site.address
     .toUpperCase()
     .split(",")
@@ -53,15 +54,72 @@ function streetKey(site: Site) {
     .replace(/ (?:S|W|SOUTH|WEST) /, " ")
     .replace(/ \([AB]\)$/, "")
     .replace(/ (?:AVE|AVENUE|ROAD|RD|ST|STREET|BLVD|AV|PKWY)$/, "")
+    .replace(/ PLACE$/, " PL")
     .replace(/ 39TH$/, " PERSHING");
 }
 const within = (rings: Coordinate[][], pt: Coordinate) =>
   pointInRing(pt, rings[0]) && !rings.slice(1).some((r) => pointInRing(pt, r));
-export function lookupRoofs(data: Catalog, site: Site): RoofLookup {
+// Public address points and north-up polygons. A null entry suppresses neighbor
+// suggestions where site identity or the roof boundary could not be resolved.
+export type RoofReview = Record<
+  string,
+  {
+    anchor: number[];
+    ring: number[][];
+    id?: string;
+  } | null
+>;
+export function lookupRoofs(
+  data: Catalog,
+  site: Site,
+  review?: RoofReview,
+): RoofLookup {
   const key = streetKey(site),
     empty: RoofLookup = { mode: "none", roofs: [], shared: false };
   if (!/^\d{4} [A-Z0-9 ]+$/.test(key)) return empty;
   const exact = data.points[key];
+  if (review && Object.hasOwn(review, key)) {
+    const held = { ...empty, needsReview: true };
+    const entry = review[key];
+    if (
+      !entry ||
+      /\d[a-z]\s|\([ab]\)/i.test(site.address.split(",")[0]) ||
+      [site.city, site.address.split(",")[1]].some(
+        (town) => town?.trim() && town.trim().toLowerCase() !== "stickney",
+      )
+    )
+      return held;
+    const rings = [entry.ring as Coordinate[]];
+    if (
+      footprintIssue(rings) ||
+      !within(rings, entry.anchor as Coordinate) ||
+      exact?.some(([x, y]) => !within(rings, [x, y]))
+    )
+      return held;
+    if (site.latitude.trim() || site.longitude.trim()) {
+      const position: Coordinate = [
+        Number(site.longitude),
+        Number(site.latitude),
+      ];
+      if (!position.every(Number.isFinite) || !within(rings, position))
+        return held;
+    }
+    return {
+      mode: "match",
+      shared: false,
+      roofs: [
+        {
+          rings,
+          source: entry.id ? "area-map" : "traced",
+          sourceId: entry.id ?? "aerial-" + key.replaceAll(" ", "-"),
+          sourceYear: "Unknown",
+          sourceAreaSqFt: null,
+          checked: false,
+          checkedAt: null,
+        },
+      ],
+    };
+  }
   const [num, ...words] = key.split(" ");
   const close = exact
     ? []
@@ -121,17 +179,15 @@ export function lookupRoofs(data: Catalog, site: Site): RoofLookup {
     (a, b) =>
       Number(b === first) - Number(a === first) || byId.get(a)! - byId.get(b)!,
   );
-  const roofs: Footprint[] = sorted
-    .slice(0, 6)
-    .map((id) => ({
-      rings: data.roofs[id],
-      source: "area-map",
-      sourceId: id,
-      sourceYear: "Unknown",
-      sourceAreaSqFt: null,
-      checked: false,
-      checkedAt: null,
-    }));
+  const roofs: Footprint[] = sorted.slice(0, 6).map((id) => ({
+    rings: data.roofs[id],
+    source: "area-map",
+    sourceId: id,
+    sourceYear: "Unknown",
+    sourceAreaSqFt: null,
+    checked: false,
+    checkedAt: null,
+  }));
   if (!roofs.length) return empty;
   return {
     roofs,

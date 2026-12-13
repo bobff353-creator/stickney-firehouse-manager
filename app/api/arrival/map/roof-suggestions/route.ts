@@ -8,6 +8,7 @@ import {
   HttpError,
 } from "@/app/arrival/lib/server";
 import { lookupRoofs, type Catalog } from "@/app/arrival/lib/roof-lookup";
+import review from "@/app/arrival/lib/reviewed-roofs.json";
 import { z } from "zod";
 let catalog: Catalog | undefined;
 const location = z.object({
@@ -29,6 +30,6 @@ export async function POST(req: Request) {
         "utf8",
       ),
     ) as Catalog;
-    return json(lookupRoofs(catalog, parsed.data));
+    return json(lookupRoofs(catalog, parsed.data, review));
   });
 }

@@ -320,7 +320,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
     setRecords((prev) => [r, ...prev.filter((x) => x.id !== r.id)]);
     setCurrent(r);
   }
-  function start() {
+  function start(address = "", local?: Draft) {
     if(!access.has("field_preplans.edit")){notify("Your account has read-only preplan access.");return;}
     if (draft) { notify("Save or keep your current draft and exit before starting another preplan."); setMobileNav(false); return; }
     if (!user) {
@@ -328,11 +328,12 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
       return;
     }
     setCurrent(null);
-    setDraft({
+    setDraft(local ? preplanDetailDraft(local, "Roof outline") : {
       id: crypto.randomUUID(),
       revision: null,
-      kind: "quick",
-      data: { ...blankPlan(), scope: "quick" },
+      kind: address ? "full" : "quick",
+      ...(address ? { detailTarget: "Roof outline" as const } : {}),
+      data: { ...blankPlan(), scope: "quick", ...(address ? {address, name: address, city: "Stickney", region: "IL"} : {}) },
     });
     setMobileNav(false);
   }
@@ -652,13 +653,13 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
                 </section>
               )}
               {page === "overview" && <>
-                <header className="page-heading with-action"><div><h1>Maps & preplans</h1><p>Find a building, open its preplan, then read or update its details.</p></div><div className="action-group"><button className="btn" onClick={()=>navigate('preplans')}>{access.has('field_preplans.edit')?'Find or edit a preplan':'Find a preplan'}</button>{access.has('field_preplans.edit')&&<button className="btn primary" onClick={start}><Plus size={18}/>Add preplan</button>}</div></header>
+                <header className="page-heading with-action"><div><h1>Maps & preplans</h1><p>Find a building, open its preplan, then read or update its details.</p></div><div className="action-group"><button className="btn" onClick={()=>navigate('preplans')}>{access.has('field_preplans.edit')?'Find or edit a preplan':'Find a preplan'}</button>{access.has('field_preplans.edit')&&<button className="btn primary" onClick={()=>start()}><Plus size={18}/>Add preplan</button>}</div></header>
                 <Overview records={records} loading={loading} signedIn={!!user} ownerId={user?.id||""} state={overview} onChange={setOverview} onOpen={r=>open(r)} onObserve={addObservation} workList={hydrantWorkList} onToggleWorkList={user ? changeHydrantWorkList : undefined}/>
                 {localDrafts.length>0&&<div className="resume-strip"><span>{localDrafts.length} saved device {localDrafts.length===1?"draft":"drafts"}</span><button className="btn small" onClick={()=>navigate("preplans")}>Resume draft</button></div>}
               </>}
               {page==="preplans"&&<>
                 {localDrafts.length>0&&<section className="panel device-drafts"><div className="panel-title"><h2>Saved on this device</h2><Pill>{localDrafts.length} drafts</Pill></div>{localDrafts.map(d=><div className="draft-row" key={d.id}><FilePlus2 size={20}/><div><b>{d.data.name||"Untitled field visit"}</b><small>{d.data.address||"Address not entered"} · {draftProgressLabel(d)}</small></div><button className="btn small" disabled={!access.has("field_preplans.edit")} onClick={()=>setDraft(d)}>Resume</button><button className="icon-button" aria-label={"Export draft "+(d.data.name||"Untitled")} onClick={()=>downloadJson(d,"stickney-preplan-draft.json")}><ArrowDownToLine size={17}/></button></div>)}</section>}
-                <PreplanDirectory records={records} sources={sources} sourceError={sourceError} loading={loading} userId={user?.id||""} canEdit={access.has("field_preplans.edit")} query={query} onQuery={setQuery} onOpen={r=>open(r)} onEdit={edit} onRoof={r=>editDetail(r,"Roof outline")} onSource={source=>void openImported(source)} onNew={start} onReview={()=>navigate("review")} onRefresh={()=>void load()}/>{sourcePreview&&<section id="arrival-source-preview" tabIndex={-1} className="panel"><button className="btn" onClick={()=>setSourcePreview(null)}>Close source details</button><ImportedSource recordId={sourcePreview}/></section>}
+                <PreplanDirectory records={records} sources={sources} sourceError={sourceError || loadError} loading={loading} userId={user?.id||""} canEdit={access.has("field_preplans.edit")} query={query} onQuery={setQuery} onOpen={r=>open(r)} onEdit={edit} onRoof={r=>editDetail(r,"Roof outline")} onSource={source=>void openImported(source)} onNew={()=>start()} drafts={localDrafts} onHousing={limited ? undefined : start} onReview={()=>navigate("review")} onRefresh={()=>void load()}/>{sourcePreview&&<section id="arrival-source-preview" tabIndex={-1} className="panel"><button className="btn" onClick={()=>setSourcePreview(null)}>Close source details</button><ImportedSource recordId={sourcePreview}/></section>}
               </>}
               {page==="review"&&<><header className="page-heading with-action"><h1>Review queue</h1><button className="btn" onClick={()=>navigate("preplans")}>Back to preplans</button></header><section className="panel"><p>Review submitted working copies before publishing. Published arrival versions stay available while changes are being reviewed.</p><label className="search-field"><Search size={18}/><input type="search" aria-label="Search review queue" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Find a submitted preplan"/></label>{loading?<p role="status">Loading preplans…</p>:visible.length?<div className="plan-rows">{visible.map(r=><PlanRow key={r.id} record={r} onClick={()=>open(r,true)}/>)}</div>:<Empty title="Nothing waiting for review">Submitted preplans appear here.</Empty>}</section></>}
               {page === "offline" && (

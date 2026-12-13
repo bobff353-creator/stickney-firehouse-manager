@@ -81,3 +81,86 @@ test("bundled public map has no private fields and all candidates enforce geomet
   }
   assert.ok(matched > 0);
 });
+
+const catalog = JSON.parse(
+  readFileSync(new URL("../app/arrival/lib/area-roofs.json", import.meta.url)),
+);
+const review = JSON.parse(
+  readFileSync(
+    new URL("../app/arrival/lib/reviewed-roofs.json", import.meta.url),
+  ),
+);
+const homes = JSON.parse(
+  readFileSync(new URL("../app/arrival/lib/housing.json", import.meta.url)),
+);
+const find = (address, patch = {}) =>
+  lookupRoofs(catalog, { ...site, address, ...patch }, review);
+
+test("reviewed polygons are suggestions, with one address anchor and no preset Side A", () => {
+  for (const [address, item] of Object.entries(review)) {
+    const result = find(address);
+    if (!item) {
+      assert.equal(result.needsReview, true, address);
+      assert.deepEqual(result.roofs, [], address);
+      continue;
+    }
+    assert.equal(result.mode, "match", address);
+    assert.equal(result.roofs.length, 1);
+    const [roof] = result.roofs;
+    assert.equal(roof.checked, false);
+    assert.equal(footprintSchema.safeParse(roof).success, false);
+    const accepted = acceptRoof(roof);
+    assert.ok(footprintSchema.safeParse(accepted.footprint).success, address);
+    assert.equal(accepted.frontWall, undefined);
+    assert.equal(accepted.addressConfirmed, undefined);
+    assert.equal(
+      find(address, {
+        longitude: accepted.longitude,
+        latitude: accepted.latitude,
+      }).mode,
+      "match",
+      address,
+    );
+  }
+});
+test("county housing list only uses apartment or residential condo classes and resolves each address", () => {
+  for (const [key, entry] of Object.entries(homes)) {
+    assert.ok(["211", "299", "314", "315"].includes(entry.code));
+    if (key === "6421 PERSHING") continue; // Existing department outline only
+    assert.deepEqual(
+      find(entry.address).roofs[0]?.rings,
+      [review[key].ring],
+      key,
+    );
+  }
+});
+test("conflicting records, unlocated campus buildings and uncertain roof edges give no suggested neighbors", () => {
+  for (const address of [
+    "3900 S Laramie Ave, Cicero, IL 60804",
+    "3903 Oak Park (B)",
+    "4119A Harlem",
+    "4139 S Harlem Ave",
+    "6441 Pershing Rd",
+    "6721 Pershing",
+    "4323 Harlem",
+    "6805 43rd St",
+  ])
+    assert.equal(find(address).roofs.length, 0);
+  for (const patch of [
+    { city: "Berwyn" },
+    { latitude: "41.810", longitude: "-87.80" },
+    { latitude: "41.810" },
+  ])
+    assert.equal(find("4119 Harlem", patch).roofs.length, 0);
+  assert.equal(find("4119 Harlem").roofs[0].source, "traced");
+  assert.equal(
+    find("4119 Harlem", { latitude: "", longitude: "" }).roofs.length,
+    1,
+  );
+  const bad = structuredClone(review);
+  bad["4119 HARLEM"].anchor = [-87.7, 41.83];
+  assert.equal(
+    lookupRoofs(catalog, { ...site, address: "4119 Harlem" }, bad).roofs.length,
+    0,
+  );
+});

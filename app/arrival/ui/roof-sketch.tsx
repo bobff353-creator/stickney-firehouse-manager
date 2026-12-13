@@ -13,7 +13,7 @@ import {
 } from "../lib/site-sketch";
 import { exteriorWalls, pickFront, roofSides } from "../lib/roof-sides";
 import RoofSuggestion, {RoofCredit} from "./roof-suggestion";
-import {acceptRoof} from "../lib/roof-lookup";
+import {acceptRoof, streetKey} from "../lib/roof-lookup";
 import { roofCenter } from "../lib/roof-center";
 import AerialImage, { esriCredit, type AerialSource } from "./aerial-image";
 import FootprintCapture from "./footprint";
@@ -189,7 +189,10 @@ export function RoofMap({
           </button>
         )}
       </div>
-      {plan.footprint?.source==="area-map"&&<RoofCredit id={plan.footprint.sourceId}/>}
+      {(plan.footprint?.source==="area-map"||plan.footprint?.sourceId?.startsWith("aerial-"))&&<RoofCredit id={plan.footprint.sourceId}/>}
+      {location && plan.footprint?.source === "source-import" &&
+        streetKey({...plan, address: plan.address || plan.name}) === "6401 PERSHING" &&
+        <p role="alert">Check the street number on site. Imported records conflict at 6401 and 6441 Pershing. Verify the address and roof together.</p>}
       {location&&change&&plan.footprint&&!plan.footprint.checked&&<div className="roof-toolbar">
        <strong>Check the outline against this building.</strong>
        <button className="btn primary" type="button" disabled={!show||loaded?.url!==frame.aerial} onClick={()=>{
