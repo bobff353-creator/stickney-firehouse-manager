@@ -6,21 +6,16 @@ import { useCallback, useEffect, useState, useRef } from "react";
 import {
   ArrowDownToLine,
   ArrowRight,
-  BookOpen,
   Building2,
   Check,
-  ChevronRight,
   ClipboardCheck,
-  Cloud,
   FilePlus2,
   Flame,
   FolderOpen,
-  HelpCircle,
   LayoutDashboard,
   LogOut,
   MapPin,
   MessageSquarePlus,
-  Menu,
   Moon,
   Plus,
   RefreshCw,
@@ -29,7 +24,6 @@ import {
   ShieldCheck,
   Sun,
   TriangleAlert,
-  Wifi,
   WifiOff,
   X,
 } from "lucide-react";
@@ -40,7 +34,6 @@ import {
   answered,
   formatDate,
   chicagoDate,
-  example,
 } from "../lib/preplan";
 import Editor, { type Draft } from "./editor";
 import { request } from "../lib/client";
@@ -55,13 +48,15 @@ import {
 } from "../lib/observation-device";
 import RecordView from "./record";
 import { useWorkspaceViewState } from "../../workspace-view-state";
-import ImportTools,{HydrantLibrary} from "./import-tools";
+import PreplanDirectory from "./preplan-directory";
+import type {ImportSummary,ImportEntity} from "../lib/imports";
+import ImportTools,{HydrantLibrary,ImportedSource} from "./import-tools";
 import Overview from './overview';
 import HydrantIcon from './hydrant-icon';
 import {initialOverview,type OverviewState} from '../lib/overview';
 import {recordEditingDraft,draftProgressLabel,preplanReturn} from '../lib/usability';
-import type {PlanData} from "../lib/preplan";
-import { Brand, Blueprint, Empty, Pill, ArrowLink } from "./ui";
+
+import { Empty, Pill } from "./ui";
 import {
   packets,
   removePacket,
@@ -77,15 +72,16 @@ const nav = [
   { key: "review", label: "Review queue", icon: ClipboardCheck },
   { key: "offline", label: "Offline library", icon: ArrowDownToLine },
 ];
-export default function Workspace({ user, readOnly = false }: { user: User; readOnly?: boolean }) {
+export default function Workspace({ user, readOnly = false,onNavigate }: { user: User; readOnly?: boolean;onNavigate?:(page:"Respond"|"Fire Inspections")=>void }) {
   const access=useArrivalAccess();
   const canSetup = !readOnly && access.has("field_preplans.manage_settings");
   const canImport = canSetup && access.has("field_preplans.edit");
   const initialRoute=useRef(false);
-  const [page, setPage] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preplanView") === "setup" ? "setup" : "overview");
+  const [page, setPage] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preplanView") === "setup" ? "setup" : typeof window !== "undefined" && new URLSearchParams(window.location.search).has("hydrant") ? "hydrants" : "preplans");
   const [overview,setOverview]=useState<OverviewState>(initialOverview);
   const [importBusy,setImportBusy]=useState(false);
   const [records, setRecords] = useState<PlanRecord[]>([]);
+  const [sources,setSources]=useState<ImportSummary[]>([]),[sourceError,setSourceError]=useState(""),[sourcePreview,setSourcePreview]=useState<string|null>(null);
   const [loading, setLoading] = useState(!!user);
   const [loadError, setLoadError] = useState("");
   const [limited, setLimited] = useState(false);
@@ -118,8 +114,8 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
   const [filter, setFilter] = useWorkspaceViewState("preplans-list-status", "all");
   const [offlinePackets, setOfflinePackets] = useState<Packet[]>([]);
   const [toast, setToast] = useState("");
-  const [mobileNav, setMobileNav] = useState(false);
-  const [online, setOnline] = useState(true);
+  const [, setMobileNav] = useState(false);
+  const [, setOnline] = useState(true);
   const [dark, setDark] = useState(false);
   const [deviceError, setDeviceError] = useState("");
   useUnsavedWork(Boolean(draft||capture),importBusy);
@@ -242,10 +238,9 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
     setLoading(true);
     setLoadError("");
     try {
-      const result = await request<{ plans: PlanRecord[]; limited?: boolean }>(
-        "/api/arrival/plans",
-      );
+      const [result,sourceResult] = await Promise.all([request<{ plans: PlanRecord[]; limited?: boolean }>("/api/arrival/plans"),request<{records:ImportSummary[]}>("/api/arrival/imports").then(value=>({value,error:false})).catch(()=>({value:null,error:true}))]);
       setRecords(result.plans);
+      if(sourceResult.value){setSources(sourceResult.value.records);setSourceError("");}else{setSourceError("Saved preplans loaded, but imported addresses could not be refreshed.");}
       setLimited(!!result.limited);
     } catch (e) {
       setLoadError((e as Error).message);
@@ -378,12 +373,6 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
     });
     setCurrent(null);
   }
-  const reviews = records.filter((r) => r.status === "review");
-  const published = records.filter((r) => r.published);
-  const due = published.filter(
-    (r) => r.published?.reviewDue && r.published.reviewDue <= chicagoDate(),
-  );
-  const drafts = records.filter((r) => r.status === "draft");
   const visible = records.filter(
     (r) =>
       (page !== "review" || r.status === "review") &&
@@ -426,6 +415,9 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
     await getSupabaseBrowserClient().auth.signOut({scope:"local"});
     window.location.assign("/?display=portal");
   }
+  async function openImported(source:ImportSummary){
+    try{const response=await request<{source:ImportEntity}>("/api/arrival/imports/"+encodeURIComponent(source.id));const p=response.source;if(p.kind!=="queue"||!access.has("field_preplans.edit")){setSourcePreview(source.id);return;}const id="plan-"+source.id,existing=records.find(r=>r.id===id);if(existing){open(existing);return;}setDraft({id,revision:null,kind:"full",data:{...blankPlan(),name:p.name,address:p.address,scope:"quick",imported:{recordId:p.id,sources:["Imported address"],importedAt:new Date().toISOString(),linkedHydrantIds:[]}}});}catch(e){notify((e as Error).message);}
+  }
   const DraftEditor =
     draft?.kind === "details"
       ? BuildingDetailEditor
@@ -437,109 +429,19 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
       <a className="skip-link" href="#main">
         Skip to workspace
       </a>
-      {mobileNav && (
-        <button
-          aria-label="Close navigation"
-          className="nav-scrim"
-          onClick={() => setMobileNav(false)}
-        />
-      )}
-      <aside
-        inert={!!capture}
-        className={"sidebar " + (mobileNav ? "open" : "")}
-      >
-        <button
-          className="brand-button"
-          disabled={!!draft}
-          onClick={() => {
-            if (!draft) navigate("overview");
-          }}
-          aria-label="Stickney preplan overview"
-        >
-          <span className="trim-brand"><img src="/stickney-fd-patch.png" alt="Stickney Fire Department"/>Stickney<span>PREPLANS</span></span>
-        </button>
-        <nav aria-label="Main navigation">
-          {nav.map((item) => (
-            <button
-              key={item.key}
-              disabled={!!draft}
-              className={page === item.key && !current ? "active" : ""}
-              onClick={() => navigate(item.key)}
-            >
-              <item.icon size={19} />
-              <span>{item.label}</span>
-              {item.key === "review" && reviews.length > 0 && (
-                <b className="nav-count">{reviews.length}</b>
-              )}
-            </button>
-          ))}
-        </nav>
-      </aside>
       <div className="app-content" inert={!!capture}>
-        <header className="topbar">
-          <button
-            className="icon-button mobile-menu"
-            aria-label="Open navigation"
-            onClick={() => setMobileNav(!mobileNav)}
-          >
-            <Menu size={21} />
-          </button>
-          <div className="breadcrumb">
-            <b>
-              {draft
-                ? "Field visit"
-                : current
-                  ? "Preplan brief"
-                  : page === "settings"
-                      ? "Settings"
-                      : page === "setup" ? "Setup" : page === "imports" ? "Data & imports" : nav.find((n) => n.key === page)?.label}
-            </b>
-          </div>
-          <div className="topbar-right">
-            {!draft && access.has('field_preplans.edit') && (
-              <button
-                className="btn small observation-trigger"
-                onClick={() => addObservation(current || undefined)}
-              >
-                <MessageSquarePlus size={17} />
-                <span>Add observation</span>
-              </button>
-            )}
-            {!draft && (current || !['overview','preplans','review'].includes(page)) && (
-              <label className="header-search">
-                <Search size={17} />
-                <input
-                  type="search"
-                  aria-label="Search preplans"
-                  placeholder="Find a building or address"
-                  disabled={importBusy}
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setPage("preplans");
-                    setCurrent(null);
-                  }}
-                />
-                <kbd>/</kbd>
-              </label>
-            )}
-            <span
-              className={"connection " + (!online ? "disconnected" : "")}
-              title={
-                !online
-                  ? "Browser reports offline. Use downloaded packets."
-                  : loadError
-                    ? "Cloud request failed. Browser network is available."
-                    : "Browser connection available. Cloud save state is shown separately."
-              }
-            >
-              {online ? <Wifi size={15} /> : <WifiOff size={15} />}
-              <span>{online ? "Online" : "Offline"}</span>
-            </span>
-            {canSetup && <button type="button" className="btn small" disabled={!!draft || importBusy} onClick={() => navigate("setup")}>Setup</button>}
-            <button className="icon-button" aria-label="Device preferences" title="Device preferences" disabled={!!draft || importBusy} onClick={()=>navigate("settings")}><Settings size={20}/></button>
-          </div>
+        <header className="sfm-header">
+          <button className="sfm-brand" disabled={!!draft||importBusy} onClick={()=>navigate("preplans")}><img src="/stickney-fd-patch.png" alt=""/><span><strong>Stickney</strong><small>Firehouse Manager</small></span></button>
+          <nav className="sfm-main-nav" aria-label="Preplan navigation">
+            <button disabled={!!draft||importBusy} onClick={()=>onNavigate?.("Respond")}><Flame size={18}/>Respond</button>
+            <button className={page==="overview"&&!current?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("overview")}><MapPin size={18}/>Map</button>
+            <button className={(page==="preplans"||page==="review"||!!current)?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("preplans")}><Building2 size={18}/>Preplans</button>
+            <button className={page==="hydrants"?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("hydrants")}><HydrantIcon size={18}/>Hydrants</button>
+            <button disabled={!!draft||importBusy} onClick={()=>onNavigate?.("Fire Inspections")}><ClipboardCheck size={18}/>Inspections</button>
+          </nav>
+          <button className="sfm-admin" disabled={!!draft||importBusy} onClick={()=>navigate("settings")}><Settings size={18}/><span>Tools</span></button>
         </header>
+        {!draft&&!current&&["settings","observations","offline","imports","setup"].includes(page)&&<nav className="sfm-secondary-nav" aria-label="Preplan tools">{[...nav.filter(n=>["observations","offline","review"].includes(n.key)),{key:"setup",label:"Preplan setup",icon:Settings},...(canImport?[{key:"imports",label:"Data & imports",icon:FolderOpen}]:[])].map(n=><button className="btn" key={n.key} aria-pressed={page===n.key} disabled={importBusy} onClick={()=>navigate(n.key)}><n.icon size={18}/>{n.label}</button>)}</nav>}
         <main id="main" className={draft ? "main editor-main" : "main"}>
           {draft ? (
             <DraftEditor
@@ -620,7 +522,7 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
                   {deviceError}
                 </div>
               )}
-              {page === "hydrants" && user && <HydrantLibrary key={user.id} ownerId={user.id} workList={hydrantWorkList} onToggleWorkList={changeHydrantWorkList}/>}
+              {page === "hydrants" && user && <HydrantLibrary initialId={typeof window!=="undefined"?new URLSearchParams(window.location.search).get("hydrant"):null} key={user.id} ownerId={user.id} workList={hydrantWorkList} onToggleWorkList={changeHydrantWorkList}/>}
               {page === "imports" && user && canImport && <ImportTools onImported={load} onBusyChange={setImportBusy} onOpen={async id=>{try {const r=await request<{plan:PlanRecord}>("/api/arrival/plans/"+id);merge(r.plan);open(r.plan);}catch(e){notify((e as Error).message);}}} onStart={(v,id)=>{const planId="plan-"+id;const found=records.find(r=>r.id===planId);if(found){edit(found);return;}setDraft({id:planId,revision:null,kind:"quick",data:{...blankPlan(),scope:"quick",...v,imported:{recordId:id,sources:["Imported address"],importedAt:new Date().toISOString(),linkedHydrantIds:[]}}});}}/>}
               {(page === "observations" || page === "review") && (
                 <section className="panel observations-workspace">
@@ -751,160 +653,11 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
                 <Overview records={records} loading={loading} signedIn={!!user} ownerId={user?.id||""} state={overview} onChange={setOverview} onOpen={r=>open(r,r.status==='review')} onObserve={addObservation} workList={hydrantWorkList} onToggleWorkList={user ? changeHydrantWorkList : undefined}/>
                 {localDrafts.length>0&&<div className="resume-strip"><span>{localDrafts.length} saved device {localDrafts.length===1?"draft":"drafts"}</span><button className="btn small" onClick={()=>navigate("preplans")}>Resume draft</button></div>}
               </>}
-              {(page === "preplans" || page === "review") && (
-                <>
-                  <header className="page-heading with-action"><div><h1>{page === "review" ? "Review queue" : "Preplans"}</h1>
-                    </div>
-                    {page==='review'?<button className="btn" onClick={()=>navigate('preplans')}>Back to preplans</button>:access.has('field_preplans.edit')&&<button className="btn primary" onClick={start}><Plus size={18}/>Add preplan</button>}
-                  </header>
-                  <section className="preplan-next-step" aria-label="What to do next"><strong>{page==='review'?'Review before publishing':'Find an existing building first'}</strong><p>{page==='review'?'Open a submitted working copy, review its details and unknowns, then approve it or return it for correction. Only authorized reviewers can approve.':access.has('field_preplans.edit')?'Search by name or address, open the building, then choose Edit preplan. Add preplan starts a separate building record.':'Search by name or address and open a building to read its saved preplan. Ask a preplan editor to make changes.'}</p></section>
-                  {page === "preplans" && localDrafts.length > 0 && (
-                    <section className="panel device-drafts">
-                      <div className="panel-title">
-                        <h2>Saved on this device</h2>
-                        <Pill>{localDrafts.length} drafts</Pill>
-                      </div>
-                      {localDrafts.map((d) => (
-                        <div className="draft-row" key={d.id}>
-                          <span className="file-icon">
-                            <FilePlus2 size={20} />
-                          </span>
-                          <div>
-                            <b>{d.data.name || "Untitled field visit"}</b>
-                            <small>
-                              {d.data.address || "Address not entered"} ·{" "}
-                              {draftProgressLabel(d)}{" "}
-                              {d.revision === null
-                                ? "· not saved to cloud"
-                                : ""}
-                            </small>
-                          </div>
-                          <button
-                            className="btn small"
-                            disabled={!access.has('field_preplans.edit')}
-                            onClick={() => setDraft(d)}
-                          >
-                            Resume
-                            <ArrowRight size={15} />
-                          </button>
-                          <button
-                            className="icon-button"
-                            aria-label={
-                              "Export draft " + (d.data.name || "Untitled")
-                            }
-                            onClick={() =>
-                              downloadJson(d, "arrival-device-draft.json")
-                            }
-                          >
-                            <ArrowDownToLine size={16} />
-                          </button>
-                        </div>
-                      ))}
-                    </section>
-                  )}
-                  <section className="panel">
-                    {page === "preplans" && <nav className="preplan-quick-views" aria-label="Preplan views">
-                      {[["all","All buildings"],["review","Needs review"],["due","Due for update"]].map(([id,label]) =>
-                        <button type="button" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
-                    </nav>}
-                    <div className="list-toolbar">
-                      <label className="search-field">
-                        <Search size={18} />
-                        <input
-                          type="search"
-                          value={query}
-                          placeholder="Search name, street, city or occupancy"
-                          aria-label="Filter buildings"
-                          onChange={(e) => setQuery(e.target.value)}
-                        />
-                      </label>
-                      {page === "preplans" && (
-                        <select
-                          aria-label="Filter by status"
-                          value={filter}
-                          onChange={(e) => setFilter(e.target.value)}
-                        >
-                          <option value="all">All statuses</option>
-                          <option value="draft">Working drafts</option>
-                          <option value="review">In review</option>
-                          <option value="published">
-                            Published arrival versions
-                          </option>
-                          <option value="due">Reviews due</option>
-                        </select>
-                      )}
-                      <button
-                        className="icon-button"
-                        aria-label="Refresh cloud preplans"
-                        onClick={() => void load()}
-                        disabled={loading}
-                      >
-                        <RefreshCw size={18} />
-                      </button>
-                    </div>
-                    {!loading&&<p className="preplan-result-count" role="status">{visible.length} {visible.length===1?'building':'buildings'} shown{query?` for “${query}”`:''}{page==='preplans'&&filter!=='all'?' · status filter applied':''}</p>}
-                    {loading ? (
-                      <Empty title="Loading preplans…">
-                        Getting your saved workspace.
-                      </Empty>
-                    ) : visible.length ? (
-                      <div className="plan-rows">
-                        {visible.map((r) => (
-                          <PlanRow
-                            key={r.id}
-                            record={r}
-                            onClick={() => open(r, page === "review")}
-                          />
-                        ))}
-                      </div>
-                    ) : (
-                      <Empty
-                        title={
-                          query || filter!=='all'
-                            ? "No matching buildings"
-                            : page === "review"
-                              ? "Nothing waiting for review"
-                              : "Your building library is ready"
-                        }
-                        action={
-                          query || filter!=='all' ? <button className="btn" onClick={()=>{setQuery('');setFilter('all');}}>Clear search &amp; filters</button> : page === "review" ? (
-                            <button
-                              className="btn"
-                              onClick={() => navigate("preplans")}
-                            >
-                              Open preplans
-                              <ArrowRight size={16} />
-                            </button>
-                          ) : access.has('field_preplans.edit') ? (
-                            <button className="btn primary" onClick={start}>
-                              <Plus size={16} /> Start a preplan
-                            </button>
-                          ) : undefined
-                        }
-                      >
-                        {query || filter!=='all'
-                          ? "Try another name, street or city, or clear the search and status filter. Check for an existing record before adding a building."
-                          : page === "review"
-                            ? "Finish a guided visit and send it here. Approval is a separate action."
-                            : "Start a quick preplan. Cloud records will appear here after you save."}
-                      </Empty>
-                    )}
-                  </section>
-                  {page === "preplans" && (
-                    <button
-                      className="example-strip"
-                      onClick={() => open(example)}
-                    >
-                      <span>
-                        <EyeIcon />
-                        <b>Want to see a finished preplan?</b>
-                        <small>Open a clearly labeled fictional example.</small>
-                      </span>
-                      <ArrowRight size={20} />
-                    </button>
-                  )}
-                </>
-              )}
+              {page==="preplans"&&<>
+                {localDrafts.length>0&&<section className="panel device-drafts"><div className="panel-title"><h2>Saved on this device</h2><Pill>{localDrafts.length} drafts</Pill></div>{localDrafts.map(d=><div className="draft-row" key={d.id}><FilePlus2 size={20}/><div><b>{d.data.name||"Untitled field visit"}</b><small>{d.data.address||"Address not entered"} · {draftProgressLabel(d)}</small></div><button className="btn small" disabled={!access.has("field_preplans.edit")} onClick={()=>setDraft(d)}>Resume</button><button className="icon-button" aria-label={"Export draft "+(d.data.name||"Untitled")} onClick={()=>downloadJson(d,"stickney-preplan-draft.json")}><ArrowDownToLine size={17}/></button></div>)}</section>}
+                <PreplanDirectory records={records} sources={sources} sourceError={sourceError} loading={loading} userId={user?.id||""} canEdit={access.has("field_preplans.edit")} query={query} onQuery={setQuery} onOpen={r=>open(r,r.status==="review")} onEdit={edit} onSource={source=>void openImported(source)} onNew={start} onReview={()=>navigate("review")} onRefresh={()=>void load()}/>{sourcePreview&&<section className="panel"><button className="btn" onClick={()=>setSourcePreview(null)}>Close source details</button><ImportedSource recordId={sourcePreview}/></section>}
+              </>}
+              {page==="review"&&<><header className="page-heading with-action"><h1>Review queue</h1><button className="btn" onClick={()=>navigate("preplans")}>Back to preplans</button></header><section className="panel"><p>Review submitted working copies before publishing. Published arrival versions stay available while changes are being reviewed.</p><label className="search-field"><Search size={18}/><input type="search" aria-label="Search review queue" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Find a submitted preplan"/></label>{loading?<p role="status">Loading preplans…</p>:visible.length?<div className="plan-rows">{visible.map(r=><PlanRow key={r.id} record={r} onClick={()=>open(r,true)}/>)}</div>:<Empty title="Nothing waiting for review">Submitted preplans appear here.</Empty>}</section></>}
               {page === "offline" && (
                 <>
                   <header className="page-heading">
@@ -1083,9 +836,6 @@ export default function Workspace({ user, readOnly = false }: { user: User; read
       )}
     </div>
   );
-}
-function EyeIcon() {
-  return <FolderOpen size={20} />;
 }
 function PlanRow({
   record: r,

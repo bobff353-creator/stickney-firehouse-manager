@@ -1139,7 +1139,7 @@ export default function PayrollApp({
           {activeNav === "Activity Timeline" && <ActivityTimeline />}
           {activeNav === "Task Queue" && !testMember && <TaskQueue />}
           {activeNav === "Command Board" && <IncidentCommandBoard embedded onExit={() => navigate(parentPage)} />}
-          {activeNav === "Field Preplans" && <FieldPreplans department={department} inspectionPilot={viewerPermissions.includes("inspections.pilot")} readOnly={Boolean(testMember)} />}
+          {activeNav === "Field Preplans" && <FieldPreplans department={department} inspectionPilot={viewerPermissions.includes("inspections.pilot")} readOnly={Boolean(testMember)} onNavigate={page=>navigate(page)} />}
           {activeNav === "Road Closures" && <RoadClosures />}
           {activeNav === "NERIS Reporting" && !testMember && <NerisWorkspace />}
           {activeNav === "Training" && !testMember && <TrainingWorkspace />}

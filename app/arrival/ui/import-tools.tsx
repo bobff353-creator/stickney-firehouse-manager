@@ -55,9 +55,9 @@ function SourceValue({value}:{value:unknown}){
  if(typeof value==='object')return <dl className="source-facts">{Object.entries(value as Record<string,unknown>).filter(([k])=>!['object_key','links','source_payload','snapshot','sourcePayload','annotationMetadata','geoOutline','footprint','images','illustrations'].includes(k)).map(([k,v])=><div key={k}><dt>{k.replace(/_/g,' ')}</dt><dd>{typeof v==='object'?<SourceValue value={v}/>:String(v??'Not recorded')}</dd></div>)}</dl>;
  return <span>{String(value)}</span>;
 }
-export function HydrantLibrary({planId,ownerId,workList,onToggleWorkList}:{planId?:string;ownerId:string;workList?:readonly string[];onToggleWorkList?:(id:string)=>void}){
+export function HydrantLibrary({planId,ownerId,workList,onToggleWorkList,initialId}:{planId?:string;initialId?:string|null;ownerId:string;workList?:readonly string[];onToggleWorkList?:(id:string)=>void}){
  const [items,setItems]=useState<HydrantRecord[]>([]),[query,setQuery]=useState(''),[error,setError]=useState(''),[loaded,setLoaded]=useState(false),[limited,setLimited]=useState(false),[selected,setSelected]=useState<string|null>(null),[active,setActive]=useState<string|null>(null);
- useEffect(()=>{request<{hydrants:HydrantRecord[];limited:boolean}>('/api/arrival/hydrants'+(planId?'?planId='+encodeURIComponent(planId):'')).then(r=>{setItems(r.hydrants);setLimited(r.limited);setLoaded(true);}).catch(e=>setError(e.message));},[planId]);
+ useEffect(()=>{request<{hydrants:HydrantRecord[];limited:boolean}>('/api/arrival/hydrants'+(planId?'?planId='+encodeURIComponent(planId):'')).then(r=>{setItems(r.hydrants);if(initialId){const target=r.hydrants.find(h=>h.recordId===initialId);if(target){setActive(target.id);setQuery(target.number||target.address);}}setLimited(r.limited);setLoaded(true);}).catch(e=>setError(e.message));},[planId,initialId]);
  const [showWorkList,setShowWorkList]=useState(false);
  const shown=items.filter(h=>(!showWorkList||workList?.includes(h.recordId))&&(h.number+' '+h.address+' '+h.status).toLowerCase().includes(query.toLowerCase()));
  const Heading=planId?'h2':'h1';

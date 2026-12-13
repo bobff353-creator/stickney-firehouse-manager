@@ -30,6 +30,7 @@ import { request } from "../lib/client";
 import type { Observation } from "../lib/observations";
 import { ObservationList } from "./observation";
 import { FootprintReadout } from "./footprint";
+import StreetView from "./street-view";
 import {ImportedSource,HydrantLibrary} from "./import-tools";
 import { BuildingDetailReadout } from "./record-deep";
 import { Pill, Field, Blueprint } from "./ui";
@@ -645,6 +646,7 @@ export default function RecordView({
       )}
       {tab === "building" && <><BuildingDetailReadout data={p}/>{p.imported&&<ImportedSource recordId={p.imported.recordId}/>}</>}
       {tab === "arrival" && p.imported && p.imported.linkedHydrantIds.length>0 && <details className="panel"><summary>Source-linked hydrants · {p.imported.linkedHydrantIds.length} records</summary><HydrantLibrary planId={record.id} ownerId={userId||""}/></details>}
+      {(tab === "arrival" || tab === "building") && <StreetView key={record.id} address={[p.address,p.city,p.region].filter(Boolean).join(", ")}/>}
       {(tab === "arrival" || tab === "building") && p.footprint && (
         <FootprintReadout value={p.footprint} />
       )}
