@@ -11,6 +11,9 @@ type GoogleMapInstance = {
   addListener(event: string, handler: () => void): GoogleListener;
   getCenter(): GoogleCenter | undefined;
   getZoom(): number | undefined;
+  getTilt(): number | undefined;
+  getHeading(): number | undefined;
+  getBounds(): { getNorthEast(): GoogleCenter; getSouthWest(): GoogleCenter } | undefined;
   fitBounds(bounds: GoogleBounds, padding: number): void;
   setCenter(center: Point): void;
   setMapTypeId(mapTypeId: string): void;
@@ -20,6 +23,9 @@ type GoogleMapInstance = {
 type GoogleMapsApi = {
   maps: {
     Map: new (element: HTMLElement, options: Record<string, unknown>) => GoogleMapInstance;
+    MaxZoomService: new () => {
+      getMaxZoomAtLatLng(center: Point, callback: (result: {status: string; zoom: number}) => void): void;
+    };
     LatLngBounds: new () => GoogleBounds;
     Marker: new (options: Record<string, unknown>) => GoogleMarker;
     Polygon: new (options: Record<string, unknown>) => { setMap(map: GoogleMapInstance | null): void };

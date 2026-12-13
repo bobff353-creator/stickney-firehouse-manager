@@ -16,6 +16,7 @@ import RoofSuggestion, {RoofCredit} from "./roof-suggestion";
 import {acceptRoof, streetKey} from "../lib/roof-lookup";
 import { roofCenter } from "../lib/roof-center";
 import AerialImage, { esriCredit, type AerialSource } from "./aerial-image";
+import GoogleRoof, {type SatelliteView} from "./google-roof";
 import FootprintCapture from "./footprint";
 import { Field } from "./ui";
 
@@ -131,7 +132,7 @@ export type RoofChoice = {kind:"side"; side:string}|{kind:"plans"}|{kind:"pin"; 
 export function RoofMap({
   inspect,
   plan,
-  frame,
+  frame: base,
   location = false,
   change,
   placing,
@@ -148,7 +149,13 @@ export function RoofMap({
   const [aerial, setAerial] = useState(true);
   const [loaded, setLoaded] = useState<{ url: string; source: AerialSource }>();
   const [failed, setFailed] = useState("");
-  const show = aerial && frame.aerial && failed !== frame.aerial;
+  const [satellite, setSatellite] = useState<SatelliteView | null>(null);
+  const [alternate, setAlternate] = useState(false);
+  const crewMap = !!inspect && !change && !location && !!base.aerial;
+  const available = crewMap && satellite?.url === base.aerial;
+  const google = !!(available && aerial && !alternate);
+  const frame = google && satellite ? sketchFrame(plan.footprint, satellite.span) ?? base : base;
+  const show = google || (aerial && base.aerial && failed !== base.aerial);
   const [choosing, setChoosing] = useState(false);
   const [missed, setMissed] = useState(false);
   const [previous, setPrevious] =
@@ -278,9 +285,12 @@ export function RoofMap({
           )}
         </>
       )}
-      {failed && failed === frame.aerial && (
+      {!google && failed && failed === base.aerial && (
         <p role="status">Aerial unavailable. Showing the saved outline.</p>
       )}
+      <div className={google ? "crew-aerial active-satellite" : "crew-aerial"}>
+      <div className="crew-aerial-frame">
+      {crewMap && <GoogleRoof frame={base} visible={google} onView={setSatellite}/>}
       <div
         className={
           "site-sketch roof-surface" + (placing || tapping ? " placing" : "")
@@ -293,7 +303,7 @@ export function RoofMap({
           role="img"
           aria-label="Geographic roof outline with true north up"
         >
-          {show && frame.aerial && (
+          {!google && show && frame.aerial && (
             <AerialImage
               key={frame.aerial}
               url={frame.aerial}
@@ -385,8 +395,11 @@ export function RoofMap({
           place && <Placement label={placing} place={place} />
         )}
       </div>
+      </div>
+      </div>
       <div className="roof-meta">
-        {show && (
+        {google && <span>Google satellite</span>}
+        {!google && show && (
           <span>
             {loaded?.url !== frame.aerial
               ? "Loading aerial…"
@@ -395,6 +408,7 @@ export function RoofMap({
                 : esriCredit}
           </span>
         )}
+        {available && aerial && <button className="btn small" type="button" onClick={()=>{setAlternate(!alternate);setFailed("")}}>{google ? "Other aerial" : "Google satellite"}</button>}
         {a && !sides.length && (
           <span>
             {aVisible

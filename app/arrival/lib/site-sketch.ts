@@ -22,7 +22,7 @@ export function buildingSides(front: PlanData["frontFacing"]) {
 
 // Use the same Web Mercator bounds and 10:7 aspect as the county aerial.
 // Map coordinates stay fixed even if a later outline edit changes the view.
-export function sketchFrame(outline?: Footprint) {
+export function sketchFrame(outline?: Footprint, minimumSpan = 40) {
   if (!outline || !outline.rings[0] || outline.rings[0].length < 3) return null;
   const points = outline.rings.flat().map(project);
   const xs = points.map((p) => p[0]),
@@ -34,7 +34,7 @@ export function sketchFrame(outline?: Footprint) {
   if (!(width > 0 && height > 0 && Number.isFinite(width + height)))
     return null;
   const [lng, lat] = unproject([left + width / 2, bottom + height / 2]);
-  const span = Math.max(40, width * 1.5, (height * 1.5) / 0.7);
+  const span = Math.max(40, minimumSpan, width * 1.5, (height * 1.5) / 0.7);
   const [west, , , north] = mapBounds(lng, lat, span);
   function position(point: Coordinate): Position {
     const [x, y] = project(point);
@@ -66,7 +66,7 @@ export function sketchFrame(outline?: Footprint) {
           span: String(span),
         })
       : null;
-  return { path, position, coordinate, aerial };
+  return { path, position, coordinate, aerial, center: { lat, lng }, span };
 }
 export type SketchFrame = ReturnType<typeof sketchFrame>;
 export function visiblePosition(frame: SketchFrame, mark: SketchPin) {

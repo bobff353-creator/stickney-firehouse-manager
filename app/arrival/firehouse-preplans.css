@@ -104,6 +104,13 @@
   .roof-coordinates {background:var(--surface-soft);border:1px solid var(--line);border-radius:9px;padding:14px;color:var(--ink);overflow-wrap:anywhere}
   .roof-coordinates strong,.roof-coordinates small,.roof-row small {display:block}
   .roof-coordinates strong {font-size:16px;font-variant-numeric:tabular-nums}
+  /* Equal map margins preserve the sketch center. Leave the provider's
+     attribution strip below all sketch buttons, including the floor hit area. */
+  .crew-aerial {overflow:hidden;border-radius:9px;align-self:start}
+  .crew-aerial-frame {position:relative;isolation:isolate}
+  .crew-google-roof {position:absolute;inset:-44px 0;isolation:isolate;z-index:0}
+  .active-satellite {padding-bottom:44px}
+  .active-satellite .site-sketch.roof-surface {background:transparent;box-shadow:none;z-index:1}
   .site-sketch.roof-surface {width:100%;min-height:0;aspect-ratio:10/7;isolation:isolate;border:0;box-shadow:inset 0 0 0 1px var(--line)}
   .roof-surface svg {display:block;position:absolute;inset:0;width:100%;height:100%}
   .site-sketch button.sketch-surface {border:none!important;background:transparent!important;box-shadow:none;padding:0;min-height:0}
