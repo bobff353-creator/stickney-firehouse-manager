@@ -16,7 +16,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { holidayForDate,type DepartmentHoliday } from "./holidays";
 import ConfirmDialog from "./confirm-dialog";
 import { containDialogTab } from "./dialog-keyboard";
-import DailyLogNotes from "./daily-log-notes";
+import {ShiftBoard,shiftSections,useLogPlan,type Pane} from "./log-shift-board";
+import {dutyKey,missingPeople} from "./log-shift-plan";
+import type { LogNoteCategory } from "./daily-log-workflow";
+import "./log-shift-board.css";
+import DailyLogNotes, {type NoteControls} from "./daily-log-notes";
 import { callIsComplete, currentLogShift, readLogNotes } from "./daily-log-workflow";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import "./daily-log.css";
@@ -24,6 +28,7 @@ import { RecordCredibility, type Revision } from "./record-credibility";
 import { compareEmployeeNames, formatEmployeeName } from "./employee-names";
 import { formatMilitaryTime, normalizeMilitaryTime } from "./military-time";
 import {
+  addCalendarDays,
   chicagoOperationalContext,
   dailyLogDateIsAutoLocked,
 } from "./operational-day";
@@ -58,6 +63,7 @@ type Approval = {
   shiftKey: string;
   signInOfficerId?: string;
   signInAt?: string;
+  signInNote?: string;
   signOutOfficerId?: string;
   signOutAt?: string;
   signOutNote?: string;
@@ -146,26 +152,6 @@ type OfflineDraft = {
 };
 const draftKey = (date: string) => `sfd-daily-log-draft:${date}`;
 
-const shiftSections = [
-  {
-    key: "morning",
-    title: "6:00 AM – Noon",
-    defaultIn: "06:00",
-    defaultOut: "12:00",
-  },
-  {
-    key: "afternoon",
-    title: "Noon – 6:00 PM",
-    defaultIn: "12:00",
-    defaultOut: "18:00",
-  },
-  {
-    key: "overnight",
-    title: "6:00 PM – 6:00 AM",
-    defaultIn: "18:00",
-    defaultOut: "06:00",
-  },
-];
 const equipmentItems = [
   {
     key: "knox",
@@ -212,7 +198,7 @@ const timeOptions = Array.from({ length: 96 }, (_, index) => {
 });
 const cleanEquipment = () =>
   Object.fromEntries(
-    equipmentItems.map((item) => [item.key, { status: "Present", detail: "" }]),
+    equipmentItems.map((item) => [item.key, { status: "", detail: "" }]),
   ) as Record<string, { status: string; detail: string }>;
 
 function nowTime() {
@@ -423,9 +409,11 @@ function CallbackPanel({ call, logDate }: { call: CallRow; logDate: string }) {
 
 export default function DailyLog({
   employees,
+  canManage=true,
   onPayrollSynced,
 }: {
   employees: LogEmployee[];
+  canManage?:boolean;
   onPayrollSynced?: () => void;
   onHome?: () => void;
 }) {
@@ -443,6 +431,15 @@ export default function DailyLog({
   const [apparatusChecksAvailable, setApparatusChecksAvailable] = useState(false);
   const [checksRefreshing, setChecksRefreshing] = useState(false);
   const [expandedShifts, setExpandedShifts] = useState<string[]>(() => {const shift=typeof window==='undefined'?'':new URLSearchParams(window.location.search).get('logShift');return [shift&&['morning','afternoon','overnight'].includes(shift)?shift:currentLogShift()];});
+  const [selected,setSelected]=useState(expandedShifts[0]||currentLogShift());
+  const [pane,setPane]=useState<Pane>("home");
+  const {plan,reload}=useLogPlan(logDate);
+  const noteControls=useRef<NoteControls>(null);
+  const [step,setStep]=useState(0);
+  const [crewConfirmed,setCrewConfirmed]=useState(false);
+  const [activityConfirmed,setActivityConfirmed]=useState(false);
+  const [dutiesConfirmed,setDutiesConfirmed]=useState(false);
+  const [noNotes,setNoNotes]=useState(false);
   const [editingCalls, setEditingCalls] = useState<string[]>([]);
   const [removeCall, setRemoveCall] = useState<CallRow | null>(null);
   const [saveError, setSaveError] = useState(false);
@@ -505,8 +502,9 @@ export default function DailyLog({
   const [reviewLoading, setReviewLoading] = useState(false);
   const [recoveryReview, setRecoveryReview] = useState<{ date: string; request: number; draft: LogSnapshot; draftVersion: number | undefined; server: LogPayload; saved: LogSnapshot } | null>(null);
   const latestSave = useRef({ logDate, staffing, calls, shiftNotes });
-  const readOnly = loading || loadError || loadedDate !== logDate || (locked && !adminUnlocked) || saveConflict;
+  const readOnly = loading || loadError || loadedDate !== logDate || !canManage || (locked && !adminUnlocked) || saveConflict;
   useUnsavedWork(dirty, saving || handoffSaving);
+  useUnsavedWork(handoffOpen&&!handoffSaving);
   const holiday = useMemo(() => savedHoliday?.date===logDate?savedHoliday.holiday:holidayForDate(logDate), [logDate,savedHoliday]);
   useEffect(() => {
     latestSave.current = { logDate, staffing, calls, shiftNotes };
@@ -528,7 +526,7 @@ export default function DailyLog({
     loaded.current = false;
     autosaveAuthorized.current = false;
     try {
-      const response = await fetch(`/api/logbook?date=${date}`);
+      const response = await fetch(`/api/logbook?date=${date}&board=1`);
       const data = (await response.json()) as LogPayload;
       if (request !== loadRequest.current) return;
       if (!response.ok) throw new Error(data.error || "Unable to load log");
@@ -618,15 +616,17 @@ export default function DailyLog({
   useEffect(() => {
     const timer = window.setInterval(() => {
       const operationalDate = chicagoOperationalContext().operationalDate;
+      if(handoffOpen||noteControls.current?.hasDraft()||document.querySelector(".sl-event[open]"))return;
       if (operationalDate !== currentDay.current && !dirty && !saveInFlight.current && confirmLeavingWork()) {
         currentDay.current = operationalDate;
+        setPane("home");setSelected(currentLogShift());setExpandedShifts([currentLogShift()]);
         setLogDate(operationalDate);
       } else if (!dirty && !saveInFlight.current && !locked && dailyLogDateIsAutoLocked(logDate)) {
         void loadLog(logDate);
       }
     }, 30000);
     return () => window.clearInterval(timer);
-  }, [dirty, loadLog, locked, logDate, setLogDate]);
+  }, [dirty, handoffOpen, loadLog, locked, logDate, setLogDate]);
   useEffect(() => {
     const update = () => {
       setIsOnline(window.navigator.onLine);
@@ -793,7 +793,7 @@ export default function DailyLog({
     setReviewLoading(true);
     setMessage("");
     try {
-      const response = await fetch(`/api/logbook?date=${encodeURIComponent(requestedDate)}`, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+      const response = await fetch(`/api/logbook?date=${encodeURIComponent(requestedDate)}&board=1`, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
       const server = await response.json() as LogPayload;
       if (requestedDate !== latestSave.current.logDate || request !== loadRequest.current) return;
       if (!response.ok) throw new Error(server.error || "Unable to load the saved log. Your draft is still here; retry when connected.");
@@ -834,18 +834,29 @@ export default function DailyLog({
     }
   }
   function changeLogDate(date: string) {
-    if (!date || date === logDate || !confirmLeavingWork()) return;
+    if (!validQueueDate(date) || date === logDate || !confirmLeavingWork()) return;
     loadRequest.current += 1;
     loaded.current = false;
     autosaveAuthorized.current = false;
+    setPane("home");setSelected(date === chicagoOperationalContext().operationalDate?currentLogShift():"morning");
     setExpandedShifts([date === chicagoOperationalContext().operationalDate ? currentLogShift() : "morning"]);
     setLogDate(date);
   }
+  function openPane(next:Pane,category?:LogNoteCategory){
+    if(next==="staffing")setExpandedShifts([selected]);
+    setPane(next);
+    requestAnimationFrame(()=>{
+      const el=document.getElementById(next==="home"?"log-home":"log-"+next);
+      el?.scrollIntoView({block:"start"});el?.focus({preventScroll:true});
+      if(next==="notes"&&category&&!readOnly)noteControls.current?.begin(category);
+    });
+  }
   function addCall() {
     const call = blankCall();
+    if(readOnly)return;
     setCalls(current => [...current, call]);
     setEditingCalls(current => [...current, call.id]);
-    markDirty();
+    requestAnimationFrame(()=>document.getElementById("log-call-"+call.id)?.querySelector("input")?.focus());
   }
   function selectStaffEmployee(id: string, employeeId: string) {
     setStaffing((current) => {
@@ -951,11 +962,17 @@ export default function DailyLog({
     shiftTitle: string,
     mode: "in" | "out",
   ) {
+    if(noteControls.current?.hasDraft()){openPane("notes");setMessage("Add your draft entry or clear it before officer review.");return;}
+    if(readOnly||checksRefreshing||handoffPending.current)return;
+    const openingRequest=loadRequest.current;
+    const startVersion=editVersion.current;
     handoffReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (dirty || saving) { setMessage("Wait for all changes to save before officer sign-off. If saving needs attention, resolve it first."); return; }
     if (mode === "out") {
+      reload();
       setMessage("Checking required Fleet inspections…");
       const requirements = await refreshFleetRequirements();
+      if(loadRequest.current!==openingRequest||startVersion!==editVersion.current||saveInFlight.current||noteControls.current?.hasDraft())return setMessage("The log changed. Review it again before signing out.");
       if (!requirements.available)
         return setMessage(
           "Officer sign out is blocked because Fleet checklist status could not be verified. Try again.",
@@ -967,6 +984,7 @@ export default function DailyLog({
         );
     }
     setMessage("");
+    setStep(0);setCrewConfirmed(false);setDutiesConfirmed(false);setActivityConfirmed(false);setNoNotes(false);
     setHandoff({ shiftKey, shiftTitle, mode });
     setHandoffError("");
     setOfficerId("");
@@ -977,6 +995,7 @@ export default function DailyLog({
   }
   async function submitHandoff() {
     if (!handoff || handoffPending.current) return;
+    if(stepProblem||readOnly||!approvalReady||step!==steps.length-1)return setHandoffError(stepProblem||"Check the connection and the saved log before approving.");
     const hasIssueWithoutDetail = Object.values(equipment).some(
       (item) => item.status !== "Present" && !item.detail.trim(),
     );
@@ -1006,6 +1025,7 @@ export default function DailyLog({
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         action: "handoff",
+        expectedVersion: savedVersions.current.get(logDate),crewConfirmed,activityConfirmed,dutiesConfirmed,noNotes,
         logDate,
         shiftKey: handoff.shiftKey,
         mode: handoff.mode,
@@ -1030,9 +1050,9 @@ export default function DailyLog({
       handoff.mode === "in"
         ? "Officer signed in and equipment approved"
         : "Officer signed out and shift approved";
-    setHandoff(null);
+    setHandoff(null);setPane("home");setSelected(handoff.shiftKey);
     await loadLog(logDate);
-    setMessage(successMessage);
+    setMessage(previous=>previous||successMessage);
     } catch (error) {
       setHandoffError(error instanceof Error ? error.message : "The approval was not confirmed. Check your connection, then retry.");
     } finally {
@@ -1085,6 +1105,16 @@ export default function DailyLog({
     }
   }
 
+  const activeSection=shiftSections.find(s=>s.key===selected)!;
+  const officerLabel=(id:string)=>{const name=employees.find(e=>e.id===id)?.name;return name?displayName(name):"Name unavailable"};
+  const assignedDuty=(key:string)=>plan?.duties?.find(d=>d.shiftKey===dutyKey(key))?.duty;
+  const approvalReady=!dirty&&!saving&&!saveError&&isOnline&&!checksRefreshing&&!readOnly;
+  const reviewing=staffing.filter(row=>row.shiftKey===handoff?.shiftKey&&row.employeeId);
+  const leaving=handoff?.mode==="out";
+  const steps=leaving?["Crew & hours","Duties","Calls & notes","Equipment","Handoff"]:["Officer & notes","Equipment","Confirm"];
+  const issue=Object.values(equipment).some(i=>i.status!=="Present");
+  const stepProblem=step===0&&!officerId?"Select the officer.":step===0&&leaving&&!crewConfirmed?"Confirm the crew and hours.":step===0&&!leaving&&!acceptedNotes?"Review and accept the notes.":leaving&&step===1&&(!dutiesConfirmed||!acceptedFleetDuties)?"Confirm assigned duties and Fleet checks.":leaving&&step===2&&!activityConfirmed?"Review calls and notes.":step===steps.length-2&&Object.values(equipment).some(i=>!i.status||(i.status!=="Present"&&!i.detail.trim()))?"Check all five groups and explain any issues.":step===steps.length-1&&!handoffNote.trim()&&(issue||(leaving&&!noNotes))?issue?"Leave a note explaining the equipment issue.":"Add a note or confirm there is nothing to add.":"";
+  function moveStep(next:number){setHandoffError("");setStep(next);requestAnimationFrame(()=>{handoffDialog.current?.scrollTo(0,0);handoffDialog.current?.querySelector<HTMLElement>(".sl-step")?.focus()})}
   if (loading)
     return (
       <section
@@ -1110,11 +1140,13 @@ export default function DailyLog({
     );
   return (
     <section
-      className={`logbook-page ${readOnly ? "is-locked" : "is-editable"}`}
+      id="log-home" tabIndex={-1} data-pane={pane} className={`logbook-page sl-log ${readOnly ? "is-locked" : "is-editable"}`}
     >
       <header className="logbook-heading log-compact-heading">
-        <div><h2>Daily Logbook</h2><p>Review staffing → record activity → check equipment → hand off.</p><small>LOG-{logDate.replaceAll("-", "")} · {locked && !adminUnlocked ? "Locked" : adminUnlocked ? "Unlocked for correction" : "Editable"} · {approvals.filter(item => item.signOutAt).length} of 3 shifts signed off</small></div>
+        <div><h2>Daily Logbook</h2><small>LOG-{logDate.replaceAll("-", "")} · {!canManage?"View only":locked && !adminUnlocked ? "Locked" : adminUnlocked ? "Unlocked for correction" : "Editable"} · {approvals.filter(item => item.signOutAt).length} of 3 shifts signed off</small></div>
         <div className="log-date-actions">
+          <div className="sl-day">
+          <button type="button" className="no-print" aria-label="Previous log date" disabled={reviewLoading||saving} onClick={()=>changeLogDate(addCalendarDays(logDate,-1))}>‹</button>
           <label>
             <span>Log date</span>
             <input
@@ -1124,15 +1156,18 @@ export default function DailyLog({
               onChange={(event) => changeLogDate(event.target.value)}
             />
           </label>
+          <button type="button" className="no-print" aria-label="Next log date" disabled={reviewLoading||saving} onClick={()=>changeLogDate(addCalendarDays(logDate,1))}>›</button></div>
+          {logDate!==chicagoOperationalContext().operationalDate&&<button type="button" className="log-print no-print" disabled={reviewLoading||saving} onClick={()=>changeLogDate(chicagoOperationalContext().operationalDate)}>Today</button>}
           <button type="button" className="log-print no-print" onClick={() => window.print()}>Print / Save PDF</button>
         </div>
       </header>
       <div className="log-sticky-tools no-print">
         <nav aria-label="Daily Log sections">
-          {[["log-staffing", "Staffing"], ["log-calls", "Calls"], ["log-checks", "Checks"], ["log-notes", "Notes & Handoff"]].map(([id, label]) => <a key={id} href={`#${id}`} onClick={event => { event.preventDefault(); const section = document.getElementById(id); section?.scrollIntoView({ block: "start" }); section?.focus({ preventScroll: true }); }}>{label}</a>)}
+          {pane!=="home"&&<button type="button" onClick={()=>openPane("home")}>← Daily log</button>}
+          {loadedDate===logDate&&!recoveryReview&&<button type="button" disabled={saving||dirty||checksRefreshing||reviewLoading||saveConflict} onClick={()=>{if(confirmLeavingWork()){reload();void loadLog(logDate)}}}>Refresh log</button>}
         </nav>
         <div className={`log-save-status ${saveError || saveConflict || loadError ? "attention" : loading || loadedDate !== logDate || saving || dirty || !isOnline || schedulePrefilled ? "pending" : "saved"}`} role="status" aria-live="polite">
-          <strong>{loading ? "Loading log…" : loadError || loadedDate !== logDate ? "Not loaded" : saveConflict ? "Needs attention · conflicting changes" : saveError ? "Save not confirmed — Retry" : saving ? saveSlow ? "Saving is taking longer than usual…" : "Saving…" : dirty ? deviceDraftSaved ? "Saved on this device · waiting to sync" : "Unsaved changes" : schedulePrefilled ? "Staffing needs confirmation" : !isOnline ? "Offline · showing last saved log" : "Saved to server"}</strong>
+          <strong>{loading ? "Loading log…" : loadError || loadedDate !== logDate ? "Not loaded" : saveConflict ? "Needs attention · conflicting changes" : saveError ? "Save not confirmed — Retry" : saving ? saveSlow ? "Saving is taking longer than usual…" : "Saving…" : dirty ? deviceDraftSaved ? "Saved on this device · waiting to sync" : "Unsaved changes" : schedulePrefilled ? "Staffing needs confirmation" : !isOnline ? "Offline · showing last saved log" : lastSynced ? "Saved to server" : "Log loaded"}</strong>
           <small>{saving ? deviceDraftSaved ? "Recovery draft saved on this device. Waiting for the server." : "Keep this page open until the server confirms saving." : schedulePrefilled && !dirty && !saveError ? "Scheduled staffing is not saved yet. Use Confirm & Save Staffing below." : lastSynced ? `Last server save ${savedTimeLabel(lastSynced)} Central` : "No server save confirmed in this view."} · Saving is not officer sign-off.</small>
           {saveError && !saveConflict && !readOnly && <button type="button" disabled={saving} onClick={() => void saveLog()}>Retry save</button>}
         </div>
@@ -1142,7 +1177,7 @@ export default function DailyLog({
           compact
           audit={{
             recordNumber: `LOG-${logDate.replaceAll("-", "")}`,
-            status: readOnly
+            status: locked&&!adminUnlocked
               ? "Locked"
               : adminUnlocked
                 ? "Unlocked for correction"
@@ -1181,7 +1216,7 @@ export default function DailyLog({
               7:00 AM after the one-hour grace period.
             </span>
           </div>
-          {canUnlock && (
+          {canUnlock && canManage && (
             <button onClick={() => setUnlockConfirmOpen(true)}>
               Admin Unlock
             </button>
@@ -1248,12 +1283,17 @@ export default function DailyLog({
       />
 
       <ConfirmDialog open={Boolean(removeCall)} title="Remove this call from the log?" description={`Call ${removeCall?.reportNumber || "without a report number"}${removeCall?.address ? ` at ${removeCall.address}` : ""} will be removed from this daily log. This does not delete the original CAD incident.`} confirmLabel="Remove call" tone="danger" onCancel={() => setRemoveCall(null)} onConfirm={() => { if (readOnly || !removeCall) return; setCalls(current => current.filter(call => call.id !== removeCall.id)); setRemoveCall(null); markDirty(); }} />
+      {loadedDate===logDate&&!recoveryReview&&pane==="home"&&<ShiftBoard date={logDate} selected={selected} pick={key=>{setSelected(key);if(!dirty&&!saveError&&!saveConflict)setMessage("")}} staffing={staffing} calls={calls} notes={shiftNotes} approvals={approvals} plan={plan} refresh={()=>{reload();void refreshFleetRequirements()}} employee={officerLabel} pending={fleetVerificationAvailable?fleetChecksForShift(incompleteFleetChecks,selected).length:null} readOnly={readOnly} ready={approvalReady} open={openPane} newCall={()=>{openPane("calls");addCall()}} approve={mode=>void openHandoff(selected,activeSection.title,mode)}/>}
+      {loadedDate===logDate&&!recoveryReview&&pane!=="home"&&<nav className="sl-nav no-print" aria-label="Log tools">{(["staffing","calls","checks","notes"] as const).map((key,i)=><button key={key} aria-pressed={pane===key} onClick={()=>openPane(key)}>{["Crew","Calls","Checks","Notes"][i]}</button>)}</nav>}
+      {pane!=="home"&&loadedDate===logDate&&!recoveryReview&&<div className="sl-return no-print"><button type="button" onClick={()=>openPane("home")}>← Back to daily log</button></div>}
       <fieldset className="logbook-fields" disabled={readOnly} hidden={loadedDate !== logDate || Boolean(recoveryReview)}>
         <section id="log-staffing" className="log-section" aria-labelledby="log-staffing-title" tabIndex={-1}>
         <div className="log-section-intro"><h2 id="log-staffing-title">Staffing</h2><p>Review who actually worked. AO means Acting Officer pay for the selected time.</p></div>
         <div className="shift-card-grid">
           {shiftSections.map((shift) => {
             const rows = staffing.filter((row) => row.shiftKey === shift.key);
+            const planned=plan?.scheduled?.filter(item=>item.shiftKey===shift.key);
+            const missing=missingPeople(planned??[],rows);
             const shiftFleetChecks = fleetChecksForShift(incompleteFleetChecks, shift.key);
             const approval = approvals.find(
               (item) => item.shiftKey === shift.key,
@@ -1266,6 +1306,12 @@ export default function DailyLog({
                   <b className="no-print">{expandedShifts.includes(shift.key) ? "Collapse −" : "View / edit +"}</b>
                 </summary>
                 <div className="log-shift-body">
+                <div className="sl-planned no-print"><strong>Department schedule</strong>
+                {planned?planned.length?planned.map(r=><div key={r.id} className="sl-person"><span>{r.employeeName||officerLabel(r.employeeId)}</span><span>{r.timeIn} – {r.timeOut}</span></div>):<p>No filled assignments found.</p>:<p>{plan===undefined?"Loading schedule…":"Schedule unavailable. Return to the daily log to refresh."}</p>}
+                {!!missing.length&&!readOnly&&<><small>Confirm only people who worked. Adding scheduled hours saves them to this log and updates payroll.</small>
+                <button type="button" disabled={saving} onClick={()=>{const added=missing.map(r=>({id:clientId(),employeeId:r.employeeId,timeIn:r.timeIn,timeOut:r.timeOut,actingOfficer:false,shiftKey:shift.key}));setStaffing(current=>[...current,...missingPeople(added,current.filter(item=>item.shiftKey===shift.key))]);markDirty()}}>Confirm &amp; add {missing.length} scheduled {missing.length===1?"person":"people"}</button></>}
+                </div>
+                {(approval?.signInAt||approval?.signOutAt)&&<section className="sl-audit">{approval.signInAt&&<p>Signed in · {officerLabel(approval.signInOfficerId||"")} · {approval.signInAt} {approval.signInNote}</p>}{approval.signOutAt&&<p>Signed out · {officerLabel(approval.signOutOfficerId||"")} · {approval.signOutAt} {approval.signOutNote}</p>}</section>}
                 <div className="shift-title">
                   <div>
                       <h3>Review staffing &amp; times</h3>
@@ -1386,7 +1432,7 @@ export default function DailyLog({
                 </div>
                 <div className="officer-actions">
                   <button
-                    className={approval?.signInAt ? "approved" : ""}
+                    disabled={!!approval?.signInAt||!approvalReady||!rows.some(r=>r.employeeId)} className={approval?.signInAt ? "approved" : ""}
                     onClick={() =>
                       void openHandoff(shift.key, shift.title, "in")
                     }
@@ -1404,7 +1450,7 @@ export default function DailyLog({
                           ? "fleet-blocked"
                           : ""
                     }
-                    disabled={!approval?.signInAt}
+                    disabled={!approval?.signInAt||!!approval?.signOutAt||!approvalReady}
                     title={
                       approval?.signInAt &&
                       !approval?.signOutAt &&
@@ -1440,7 +1486,7 @@ export default function DailyLog({
             );
           })}
         </div>
-        <a className="log-next no-print" href="#log-calls">Next: Calls &amp; Responses →</a>
+        <a className="log-next no-print" href="#log-calls" onClick={e=>{e.preventDefault();openPane("calls")}}>Next: Calls &amp; Responses →</a>
         </section>
 
         <article id="log-calls" className="content-card calls-card log-section" tabIndex={-1}>
@@ -1468,7 +1514,7 @@ export default function DailyLog({
             {[false, true].map(completed => <section className="log-call-group" key={String(completed)} aria-label={completed ? "Completed calls" : "Active calls and drafts"}>
             {calls.some(call => callIsComplete(call) === completed) && <h3>{completed ? "Completed calls" : "Active calls & drafts"} <span>{calls.filter(call => callIsComplete(call) === completed).length}</span></h3>}
             {calls.filter(call => callIsComplete(call) === completed).map((call, index) => (
-              <div className="call-entry" key={call.id}>
+              <div className="call-entry" id={"log-call-"+call.id} key={call.id}>
               {completed && !editingCalls.includes(call.id) ? <div className="log-call-summary">
                 <div><strong>{call.reportNumber || "No report #"} · {call.callType}</strong><span>{call.address || "No address recorded"}</span><small>Out {formatMilitaryTime(call.timeOut) || "—"} · Returned {formatMilitaryTime(call.timeIn)} · {call.respondingUnits || "No units recorded"}</small></div>
                 <button type="button" className="no-print" onClick={() => setEditingCalls(current => [...current, call.id])}>Edit call</button>
@@ -1621,7 +1667,7 @@ export default function DailyLog({
           >
             ＋ Add Another Call
           </button>
-          <a className="log-next no-print" href="#log-checks">Next: Fleet &amp; Inventory Checks →</a>
+          <a className="log-next no-print" href="#log-checks" onClick={e=>{e.preventDefault();openPane("checks")}}>Next: Fleet &amp; Inventory Checks →</a>
         </article>
         <article id="log-checks" className="content-card apparatus-check-log log-section" tabIndex={-1}>
           <div className="section-header">
@@ -1635,6 +1681,7 @@ export default function DailyLog({
             <button type="button" className="no-print" disabled={checksRefreshing} onClick={() => void refreshFleetRequirements(true)}>{checksRefreshing ? "Checking…" : "Refresh check status"}</button>
           </div>
           {!fleetVerificationAvailable ? <p className="log-attention">Required check status is unavailable—not confirmed complete. Retry when connected.</p> : <section className="log-required-checks"><h3>{incompleteFleetChecks.length ? `${incompleteFleetChecks.length} required ${incompleteFleetChecks.length === 1 ? "check needs" : "checks need"} attention` : "No outstanding required checks reported"}</h3>{incompleteFleetChecks.map(check => <a key={`${check.apparatusId}-${check.checkType}-${check.startTime}`} href={`/inventory?apparatus=${encodeURIComponent(check.apparatusId)}&check=${encodeURIComponent(check.checkType)}`} target="_blank" rel="noreferrer"><span><strong>{check.unit} · {(check.checkType === "drug" ? "drug inventory" : check.checkType.replaceAll("_", " ") )}</strong><small>{check.startTime}–{check.endTime} · {check.status === "in_progress" ? "In progress" : "Pending"}</small></span><b>Open check ↗</b></a>)}{incompleteFleetChecks.length > 0 && <small>Opens in a new tab. Return here and refresh status when finished.</small>}</section>}
+          <section className="sl-planned no-print"><h3>{activeSection.label} · current duty rotation</h3><p className="sl-copy">{!plan?.duties?"Duty list unavailable. Return to the daily log to refresh.":assignedDuty(selected)||"No recurring duty listed for this shift."}</p></section>
           <h3>Completed checks{apparatusChecksAvailable ? ` · ${apparatusChecks.length}` : ""}</h3>
           {!apparatusChecksAvailable && <p className="log-attention">Completed check history could not be verified. This does not mean no checks were completed.</p>}
           {apparatusChecks.length ? (
@@ -1671,9 +1718,9 @@ export default function DailyLog({
               No Fleet or Inventory checks were completed on this log date.
             </p>
           ) : null}
-          <a className="log-next no-print" href="#log-notes">Next: Notes &amp; Handoff →</a>
+          <a className="log-next no-print" href="#log-notes" onClick={e=>{e.preventDefault();openPane("notes")}}>Next: Notes &amp; Handoff →</a>
         </article>
-        <DailyLogNotes key={logDate} value={shiftNotes} onChange={value => { setShiftNotes(value); markDirty(); }} recentNotes={recentNotes} onOpenDate={changeLogDate} readOnly={readOnly} />
+        <DailyLogNotes controls={noteControls} key={logDate} value={shiftNotes} onChange={value => { setShiftNotes(value); markDirty(); }} recentNotes={recentNotes} onOpenDate={changeLogDate} readOnly={readOnly} />
         <div className="log-handoff-next no-print"><strong>Review &amp; hand off</strong><span>Saving does not complete a shift. Review the shift, required checks, and notes before signing off.</span>{shiftSections.filter(shift => approvals.some(approval => approval.shiftKey === shift.key && approval.signInAt && !approval.signOutAt)).map(shift => <button type="button" key={shift.key} disabled={saving || dirty || saveError || !isOnline} onClick={() => void openHandoff(shift.key, shift.title, "out")}>Review &amp; hand off · {shift.title}</button>)}{!approvals.some(approval => approval.signInAt && !approval.signOutAt) && <span>No signed-in shift is awaiting handoff. Review officer sign-in under Staffing.</span>}{dirty && <span>Save your changes before handing off.</span>}</div>
       </fieldset>
 
@@ -1704,7 +1751,8 @@ export default function DailyLog({
                 ×
               </button>
             </div>
-            {handoff.mode==='out'&&<ReportLibrary handoff logDate={logDate}/>}
+            <h3 className="sl-step" tabIndex={-1}>Step {step+1} of {steps.length} · {steps[step]}</h3>
+            {step===0&&<>
             <label className="handoff-officer">
               <span>Officer completing approval</span>
               <select
@@ -1719,6 +1767,9 @@ export default function DailyLog({
                 ))}
               </select>
             </label>
+            {leaving&&<section className="review-notes">
+              {reviewing.length?reviewing.map(row=><p key={row.id}>{officerLabel(row.employeeId)} · {row.timeIn||"Missing start"} – {row.timeOut||"Missing end"}{row.actingOfficer?" · Acting Officer":""}</p>):<p>No crew recorded. Return to staffing to enter who worked.</p>}
+              <label className="accept-check"><input type="checkbox" checked={crewConfirmed} disabled={!reviewing.length||reviewing.some(r=>!r.timeIn||!r.timeOut)} onChange={e=>setCrewConfirmed(e.target.checked)}/>The crew, times and Acting Officer hours are correct.</label></section>}
             {handoff.mode === "in" && (
               <section className="review-notes">
                 <h3>Review previous 7 days of notes</h3>
@@ -1727,6 +1778,7 @@ export default function DailyLog({
                   shift.
                 </p>
                 <div className="notes-scroll">
+                  {approvals.filter(a=>a.shiftKey!==handoff.shiftKey&&a.signOutNote).map(a=><article key={a.shiftKey}><strong>{a.shiftKey} handoff</strong><p>{a.signOutNote}</p></article>)}
                   {readLogNotes(shiftNotes).entries.some(entry => entry.status === "Open") && <article className="log-attention"><strong>Open items on this log</strong>{readLogNotes(shiftNotes).entries.filter(entry => entry.status === "Open").map(entry => <p key={entry.id}><b>{entry.category}:</b> {entry.text}</p>)}</article>}
                   {recentNotes.length ? (
                     recentNotes.map((item, index) => (
@@ -1759,12 +1811,14 @@ export default function DailyLog({
                 </label>
               </section>
             )}
-            {handoff.mode === "out" && (
+            </>}
+            {leaving&&step===1&&(
               <section className="review-notes duty-acknowledgment">
+                <p className="sl-copy">{plan===undefined?"Loading duties…":!plan?.duties?"Duty list unavailable. Verify against Daily Duties before confirming.":assignedDuty(handoff.shiftKey)||"No recurring duty listed for this shift."}</p>
+                <label className="accept-check"><input type="checkbox" disabled={plan===undefined} checked={dutiesConfirmed} onChange={e=>setDutiesConfirmed(e.target.checked)}/>I verified the daily and weekly duties assigned to this shift.</label>
                 <h3>Required duties</h3>
                 <p>
-                  Fleet status was rechecked and all required Daily and
-                  scheduled Weekly vehicle checks are complete.
+                  Fleet reported no outstanding required checks for this shift.
                 </p>
                 <label
                   className={
@@ -1785,7 +1839,14 @@ export default function DailyLog({
                 </label>
               </section>
             )}
-            <section className="equipment-check">
+            {leaving&&step===2&&<section className="review-notes">
+            <h3>Daily activity · {calls.length} calls</h3>
+            {calls.map(c=><p key={c.id}>{c.reportNumber||"Draft"} · {c.callType} · {formatMilitaryTime(c.timeOut)} · {callIsComplete(c)?"Returned "+formatMilitaryTime(c.timeIn):"Active or draft"}</p>)}
+            <p className="sl-copy">{readLogNotes(shiftNotes).text}</p>
+            {readLogNotes(shiftNotes).entries.map(n=><p key={n.id}>{n.category} · {n.status} · {n.text}</p>)}
+            <ReportLibrary handoff logDate={logDate}/>
+            <label className="accept-check"><input type="checkbox" checked={activityConfirmed} onChange={e=>setActivityConfirmed(e.target.checked)}/>I reviewed calls, notes and open items.</label></section>}
+            {step===steps.length-2&&<section className="equipment-check">
               <div>
                 <h3>Equipment accountability</h3>
                 <p>
@@ -1812,11 +1873,12 @@ export default function DailyLog({
                       }))
                     }
                   >
+                    <option value="">Choose status…</option>
                     <option>Present</option>
                     <option>Missing</option>
                     <option>Out of Service</option>
                   </select>
-                  {equipment[item.key].status !== "Present" && (
+                  {equipment[item.key].status && equipment[item.key].status !== "Present" && (
                     <input
                       aria-label={`${item.name} details`}
                       placeholder="What is missing/OOS? Include unit…"
@@ -1834,7 +1896,9 @@ export default function DailyLog({
                   )}
                 </div>
               ))}
-            </section>
+            </section>}
+            {step===steps.length-1&&<>
+            <p className="sl-step">{officerLabel(officerId)} · {handoff.shiftTitle} · {issue?"Document equipment issues":"Equipment reviewed"}</p>
             <label className="handoff-note">
               <span>
                 {handoff.mode === "in" ? "Officer notes" : "Closing shift note"}
@@ -1847,27 +1911,25 @@ export default function DailyLog({
                     : "Add the final handoff note for the next officer…"
                 }
                 value={handoffNote}
-                onChange={(event) => setHandoffNote(event.target.value)}
+                onChange={(event) => {setHandoffNote(event.target.value);setNoNotes(false)}}
               />
             </label>
-            <SaveStatus state={handoffSaving ? "saving" : handoffError ? "failed" : "unsaved"} detail={handoffError || "Approval is separate from saving the Daily Log."} />
+            {leaving&&!issue&&!handoffNote.trim()&&<label className="accept-check"><input type="checkbox" checked={noNotes} onChange={e=>setNoNotes(e.target.checked)}/>No additional handoff notes needed.</label>}</>}
+            <SaveStatus state={handoffSaving ? "saving" : handoffError ? "failed" : "unsaved"} detail={handoffError || stepProblem || "Approval is separate from saving the Daily Log."} />
             <div className="handoff-footer">
               <button className="quiet-button" disabled={handoffSaving} onClick={() => setHandoff(null)}>
                 Cancel
               </button>
-              <button
+              {step>0&&<button disabled={handoffSaving} onClick={()=>moveStep(step-1)}>Back</button>}
+              {step<steps.length-1?<button className="primary-action compact" disabled={!!stepProblem} onClick={()=>moveStep(step+1)}>Continue</button>:<button
                 className="primary-action compact"
-                disabled={
-                  handoffSaving || !officerId ||
-                  (handoff.mode === "in" && !acceptedNotes) ||
-                  (handoff.mode === "out" && !acceptedFleetDuties)
-                }
+                disabled={handoffSaving||!!stepProblem||!officerId}
                 onClick={() => void submitHandoff()}
               >
                 {handoffSaving ? "Saving…" : handoffError ? "Retry approval" : handoff.mode === "in"
                   ? "Accept Shift & Sign In"
                   : "Acknowledge Duties & Sign Out"}
-              </button>
+              </button>}
             </div>
           </dialog>
         </div>

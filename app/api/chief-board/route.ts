@@ -226,8 +226,18 @@ export async function POST(request: Request) {
       if (file.size > maxFileBytes) return Response.json({ error: `${file.name} is larger than 10 MB.` }, { status: 400 });
     }
 
-    const id = crypto.randomUUID();
+    const logPosting = itemType === "event" && form.get("channel") === "daily-log";
+    if (logPosting && (!await hasPermission(request,db,"daily_log.view") || files.length)) return Response.json({error:"Use the Chief Board for attachments."},{status:403});
+    const requestId = String(form.get("requestId") ?? "");
+    if (logPosting && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId)) return Response.json({error:"Retry from the Daily Log."},{status:400});
+    const id = logPosting ? requestId : crypto.randomUUID();
     const actor = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase() || "Administrator";
+    if (logPosting) {
+      // Daily Log events share the board calendar, without creating an invitation or sending messages.
+      await db.prepare("INSERT OR IGNORE INTO chief_board_items (id,item_type,title,body,event_date,starts_at,ends_at,invite_status,active,created_by,created_at,updated_at) VALUES (?, 'event', ?, ?, ?, ?, ?, 'board-only', 1, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(id,title,detail,startsAt.slice(0,10),startsAt,endsAt,actor).run();
+      const confirmed=await db.prepare("SELECT id FROM chief_board_items WHERE id=? AND item_type='event' AND title=? AND body=? AND starts_at=? AND ends_at=? AND active=1 AND created_by=? AND invite_status='board-only'").bind(id,title,detail,startsAt,endsAt,actor).first();
+      return confirmed ? Response.json({ok:true,id}) : Response.json({error:"The original request differs. Review the schedule before creating a new event."},{status:409});
+    }
     const config = await runtime();
     if (files.length && !config.BUCKET) return Response.json({ error: "Attachment storage is unavailable." }, { status: 503 });
     const attachmentRows: Array<{ id: string; key: string; file: File }> = [];

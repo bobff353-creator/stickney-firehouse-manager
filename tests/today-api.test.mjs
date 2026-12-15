@@ -17,7 +17,7 @@ function routeFixture(permissions, failFleet = false) {
     }};
   }};
   const client = { from(table) {
-    const row = { select() {return this;}, eq(key,value) {inventoryCalls.push([table,key,value]); return this;}, order() {return this;}, then(resolve,reject) {
+    const row = { select() {return this;}, eq(key,value) {inventoryCalls.push([table,key,value]); return this;}, order() {return this;}, in(key,values) {assert.equal(key,"check_type");assert.ok(values.includes("weekly"));return this;}, not(key,op,values){assert.equal(key,"status");assert.equal(op,"in");assert.match(values,/closed/);return this;}, limit(n){assert.equal(n,5);return this;}, then(resolve,reject) {
       const result={data:table==='inventory_apparatus_profiles'?[{id:'u',name:'Test unit'}]:[{id:'u',status:'in_service'}],error:failFleet?{message:'fixture failure'}:null};
       return Promise.resolve(result).then(resolve,reject);
     }};
@@ -63,7 +63,13 @@ test('authorized sources are scoped to the verified department and omit full inc
   assert.equal(data.equipmentIssues.length,2);assert.equal(data.approvals.payroll,3);assert.equal(data.activeCalls.length,1);
   assert.deepEqual(Object.keys(data.activeCalls[0]).sort(),['address','callType','reportNumber']);
   assert.ok(fixture.inventoryCalls.length>=3);
-  for(const [,key,value] of fixture.inventoryCalls){assert.equal(key,'department_id');assert.equal(value,'department-fixture');}
+  for (const table of ['issues','inventory_apparatus_profiles','department_apparatus','inventory_checks','inventory_work_orders']) {
+    assert.ok(fixture.inventoryCalls.some(([name,key,value])=>name===table&&key==='department_id'&&value==='department-fixture'),table);
+  }
+  for(const [name,key,value] of fixture.inventoryCalls){
+    if(key==='department_id') assert.equal(value,'department-fixture');
+    else assert.deepEqual([name,key,value],['inventory_checks','status','in_progress']);
+  }
 });
 test('failed fleet reads are unknown, not an empty operational all-clear',async()=>{
   const fixture=routeFixture(['dashboard.view','inventory.view'],true),data=await (await fixture.GET(request())).json();

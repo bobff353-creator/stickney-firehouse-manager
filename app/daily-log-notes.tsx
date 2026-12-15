@@ -1,15 +1,18 @@
 "use client";
-import { useState } from "react";
+import { useState, useImperativeHandle, useRef, type Ref } from "react";
 import { useUnsavedWork } from "./use-unsaved-work";
 import { logEntryTime, logNoteCategories, readLogNotes, writeLogNotes, type LogNoteCategory } from "./daily-log-workflow";
 
-export default function DailyLogNotes({ value, onChange, recentNotes, onOpenDate, readOnly }: {
-  value: string; onChange: (value: string) => void; recentNotes: { logDate: string; note: string }[];
+export type NoteControls={begin:(category:LogNoteCategory)=>void;hasDraft:()=>boolean};
+export default function DailyLogNotes({ controls, value, onChange, recentNotes, onOpenDate, readOnly }: {
+  controls?:Ref<NoteControls>;value: string; onChange: (value: string) => void; recentNotes: { logDate: string; note: string }[];
   onOpenDate: (date: string) => void; readOnly: boolean;
 }) {
   const { text, entries } = readLogNotes(value);
   const [category, setCategory] = useState<LogNoteCategory>("Station activity");
   const [draft, setDraft] = useState("");
+  const input=useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(controls,()=>({begin:(next)=>{if(!draft.trim())setCategory(next);input.current?.focus()},hasDraft:()=>Boolean(draft.trim())}));
   useUnsavedWork(Boolean(draft.trim()));
   const previousOpen = recentNotes.flatMap(note => readLogNotes(note.note).entries.filter(entry => entry.status === "Open").map(entry => ({ ...entry, logDate: note.logDate })));
   return <article id="log-notes" className="content-card notes-card log-section" aria-labelledby="log-notes-title" tabIndex={-1}>
@@ -17,7 +20,7 @@ export default function DailyLogNotes({ value, onChange, recentNotes, onOpenDate
     <label><span>Shift notes · free-form</span><textarea rows={3} placeholder="General shift notes…" value={text} onChange={event => onChange(writeLogNotes(event.target.value, entries))} /></label>
     <div className="log-note-composer no-print">
       <label><span>Entry type</span><select value={category} onChange={event => setCategory(event.target.value as LogNoteCategory)}>{logNoteCategories.map(item => <option key={item}>{item}</option>)}</select></label>
-      <label><span>New log entry</span><textarea rows={2} value={draft} onChange={event => setDraft(event.target.value)} placeholder="What happened, or what does the next officer need to know?" /></label>
+      <label><span>New log entry</span><textarea ref={input} rows={2} value={draft} onChange={event => setDraft(event.target.value)} placeholder="What happened, or what does the next officer need to know?" /></label>
       <button type="button" disabled={!draft.trim() || readOnly} onClick={() => {
         onChange(writeLogNotes(text, [...entries, { id: crypto.randomUUID(), at: new Date().toISOString(), category, status: category === "Station activity" ? "Recorded" : "Open", text: draft.trim() }]));
         setDraft("");

@@ -1,0 +1,458 @@
+@media screen {
+  .logbook-page.sl-log[data-pane="home"] .logbook-fields,
+  .sl-log:not([data-pane="staffing"]) #log-staffing,
+  .sl-log:not([data-pane="calls"]) #log-calls,
+  .sl-log:not([data-pane="notes"]) #log-notes,
+  .sl-log:not([data-pane="checks"]) #log-checks,
+  .sl-log:not([data-pane="notes"]) .log-handoff-next {
+    display: none !important;
+  }
+  .logbook-page.sl-log {
+    min-width: 0;
+    scroll-margin-top: 96px;
+    container-type: inline-size;
+  }
+  .logbook-page.sl-log > .record-credibility {
+    order: 5;
+  }
+  .logbook-page.sl-log .log-sticky-tools {
+    position: static;
+    box-shadow: none;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .logbook-page.sl-log .log-save-status {
+    max-width: none;
+    flex: 1 1 280px;
+  }
+  .sl-log .log-sticky-tools nav button,
+  .sl-log.sl-log .sl-nav button,
+  .sl-log.sl-log .sl-board button,
+  .sl-log.sl-log .sl-planned button,
+  .sl-log.sl-log .sl-event button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 9px 12px;
+    min-height: 44px;
+    line-height: 1.3;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .sl-log .sl-board,
+  .sl-log .sl-stack,
+  .sl-log .sl-card,
+  .sl-log .sl-planned,
+  .sl-event form {
+    display: grid;
+    min-width: 0;
+    gap: 13px;
+    align-content: start;
+  }
+  .sl-log .sl-board :is(h2, h3, h4, p),
+  .sl-log .sl-event :is(h2, p),
+  .sl-log .sl-planned p {
+    margin: 0;
+    line-height: 1.4;
+    letter-spacing: normal;
+  }
+  .sl-log .sl-board h2 {
+    font-size: 20px;
+  }
+  .sl-log .sl-board h3 {
+    font-size: 17px;
+  }
+  .sl-log .sl-board h4 {
+    font-size: 14px;
+  }
+  .sl-log .sl-board :is(p, small),
+  .sl-log .sl-planned small,
+  .sl-log .sl-event p {
+    font-size: 14px;
+    line-height: 1.45;
+    color: #c1d0e6;
+    overflow-wrap: anywhere;
+  }
+  .sl-log .sl-board small {
+    display: block;
+    font-weight: 500;
+  }
+  .sl-log .sl-board svg {
+    width: 19px;
+    height: 19px;
+    flex: none;
+    color: #97c3ff;
+  }
+  .sl-log .sl-switch,
+  .sl-log .sl-actions,
+  .sl-log .sl-counts,
+  .sl-log .sl-nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .sl-log .sl-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .sl-log.sl-log .sl-switch button {
+    display: grid;
+    gap: 3px;
+    justify-content: start;
+    text-align: left;
+    background: #141e30;
+    padding: 12px 15px;
+    font-size: 16px;
+  }
+  .sl-log.sl-log :is(.sl-switch, .sl-nav) button[aria-pressed="true"] {
+    background: #203d64;
+    border-color: #79bfff;
+    box-shadow: inset 0 -3px #70b5ff;
+  }
+  .sl-log .sl-switch span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sl-log .sl-switch em {
+    font-size: 11px;
+    color: #a8f3d8;
+    font-style: normal;
+  }
+  .sl-log .sl-switch svg {
+    color: #ffd286;
+  }
+  .sl-log .sl-switch button:last-child svg {
+    color: #b4ceff;
+  }
+  .sl-log .sl-summary,
+  .sl-log .sl-card,
+  .sl-log .sl-planned,
+  .sl-log.sl-log .sl-event {
+    border: 1px solid #354b69;
+    border-radius: 14px;
+    background: #141e30;
+    color: #eff5ff;
+    padding: 17px;
+    overflow-wrap: anywhere;
+  }
+  .sl-log .sl-summary {
+    padding: 0;
+    overflow: hidden;
+  }
+  .sl-log .sl-summary > .sl-between {
+    background: #1b3353;
+    padding: 15px 18px;
+  }
+  .sl-log .sl-between,
+  .sl-log .sl-person {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .sl-log .sl-between > div:first-child {
+    flex: 1 1 240px;
+  }
+  .sl-log.sl-log .sl-counts button {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    min-height: 50px;
+  }
+  .sl-log.sl-log .sl-primary {
+    background: #2260ba;
+    border-color: #5d9cf6;
+    color: #fff;
+  }
+  .sl-log.sl-log .sl-primary svg {
+    color: white;
+  }
+  .sl-log .sl-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.48fr) minmax(310px, 1fr);
+    gap: 16px;
+  }
+  .sl-log.sl-log .sl-actions button {
+    display: flex;
+    flex-direction: column;
+    min-height: 82px;
+    gap: 9px;
+    padding: 12px 5px;
+    background: #192940;
+  }
+  .sl-log .sl-actions svg {
+    width: 23px;
+    height: 23px;
+  }
+  .sl-log .sl-actions button:first-child svg {
+    color: #ff9999;
+  }
+  .sl-log .sl-actions button:nth-child(3) svg {
+    color: #ffd18c;
+  }
+  .sl-log .sl-actions button:nth-child(4) svg {
+    color: #82dfc2;
+  }
+  .sl-log.sl-log .sl-card button {
+    min-height: 40px;
+    background: #1c304c;
+    color: #c6e2ff;
+    padding: 8px 10px;
+  }
+  .sl-log.sl-log .sl-board button:hover:enabled {
+    background: #28466d;
+    border-color: #6ba9fc;
+  }
+  .sl-log .sl-person {
+    font-size: 14px;
+    line-height: 1.4;
+    border-top: 1px solid #324661;
+    padding-top: 9px;
+  }
+  .sl-log .sl-person :last-child {
+    font-variant-numeric: tabular-nums;
+  }
+  .sl-log.sl-log .sl-item {
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+  }
+  .sl-log .sl-copy,
+  .sl-log .sl-audit {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .sl-log .sl-step {
+    margin: 12px 0;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .sl-log .sl-event {
+    width: min(94vw, 480px);
+    margin: auto;
+    max-height: 90dvh;
+  }
+  .sl-log .sl-event::backdrop {
+    background: #050d1bd9;
+  }
+  .sl-log .sl-event label {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sl-log .sl-event :is(input, textarea) {
+    padding: 10px;
+    width: 100%;
+    min-height: 44px;
+    min-width: 0;
+    font-size: 16px;
+  }
+  .sl-log .sl-event [role="alert"] {
+    color: #ffc1b2;
+  }
+  .sl-log .sl-board button:disabled {
+    opacity: 0.67;
+    cursor: default;
+  }
+  .sl-log .handoff-footer {
+    flex-wrap: wrap;
+  }
+  .sl-log .logbook-fields:not([hidden]) {
+    min-width: 0;
+  }
+  .sl-log .log-section {
+    scroll-margin-top: 140px;
+  }
+  @container (max-width:780px) {
+    .sl-log .sl-columns {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sl-log .sl-actions {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .sl-log.sl-log .sl-actions button {
+      min-height: 72px;
+    }
+    .sl-log .sl-switch span {
+      gap: 4px;
+    }
+    .sl-log.sl-log .sl-switch button {
+      padding: 10px 8px;
+      font-size: 14px;
+    }
+    .sl-log .sl-switch small {
+      font-size: 12px;
+    }
+  }
+  @container (max-width:540px) {
+    .sl-log .sl-actions {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .sl-log .sl-switch,
+    .sl-log .sl-actions,
+    .sl-log .sl-counts,
+    .sl-log .sl-nav {
+      gap: 6px;
+    }
+    .sl-log.sl-log .sl-switch button {
+      padding: 10px 4px;
+      text-align: center;
+      justify-content: center;
+      font-size: 13px;
+    }
+    .sl-log .sl-switch span {
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .sl-log .sl-switch svg {
+      display: none;
+    }
+    .sl-log .sl-switch small {
+      font-size: 11px;
+    }
+    .sl-log .sl-summary > .sl-between {
+      padding: 12px;
+    }
+    .sl-log .sl-summary > .sl-between > button {
+      width: 100%;
+    }
+    .sl-log.sl-log .sl-counts button {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      padding: 10px 1px;
+    }
+    .sl-log.sl-log .sl-actions button {
+      flex-direction: row;
+      justify-content: flex-start;
+      padding: 10px;
+      font-size: 13px;
+      min-height: 55px;
+    }
+    .sl-log .sl-actions svg {
+      width: 19px;
+      height: 19px;
+    }
+    .sl-log .sl-card {
+      padding: 12px;
+    }
+    .sl-log .sl-nav button {
+      padding: 6px;
+      font-size: 13px;
+    }
+    .sl-log .sl-event .sl-between > label {
+      flex: 1;
+    }
+    .sl-log .log-compact-heading .log-date-actions {
+      display: flex;
+      flex-direction: row;
+      align-items: end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .sl-log .log-compact-heading .log-date-actions > * {
+      flex: 1 1 128px;
+      min-width: 0;
+    }
+    .sl-log .log-compact-heading .log-date-actions input {
+      min-width: 0;
+      width: 100%;
+    }
+    .sl-log .log-compact-heading small {
+      font-size: 12px;
+    }
+  }
+}
+@media screen {
+  #portal-workspace .sl-log .sl-day {
+    display: flex;
+    align-items: end;
+    gap: 5px;
+  }
+  #portal-workspace .sl-log .sl-day label {
+    min-width: 0;
+  }
+  #portal-workspace .sl-log .sl-day button {
+    min-width: 40px;
+    min-height: 44px;
+    font-size: 23px;
+  }
+  #portal-workspace .sl-log .log-date-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    flex-direction: row;
+    gap: 8px;
+  }
+  #portal-workspace .sl-log .log-date-actions .sl-day {
+    flex: 1 0 235px;
+  }
+  #portal-workspace .sl-log .sl-switch button[aria-pressed="true"],
+  #portal-workspace .sl-log .sl-nav button[aria-pressed="true"] {
+    background: #203d64;
+    border-color: #79bfff;
+    box-shadow: inset 0 -3px #70b5ff;
+  }
+  #portal-workspace .sl-log .sl-primary {
+    background: #2260ba;
+    border-color: #5d9cf6;
+    color: white;
+  }
+  #portal-workspace .sl-log .sl-return {
+    order: 4;
+  }
+  #portal-workspace .sl-log .sl-return button {
+    padding: 12px 18px;
+    font-weight: 700;
+    min-height: 44px;
+  }
+  #portal-workspace .sl-log .sl-board .sl-counts button {
+    border: 0;
+    background: none;
+  }
+  #portal-workspace .sl-log .sl-board .sl-counts button:hover {
+    background: #243b60;
+  }
+  #portal-workspace .sl-log .sl-board .sl-actions button:hover {
+    background: #28466d;
+  }
+  @container (max-width:540px) {
+    #portal-workspace .sl-log .sl-day label {
+      flex: 1;
+    }
+    #portal-workspace .sl-log .log-date-actions .log-print {
+      min-height: 40px;
+      padding: 6px;
+    }
+    #portal-workspace .sl-log .log-sticky-tools {
+      display: grid;
+      grid-template-columns: auto 1fr;
+    }
+    #portal-workspace .sl-log .log-sticky-tools nav {
+      display: grid;
+    }
+    #portal-workspace .sl-log .log-sticky-tools nav button {
+      padding: 7px;
+    }
+  }
+}
+@media screen {
+  #portal-workspace .sl-log .call-row .remove-call { transform:none; }
+}
+@media print {
+  .sl-log .sl-board,
+  .sl-log .sl-nav,
+  .sl-log .sl-planned,
+  .sl-log .sl-event {
+    display: none !important;
+  }
+  .sl-log .sl-audit {
+    color: black;
+    white-space: pre-wrap;
+  }
+}

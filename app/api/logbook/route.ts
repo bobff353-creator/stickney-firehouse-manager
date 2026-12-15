@@ -1,3 +1,4 @@
+import { validLogDay, handoffProblem, shiftWindow, type Duty, type ShiftEvent } from "../../log-shift-plan";
 import { ensureDatabase } from "../../../db/bootstrap";
 import { scheduleQueryDates, scheduledStaffingForLog, type DepartmentScheduleAssignment } from "../../department-schedule";
 import { completedDispatchReportNumbers } from "../../dispatch-closure";
@@ -63,6 +64,17 @@ async function fleetRequirementsForDate(
     return { available: false, incomplete: [] };
   }
 }
+async function scheduledCrew(db:Awaited<ReturnType<typeof ensureDatabase>>,date:string){
+      const range = scheduleQueryDates(date);
+      const scheduled = await db.prepare(
+        "SELECT s.id,s.employee_id AS employeeId,e.name AS employeeName,en.entry_date AS workDate,COALESCE(NULLIF(s.start_time,''),t.start_time) AS startTime,COALESCE(NULLIF(s.end_time,''),t.end_time) AS endTime,s.role,'station' AS source,'assigned' AS status FROM station_shift_slots s JOIN station_schedule_entries en ON en.id=s.entry_id JOIN station_shift_types t ON t.id=en.shift_type_id JOIN employees e ON e.id=s.employee_id WHERE s.status='filled' AND t.active=1 AND en.entry_date BETWEEN ? AND ? ORDER BY en.entry_date,COALESCE(NULLIF(s.start_time,''),t.start_time),e.name COLLATE NOCASE",
+      ).bind(range.startDate, range.endDate).all<DepartmentScheduleAssignment>();
+      const prefilled = scheduledStaffingForLog(scheduled.results, date);
+
+ const names=new Map(scheduled.results.map(r=>[r.employeeId,r.employeeName]));
+ return prefilled.map(r=>({...r,employeeName:names.get(r.employeeId)}));
+}
+
 export async function GET(request: Request) {
   try {
     const db = await ensureDatabase();
@@ -70,6 +82,22 @@ export async function GET(request: Request) {
     const canUnlock = await hasPermission(request, db, "permissions.manage");
     const operational = chicagoOperationalContext();
     const date = cleanDate(new URL(request.url).searchParams.get("date"), operational.operationalDate);
+    const params = new URL(request.url).searchParams;
+    // This date-specific view never creates a log, runs dispatch projection or changes payroll.
+    if(params.get("shiftPlan")==="1"){
+      if(!validLogDay(date)||date!==params.get("date"))return Response.json({error:"Choose a valid log date."},{status:400});
+      const canPost=await hasPermission(request,db,"settings.manage");
+      const canViewEvents=canPost||await hasPermission(request,db,"operations_board.view");
+      const start=new Date(shiftWindow(date,"morning")[0]).toISOString();
+      const end=new Date(shiftWindow(date,"overnight")[1]).toISOString();
+      const weekday=new Date(date+"T12:00Z").getUTCDay();
+      const [schedule,duties,events]=await Promise.allSettled([
+        scheduledCrew(db,date),
+        db.prepare("SELECT shift_key AS shiftKey, duty, updated_at AS updatedAt FROM daily_duties WHERE day_of_week=?").bind(weekday).all<Duty>(),
+        canViewEvents?db.prepare("SELECT id,title,body,starts_at AS startsAt,ends_at AS endsAt FROM chief_board_items WHERE active=1 AND item_type='event' AND starts_at < ? AND ends_at > ? ORDER BY starts_at").bind(end,start).all<ShiftEvent>():Promise.resolve(null)
+      ]);
+      return Response.json({date,canPost,canViewEvents,scheduled:schedule.status==="fulfilled"?schedule.value:null,duties:duties.status==="fulfilled"?duties.value.results:null,events:events.status==="fulfilled"?events.value?.results??null:null},{headers:{"Cache-Control":"private, no-store"}});
+    }
     if (new URL(request.url).searchParams.get("fleetRequirementsOnly") === "1") {
       const requirements = await fleetRequirementsForDate(request, db, date);
       return Response.json({
@@ -109,12 +137,8 @@ export async function GET(request: Request) {
     const logState = log as { locked?: number; adminUnlocked?: number } | null;
     let staffingRows = staffing.results;
     let schedulePrefilled = false;
-    if (!staffingRows.length && (!logState?.locked || logState.adminUnlocked)) {
-      const range = scheduleQueryDates(date);
-      const scheduled = await db.prepare(
-        "SELECT s.id,s.employee_id AS employeeId,e.name AS employeeName,en.entry_date AS workDate,COALESCE(NULLIF(s.start_time,''),t.start_time) AS startTime,COALESCE(NULLIF(s.end_time,''),t.end_time) AS endTime,s.role,'station' AS source,'assigned' AS status FROM station_shift_slots s JOIN station_schedule_entries en ON en.id=s.entry_id JOIN station_shift_types t ON t.id=en.shift_type_id JOIN employees e ON e.id=s.employee_id WHERE s.status='filled' AND t.active=1 AND en.entry_date BETWEEN ? AND ? ORDER BY en.entry_date,COALESCE(NULLIF(s.start_time,''),t.start_time),e.name COLLATE NOCASE",
-      ).bind(range.startDate, range.endDate).all<DepartmentScheduleAssignment>();
-      const prefilled = scheduledStaffingForLog(scheduled.results, date);
+    if (params.get("board")!=="1" && !staffingRows.length && (!logState?.locked || logState.adminUnlocked)) {
+      const prefilled = (await scheduledCrew(db,date)).map(({id, employeeId,shiftKey,timeIn,timeOut,actingOfficer})=>({id,employeeId,shiftKey,timeIn,timeOut,actingOfficer}));
       if (prefilled.length) {
         staffingRows = prefilled;
         schedulePrefilled = true;
@@ -211,7 +235,12 @@ export async function POST(request: Request) {
       const officer = await db.prepare("SELECT e.id,lower(trim(ep.email)) AS email FROM employees e JOIN pay_scales p ON p.id=e.pay_scale_id LEFT JOIN employee_profiles ep ON ep.employee_id=e.id WHERE e.id=? AND e.active=1 AND (lower(p.label) IN ('lieutenant','captain','chief','deputy chief','assistant chief') OR lower(p.id) LIKE 'deputy-chief%' OR COALESCE(ep.acting_officer_eligible,0)=1)").bind(officerId).first<{ id: string; email: string }>();
       if (!officer || (officer.email !== actor && !await hasPermission(request, db, "permissions.manage"))) return Response.json({ error: "Only the selected qualified officer or an administrator may complete this handoff." }, { status: 403 });
       if (mode === "in" && !body.reviewedNotes) return Response.json({ error: "Review and accept the previous seven days of notes first." }, { status: 400 });
+      const problem=handoffProblem(body);
+      if(problem)return Response.json({error:problem},{status:400});
+      if(!Number.isSafeInteger(body.expectedVersion))return Response.json({error:"Reload the Daily Log before confirming this shift."},{status:409});
       if (mode === "out") {
+        const actual = await db.prepare("SELECT employee_id AS employeeId, time_in AS timeIn, time_out AS timeOut FROM daily_log_staffing WHERE log_date=? AND shift_key=?").bind(date,shiftKey).all<{employeeId:string;timeIn:string;timeOut:string}>();
+        if(!actual.results.length||actual.results.some(r=>!r.employeeId||!r.timeIn||!r.timeOut))return Response.json({error:"Enter the crew and complete hours for this shift before signing out."},{status:400});
         const requirements = await fleetRequirementsForDate(request, db, date);
         if (!requirements.available) {
           return Response.json({ error: "Officer sign out is blocked because Fleet checklist status could not be verified. Try again before signing out." }, { status: 503 });
@@ -229,12 +258,12 @@ export async function POST(request: Request) {
         }
       }
       await db.batch([
-        db.prepare("UPDATE daily_logs SET updated_by = ?, updated_at = CURRENT_TIMESTAMP, save_version=save_version+1 WHERE log_date = ? AND (locked=0 OR admin_unlocked=1)").bind(actor, date).expectChanges(1),
+        db.prepare("UPDATE daily_logs SET updated_by = ?, updated_at = CURRENT_TIMESTAMP, save_version=save_version+1 WHERE log_date = ? AND save_version=? AND (locked=0 OR admin_unlocked=1)").bind(actor, date, Number(body.expectedVersion)).expectChanges(1),
         db.prepare("INSERT OR IGNORE INTO daily_log_approvals (id, log_date, shift_key) VALUES (?, ?, ?)").bind(crypto.randomUUID(), date, shiftKey),
         mode === "in"
           ? db.prepare("UPDATE daily_log_approvals SET sign_in_officer_id = ?, sign_in_at = CURRENT_TIMESTAMP, sign_in_equipment = ?, sign_in_note = ?, reviewed_notes = 1 WHERE log_date = ? AND shift_key = ? AND sign_in_at IS NULL").bind(officerId, equipment, note, date, shiftKey).expectChanges(1)
           : db.prepare("UPDATE daily_log_approvals SET sign_out_officer_id = ?, sign_out_at = CURRENT_TIMESTAMP, sign_out_equipment = ?, sign_out_note = ?, fleet_duties_acknowledged = 1 WHERE log_date = ? AND shift_key = ? AND sign_in_at IS NOT NULL AND sign_out_at IS NULL").bind(officerId, equipment, note, date, shiftKey).expectChanges(1),
-        db.prepare("INSERT INTO record_revisions (id, record_type, record_id, revision_number, action, summary, actor) SELECT ?, 'dailyLog', ?, COALESCE(MAX(revision_number),0)+1, ?, ?, ? FROM record_revisions WHERE record_type='dailyLog' AND record_id=?").bind(crypto.randomUUID(), date, mode === "in" ? "Officer signed in" : "Shift approved", `${shiftKey} officer handoff completed`, actor, date),
+        db.prepare("INSERT INTO record_revisions (id, record_type, record_id, revision_number, action, summary, actor) SELECT ?, 'dailyLog', ?, COALESCE(MAX(revision_number),0)+1, ?, ?, ? FROM record_revisions WHERE record_type='dailyLog' AND record_id=?").bind(crypto.randomUUID(), date, mode === "in" ? "Officer signed in" : "Shift approved", mode==="in" ? `${shiftKey} officer handoff completed` : `${shiftKey} crew, hours, calls, daily and weekly duties and equipment confirmed · ${note ? "handoff note added" : "no additional notes"}`, actor, date),
       ]);
       return Response.json({ ok: true });
     }
