@@ -67,6 +67,42 @@ export function eventTimes(
     endsAt: new Date(finishes).toISOString(),
   };
 }
+type CrewTime = {
+  employeeId: string;
+  timeIn: string;
+  timeOut: string;
+  actingOfficer: boolean;
+};
+
+// Compare the selected shift only. Keep every interval, including split AO rows.
+export function shiftRoster<T extends CrewTime, S extends CrewTime>(
+  logged: T[],
+  scheduled: S[] | undefined,
+) {
+  const ids = new Set(
+    [...logged, ...(scheduled ?? [])].map((r) => r.employeeId),
+  );
+  const hours = (rows: CrewTime[]) =>
+    rows
+      .map((r) => r.timeIn + "/" + r.timeOut)
+      .sort()
+      .join(",");
+  return Array.from(ids, (employeeId) => {
+    const entries = logged.filter((r) => r.employeeId === employeeId);
+    const plan = scheduled?.filter((r) => r.employeeId === employeeId);
+    const difference = !plan
+      ? null
+      : !entries.length
+        ? "Not in log"
+        : !plan.length
+          ? "Not scheduled"
+          : hours(entries) !== hours(plan)
+            ? "Different hours"
+            : null;
+    return { employeeId, entries, plan, difference };
+  });
+}
+
 export function missingPeople<T extends { employeeId: string }>(
   planned: T[],
   saved: { employeeId: string }[],

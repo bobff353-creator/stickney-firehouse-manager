@@ -207,6 +207,38 @@
     background: #28466d;
     border-color: #6ba9fc;
   }
+  .sl-log .sl-roster {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 14px;
+  }
+  .sl-log .sl-roster li {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 10px 0;
+    border-top: 1px solid #354b69;
+  }
+  .sl-log .sl-roster li:last-child {
+    padding-bottom: 0;
+  }
+  .sl-log .sl-hours {
+    font-variant-numeric: tabular-nums;
+  }
+  .sl-log .sl-board .sl-difference {
+    color: #ffd28a;
+    font-weight: 600;
+  }
+  .sl-log .sl-board .sl-match {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sl-log .sl-board .sl-match svg {
+    color: #83e3c0;
+  }
   .sl-log .sl-person {
     font-size: 14px;
     line-height: 1.4;

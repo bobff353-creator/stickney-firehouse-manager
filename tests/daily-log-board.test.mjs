@@ -6,6 +6,7 @@ import { trainingModules } from "./helpers/training-modules.mjs";
 import {
   eventTimes,
   shiftEvents,
+  shiftRoster,
   dutyKey,
   shiftWindow,
   missingPeople,
@@ -220,4 +221,55 @@ test("real portal adapter reads scheduled personnel and recurring duties without
   } finally {
     await f.pg.close();
   }
+});
+
+const entry = (
+  employeeId,
+  timeIn = "18:00",
+  timeOut = "06:00",
+  actingOfficer = false,
+) => ({ employeeId, timeIn, timeOut, actingOfficer });
+
+test("overnight roster shows each person once and compares by ID, independent of order", () => {
+  const rows = shiftRoster([entry("b"), entry("a")], [entry("a"), entry("b")]);
+  assert.deepEqual(
+    rows.map((r) => [r.employeeId, r.difference]),
+    [
+      ["b", null],
+      ["a", null],
+    ],
+  );
+});
+
+test("relief, uncovered assignments and changed hours remain distinct", () => {
+  const rows = shiftRoster(
+    [entry("a", "19:00"), entry("c")],
+    [entry("a"), entry("b")],
+  );
+  assert.deepEqual(
+    rows.map((r) => r.difference),
+    ["Different hours", "Not scheduled", "Not in log"],
+  );
+  assert.equal(rows[0].entries[0].timeIn, "19:00");
+  assert.equal(rows[0].plan[0].timeIn, "18:00");
+});
+
+test("keep each partial and acting officer interval without mutating either source", () => {
+  const log = [
+    entry("a", "00:00", "06:00", true),
+    entry("a", "18:00", "00:00"),
+  ];
+  const plan = log.toReversed().map((r) => ({ ...r, actingOfficer: false }));
+  const [row] = shiftRoster(log, plan);
+  assert.equal(row.difference, null);
+  assert.equal(row.entries.length, 2);
+  assert.equal(row.entries[0].actingOfficer, true);
+  assert.equal(row.plan[1].actingOfficer, false);
+  assert.equal(shiftRoster(log, [entry("a")])[0].difference, "Different hours");
+});
+
+test("missing schedule data never marks a logged firefighter as unscheduled", () => {
+  assert.equal(shiftRoster([entry("a")], undefined)[0].difference, null);
+  assert.equal(shiftRoster([entry("a")], [])[0].difference, "Not scheduled");
+  assert.deepEqual(shiftRoster([], undefined), []);
 });

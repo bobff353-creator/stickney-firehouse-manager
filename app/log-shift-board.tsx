@@ -22,6 +22,7 @@ import {
   dutyKey,
   eventTimes,
   shiftEvents,
+  shiftRoster,
   type ShiftPlan,
 } from "./log-shift-plan";
 import {
@@ -298,6 +299,8 @@ export function ShiftBoard({
     (row) => row.shiftKey === selected && row.employeeId,
   );
   const scheduled = plan?.scheduled?.filter((row) => row.shiftKey === selected);
+  const roster = shiftRoster(crew, scheduled);
+  const differences = roster.filter((row) => row.difference).length;
   const duty = plan?.duties?.find((row) => row.shiftKey === dutyKey(selected));
   const events = plan?.events && shiftEvents(plan.events, date, selected);
   const approval = approvals.find((a) => a.shiftKey === selected);
@@ -386,7 +389,7 @@ export function ShiftBoard({
             {pending === null
               ? "Checks unavailable"
               : pending
-                ? pending + " checks due"
+                ? pending + (pending === 1 ? " check due" : " checks due")
                 : "No pending checks"}
           </button>
           <button onClick={() => open("notes")}>
@@ -491,90 +494,122 @@ export function ShiftBoard({
           </section>
         </div>
         <aside className="sl-stack">
-          <section className="sl-card">
+          <section className="sl-card sl-crew" aria-label="Shift crew">
             <div className="sl-between">
-              <h3>Shift schedule</h3>
-              {plan?.canPost && !readOnly && date >= today && (
-                <button
-                  onClick={() => {
-                    setPosted("");
-                    setPosting(true);
-                  }}
-                >
-                  <CalendarPlus />
-                  Add event
-                </button>
-              )}
+              <h3>{shift.label} crew</h3>
+              <button onClick={() => open("staffing")}>
+                {readOnly ? "View staffing" : "Review staffing"}
+                <ChevronRight />
+              </button>
             </div>
-            {posted === selected && (
-              <p role="status">Event posted to the Chief Board.</p>
-            )}
             {plan === undefined ? (
               <p>Loading schedule…</p>
-            ) : !plan ? (
-              <p>Schedule unavailable. Refresh to retry.</p>
+            ) : !scheduled ? (
+              <p>Staffing schedule unavailable. Refresh to retry.</p>
+            ) : !crew.length ? (
+              <p>
+                {scheduled.length
+                  ? "Scheduled crew only. No one is in the log yet."
+                  : "No one scheduled or entered in the log."}
+              </p>
+            ) : differences ? (
+              <p className="sl-difference">
+                {differences} {differences === 1 ? "difference" : "differences"}{" "}
+                from the schedule
+              </p>
             ) : (
-              <>
-                {plan.canViewEvents &&
-                  (events ? (
-                    events.length ? (
-                      events.map((ev) => (
-                        <p key={ev.id}>
-                          <strong>{ev.title}</strong>
-                          <br />
-                          {eventLabel(ev.startsAt)} – {eventLabel(ev.endsAt)}
-                          <br />
-                          {ev.body}
-                        </p>
-                      ))
-                    ) : (
-                      <p>No events listed for this shift.</p>
-                    )
-                  ) : (
-                    <p>Events unavailable.</p>
-                  ))}
-                <h4>Department schedule</h4>
-                {scheduled ? (
-                  scheduled.length ? (
-                    scheduled.map((row) => (
-                      <div className="sl-person" key={row.id}>
-                        <span>
-                          {row.employeeName || employee(row.employeeId)}
-                        </span>
-                        <small>
-                          {row.timeIn} – {row.timeOut}
-                        </small>
+              <p className="sl-match">
+                <Check aria-hidden="true" />
+                Names and hours match the schedule
+              </p>
+            )}
+            {!scheduled && !crew.length && <p>No crew entered in the log.</p>}
+            {roster.length > 0 && (
+              <ul className="sl-roster">
+                {roster.map(
+                  ({ employeeId, entries, plan: expected, difference }) => (
+                    <li key={employeeId}>
+                      <div>
+                        <strong>
+                          {expected?.[0]?.employeeName || employee(employeeId)}
+                        </strong>
+                        {crew.length > 0 && difference && (
+                          <small className="sl-difference">{difference}</small>
+                        )}
                       </div>
-                    ))
-                  ) : (
-                    <p>No filled assignments found.</p>
-                  )
-                ) : (
-                  <p>Staffing schedule unavailable.</p>
+                      <div className="sl-hours">
+                        {entries.length === 0 &&
+                          expected?.map((row) => (
+                            <small key={row.id}>
+                              {crew.length > 0 && "Scheduled · "}
+                              {row.timeIn} – {row.timeOut}
+                            </small>
+                          ))}
+                        {entries.map((row) => (
+                          <small key={row.id}>
+                            {difference === "Different hours" && "Log · "}
+                            {row.timeIn} – {row.timeOut}
+                            {row.actingOfficer && " · AO"}
+                          </small>
+                        ))}
+                        {difference === "Different hours" &&
+                          expected?.map((row) => (
+                            <small key={row.id}>
+                              Scheduled · {row.timeIn} – {row.timeOut}
+                            </small>
+                          ))}
+                      </div>
+                    </li>
+                  ),
                 )}
-              </>
+              </ul>
             )}
-            <h4>Log crew</h4>
-            {!crew.length ? (
-              <p>No crew entered.</p>
-            ) : (
-              crew.map((row) => (
-                <div className="sl-person" key={row.id}>
-                  <span>
-                    {employee(row.employeeId)}
-                    {row.actingOfficer ? " · AO" : ""}
-                  </span>
-                  <small>
-                    {row.timeIn} – {row.timeOut}
-                  </small>
-                </div>
-              ))
-            )}
-            <button onClick={refresh} disabled={plan === undefined}>
-              <RefreshCw />
-              Refresh schedule &amp; duties
-            </button>
           </section>
+          {(plan === undefined ||
+            !plan ||
+            plan.canViewEvents ||
+            plan.canPost ||
+            posted === selected) && (
+            <section className="sl-card">
+              <div className="sl-between">
+                <h3>Shift events</h3>
+                {plan?.canPost && !readOnly && date >= today && (
+                  <button
+                    onClick={() => {
+                      setPosted("");
+                      setPosting(true);
+                    }}
+                  >
+                    <CalendarPlus />
+                    Add event
+                  </button>
+                )}
+              </div>
+              {posted === selected && (
+                <p role="status">Event posted to the Chief Board.</p>
+              )}
+              {plan === undefined ? (
+                <p>Loading events…</p>
+              ) : !plan || (plan.canViewEvents && !events) ? (
+                <p>Events unavailable. Refresh to retry.</p>
+              ) : (
+                plan.canViewEvents &&
+                (events?.length ? (
+                  events.map((ev) => (
+                    <p key={ev.id}>
+                      <strong>{ev.title}</strong>
+                      <br />
+                      {eventLabel(ev.startsAt)} – {eventLabel(ev.endsAt)}
+                      <br />
+                      {ev.body}
+                    </p>
+                  ))
+                ) : (
+                  <p>No events for this shift.</p>
+                ))
+              )}
+            </section>
+          )}
           <section className="sl-card">
             <div className="sl-between">
               <h3>Shift duties</h3>
@@ -595,6 +630,10 @@ export function ShiftBoard({
               {date < today ? " · reference only for past logs" : ""}
             </small>
           </section>
+          <button onClick={refresh} disabled={plan === undefined}>
+            <RefreshCw />
+            Refresh schedule &amp; duties
+          </button>
         </aside>
       </div>
       {posting && (
