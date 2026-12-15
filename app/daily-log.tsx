@@ -17,7 +17,7 @@ import { holidayForDate,type DepartmentHoliday } from "./holidays";
 import ConfirmDialog from "./confirm-dialog";
 import { containDialogTab } from "./dialog-keyboard";
 import {ShiftBoard,shiftSections,useLogPlan,type Pane} from "./log-shift-board";
-import {dutyKey,missingPeople} from "./log-shift-plan";
+import {dutyKey,missingPeople,shiftRoster} from "./log-shift-plan";
 import type { LogNoteCategory } from "./daily-log-workflow";
 import "./log-shift-board.css";
 import DailyLogNotes, {type NoteControls} from "./daily-log-notes";
@@ -1294,6 +1294,9 @@ export default function DailyLog({
             const rows = staffing.filter((row) => row.shiftKey === shift.key);
             const planned=plan?.scheduled?.filter(item=>item.shiftKey===shift.key);
             const missing=missingPeople(planned??[],rows);
+            const members=shiftRoster(rows.filter(r=>r.employeeId),planned);
+            const missingCount=members.filter(m=>!m.entries.length).length;
+            const entered=members.length-missingCount;
             const shiftFleetChecks = fleetChecksForShift(incompleteFleetChecks, shift.key);
             const approval = approvals.find(
               (item) => item.shiftKey === shift.key,
@@ -1302,15 +1305,17 @@ export default function DailyLog({
               <details className="content-card shift-card" key={shift.key} open={expandedShifts.includes(shift.key)}>
                 <summary onClick={event => { event.preventDefault(); setExpandedShifts(current => current.includes(shift.key) ? current.filter(key => key !== shift.key) : [...current, shift.key]); }}>
                   <span><strong>{shift.title}</strong>{logDate === chicagoOperationalContext().operationalDate && currentLogShift() === shift.key && <em>Current shift</em>}</span>
-                  <span>{rows.filter(row => row.employeeId).length} people · {approval?.signOutAt ? "Signed off" : approval?.signInAt ? "Officer signed in" : "Officer not signed in"}</span>
+                  <span>{entered} {entered===1?"person":"people"} · {approval?.signOutAt ? "Signed off" : approval?.signInAt ? "Officer signed in" : "Officer not signed in"}</span>
                   <b className="no-print">{expandedShifts.includes(shift.key) ? "Collapse −" : "View / edit +"}</b>
                 </summary>
                 <div className="log-shift-body">
-                <div className="sl-planned no-print"><strong>Department schedule</strong>
-                {planned?planned.length?planned.map(r=><div key={r.id} className="sl-person"><span>{r.employeeName||officerLabel(r.employeeId)}</span><span>{r.timeIn} – {r.timeOut}</span></div>):<p>No filled assignments found.</p>:<p>{plan===undefined?"Loading schedule…":"Schedule unavailable. Return to the daily log to refresh."}</p>}
-                {!!missing.length&&!readOnly&&<><small>Confirm only people who worked. Adding scheduled hours saves them to this log and updates payroll.</small>
-                <button type="button" disabled={saving} onClick={()=>{const added=missing.map(r=>({id:clientId(),employeeId:r.employeeId,timeIn:r.timeIn,timeOut:r.timeOut,actingOfficer:false,shiftKey:shift.key}));setStaffing(current=>[...current,...missingPeople(added,current.filter(item=>item.shiftKey===shift.key))]);markDirty()}}>Confirm &amp; add {missing.length} scheduled {missing.length===1?"person":"people"}</button></>}
-                </div>
+                {!planned && <p className="no-print">{plan===undefined?"Loading schedule…":"Schedule unavailable. Return to the daily log to refresh."}</p>}
+                {missingCount>0 && <details className="sl-planned no-print" key={logDate+shift.key}>
+                  <summary>Review scheduled crew · {missingCount} {entered?"not in log":"scheduled"}</summary>
+                  {missing.map(r=><div key={r.id} className="sl-person"><span>{r.employeeName||officerLabel(r.employeeId)}</span><span>{r.timeIn} – {r.timeOut}</span></div>)}
+                  {!readOnly&&<><small>Confirm only people who worked these hours. Saving updates payroll. Use Add person for different hours.</small>
+                  <button type="button" disabled={saving} onClick={()=>{const added=missing.map(r=>({id:clientId(),employeeId:r.employeeId,timeIn:r.timeIn,timeOut:r.timeOut,actingOfficer:false,shiftKey:shift.key}));setStaffing(current=>[...current,...missingPeople(added,current.filter(item=>item.shiftKey===shift.key))]);markDirty()}}>Confirm &amp; add {missingCount} scheduled {missingCount===1?"person":"people"}</button></>}
+                </details>}
                 {(approval?.signInAt||approval?.signOutAt)&&<section className="sl-audit">{approval.signInAt&&<p>Signed in · {officerLabel(approval.signInOfficerId||"")} · {approval.signInAt} {approval.signInNote}</p>}{approval.signOutAt&&<p>Signed out · {officerLabel(approval.signOutOfficerId||"")} · {approval.signOutAt} {approval.signOutNote}</p>}</section>}
                 <div className="shift-title">
                   <div>
@@ -1342,6 +1347,7 @@ export default function DailyLog({
                 <div className="staff-rows">
                   {!rows.length && <p className="log-empty">No staffing recorded for this shift. Choose Add person to record who worked.</p>}
                   {rows.map((row) => {
+                    const comparison=members.find(m=>m.entries[0]===row);
                     const employee = activeEmployees.find(
                       (item) => item.id === row.employeeId,
                     );
@@ -1426,6 +1432,7 @@ export default function DailyLog({
                             ×
                           </button>
                         )}
+                        {comparison?.difference && <small className="sl-exception no-print">{comparison.difference}{comparison.plan?.length ? " · Scheduled "+comparison.plan.map(r=>r.timeIn+" – "+r.timeOut).join(", ") : ""}</small>}
                       </div>
                     );
                   })}

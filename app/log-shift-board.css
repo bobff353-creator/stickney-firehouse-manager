@@ -488,3 +488,23 @@
     white-space: pre-wrap;
   }
 }
+@media screen {
+ .sl-log .sl-admin {display:flex;justify-content:flex-end}
+ .sl-log .sl-admin button {color:#d3e6ff;background:#1c304c}
+ .sl-log.sl-log details.sl-planned {display:block;padding:0 12px;margin:8px 0}
+ .sl-log details.sl-planned summary {padding:12px 0;cursor:pointer;min-height:44px;color:#d6e8ff;font-weight:700}
+ .sl-log details.sl-planned[open] > :not(summary){margin-bottom:10px;display:flex}
+ .sl-log .staff-row .sl-exception {grid-column:1/-1;color:#ffd28a;font-size:14px}
+ .sl-log.sl-log dialog.sl-manager {width:min(94vw,620px);overflow:auto;overscroll-behavior:contain;color-scheme:dark}
+ .sl-log .sl-manager > * + * {margin-top:14px}
+ .sl-log .sl-manager h2 {outline:none}
+ .sl-log .sl-manager select,.sl-log .sl-manager input,.sl-log .sl-manager textarea {
+ background:#0b192b;color:#f7faff;border:1px solid #6e89a9;border-radius:8px;box-sizing:border-box;
+ width:100%;min-width:0;padding:9px;min-height:44px;font-size:16px}
+ .sl-log .sl-manager label {font-size:14px;font-weight:600;color:#e8efff}
+ .sl-log .sl-cal-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .sl-log .sl-cal-item {display:grid;gap:8px;border-top:1px solid #506789;padding-top:14px;overflow-wrap:anywhere}
+ .sl-log .sl-manager [role="status"] {color:#9cedd2}
+ .sl-log .sl-manager button:disabled {opacity:.65}
+ @media(max-width:420px){.sl-log .sl-cal-grid{grid-template-columns:1fr}.sl-log .sl-admin button{width:100%}}
+}

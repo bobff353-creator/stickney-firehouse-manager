@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CalendarPlus,
   Check,
@@ -20,7 +20,6 @@ import {
 import { chicagoOperationalContext } from "./operational-day";
 import {
   dutyKey,
-  eventTimes,
   shiftEvents,
   shiftRoster,
   type ShiftPlan,
@@ -32,7 +31,7 @@ import {
   type LogNoteCategory,
 } from "./daily-log-workflow";
 import { formatMilitaryTime } from "./military-time";
-import { useUnsavedWork } from "./use-unsaved-work";
+import { EventManager } from "./log-event-manager";
 
 export const shiftSections = [
   {
@@ -156,123 +155,6 @@ const eventLabel = (iso: string) =>
     minute: "2-digit",
   });
 
-function NewEvent({
-  date,
-  shift,
-  done,
-}: {
-  date: string;
-  shift: (typeof shiftSections)[number];
-  done: (saved: boolean) => void;
-}) {
-  const modal = useRef<HTMLDialogElement>(null);
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [dirty, setDirty] = useState(false);
-  const [id] = useState(() => crypto.randomUUID());
-  useUnsavedWork(dirty, busy);
-  useEffect(() => {
-    const el = modal.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  function cancel() {
-    if (!busy && (!dirty || confirm("Discard this event draft?"))) done(false);
-  }
-  return (
-    <dialog
-      className="sl-event"
-      aria-labelledby="event-heading"
-      ref={modal}
-      onCancel={(e) => {
-        e.preventDefault();
-        cancel();
-      }}
-    >
-      <form
-        onChange={() => setDirty(true)}
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (busy) return;
-          setError("");
-          setBusy(true);
-          const form = new FormData(e.currentTarget);
-          try {
-            const times = eventTimes(
-              date,
-              shift.key,
-              String(form.get("from")),
-              String(form.get("to")),
-            );
-            for (const [key, value] of Object.entries({
-              ...times,
-              itemType: "event",
-              channel: "daily-log",
-              requestId: id,
-            }))
-              form.set(key, value);
-            const res = await fetch("/api/chief-board", {
-              method: "POST",
-              body: form,
-              signal: AbortSignal.timeout(30000),
-            });
-            const data = await res.json();
-            if (!res.ok || !data.ok || data.id !== id)
-              throw Error(
-                data.error ||
-                  "Posting was not confirmed. Retry with the same details.",
-              );
-            done(true);
-          } catch (err) {
-            setError(
-              err instanceof Error
-                ? err.message
-                : "Could not confirm posting. Retry.",
-            );
-            setBusy(false);
-          }
-        }}
-      >
-        <h2 id="event-heading">Add shift event</h2>
-        <p>
-          {date} · {shift.label} · {shift.title} Central
-        </p>
-        <label>
-          Event
-          <input autoFocus required name="title" disabled={busy} />
-        </label>
-        <label>
-          Location or details
-          <textarea required name="body" rows={2} disabled={busy} />
-        </label>
-        <div className="sl-between">
-          {["from", "to"].map((name, i) => (
-            <label key={name}>
-              {i ? "End" : "Start"}
-              <input required type="time" name={name} disabled={busy} />
-            </label>
-          ))}
-        </div>
-        <p>
-          Visible on the Chief Board and daily log. No invitations will be sent.
-          {shift.key === "overnight"
-            ? " Times after midnight are on the next calendar day."
-            : ""}
-        </p>
-        {error && <p role="alert">{error}</p>}
-        <div className="sl-between">
-          <button type="button" disabled={busy} onClick={cancel}>
-            Cancel
-          </button>
-          <button className="sl-primary" disabled={busy}>
-            {busy ? "Posting…" : "Post event"}
-          </button>
-        </div>
-      </form>
-    </dialog>
-  );
-}
-
 export function ShiftBoard({
   date,
   selected,
@@ -291,8 +173,7 @@ export function ShiftBoard({
   newCall,
   approve,
 }: Props) {
-  const [posting, setPosting] = useState(false),
-    [posted, setPosted] = useState("");
+  const [posting, setPosting] = useState<"list" | "add" | null>(null);
   const shift = shiftSections.find((s) => s.key === selected)!;
   const today = chicagoOperationalContext().operationalDate;
   const crew = staffing.filter(
@@ -320,6 +201,14 @@ export function ShiftBoard({
           : "Start with the crew";
   return (
     <div className="sl-board no-print">
+      {plan?.canPost && !readOnly && (
+        <div className="sl-admin">
+          <button type="button" onClick={() => setPosting("list")}>
+            <CalendarPlus />
+            Admin · Manage events
+          </button>
+        </div>
+      )}
       <nav className="sl-switch" aria-label="Select shift">
         {shiftSections.map(({ key, icon: Icon, label, title }) => (
           <button
@@ -568,16 +457,14 @@ export function ShiftBoard({
           {(plan === undefined ||
             !plan ||
             plan.canViewEvents ||
-            plan.canPost ||
-            posted === selected) && (
+            plan.canPost) && (
             <section className="sl-card">
               <div className="sl-between">
                 <h3>Shift events</h3>
                 {plan?.canPost && !readOnly && date >= today && (
                   <button
                     onClick={() => {
-                      setPosted("");
-                      setPosting(true);
+                      setPosting("add");
                     }}
                   >
                     <CalendarPlus />
@@ -585,9 +472,7 @@ export function ShiftBoard({
                   </button>
                 )}
               </div>
-              {posted === selected && (
-                <p role="status">Event posted to the Chief Board.</p>
-              )}
+
               {plan === undefined ? (
                 <p>Loading events…</p>
               ) : !plan || (plan.canViewEvents && !events) ? (
@@ -637,16 +522,12 @@ export function ShiftBoard({
         </aside>
       </div>
       {posting && (
-        <NewEvent
+        <EventManager
+          initial={posting}
           date={date}
-          shift={shift}
-          done={(saved) => {
-            setPosting(false);
-            if (saved) {
-              setPosted(selected);
-              refresh();
-            }
-          }}
+          shift={selected}
+          close={() => setPosting(null)}
+          refresh={refresh}
         />
       )}
     </div>
