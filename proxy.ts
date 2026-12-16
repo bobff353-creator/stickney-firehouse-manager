@@ -173,6 +173,11 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  // Prevent open tabs using the former scheduling API from bypassing
+  // draft publication or the employee-specific acknowledgment gate.
+  if (departmentId === "14a76771-4c24-481b-8def-e6cce005c17b" &&
+      /^\/api\/station-scheduler\/?$/.test(pathname) && request.method !== "GET")
+    return jsonError("Scheduling has moved. Reload the department schedule before editing.", 409);
   requestHeaders.set("oai-authenticated-user-email", user.email.toLowerCase());
   requestHeaders.set("x-authenticated-user-id", user.id);
   requestHeaders.set("x-department-id", departmentId);

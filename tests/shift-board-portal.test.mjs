@@ -1,0 +1,333 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { trainingModules } from "./helpers/training-modules.mjs";
+import { todayTime, plus } from "../app/scheduling/lib/board.ts";
+import { defaultPlan } from "../app/scheduling/lib/planning.ts";
+import { authorize, evaluate, project } from "../app/scheduling/access.ts";
+import {
+  scheduledStaffingForLog,
+  next24DepartmentSchedule,
+} from "../app/department-schedule.ts";
+import { emptyBoard } from "../app/scheduling/lib/board.ts";
+const now = todayTime(),
+  day = plus(now.slice(0, 10), 5),
+  past = plus(day, -15);
+const person = {
+  name: "A",
+  id: "a",
+  active: true,
+  rank: "Lieutenant",
+  driverStatus: "Cleared",
+  actingOfficerEligible: false,
+  start: "2020-01-01",
+  ot: 0,
+  mandatory: 0,
+  sms: false,
+  push: false,
+  email: false,
+};
+const viewer = { id: "a", admin: false, setup: false };
+const fixture = {
+  ...emptyBoard(),
+  people: [person, { ...person, id: "b", name: "B" }],
+};
+test("members cannot impersonate, access drafts or bypass acknowledgment or edit clearance", () => {
+  const b = {
+    ...fixture,
+    draft: { rows: [], saved: "today" },
+    availability: [{ employeeId: "b", note: "private" }],
+    notice: {
+      enabled: true,
+      confirmed: {},
+      title: "Review",
+      message: "Message",
+      revision: 1,
+    },
+  };
+  assert.throws(() => authorize(b, { action: "request", member: "a" }, viewer));
+  assert.throws(() => authorize(b, { action: "confirm", member: "b" }, viewer));
+  assert.throws(() => authorize(b, { action: "publish" }, viewer));
+  assert.throws(() =>
+    authorize(b, { action: "month" }, { ...viewer, admin: true }),
+  );
+  assert.throws(() =>
+    authorize(
+      b,
+      { action: "person", value: { ...person, rank: "Chief" } },
+      { ...viewer, admin: true, setup: true },
+    ),
+  );
+  assert.equal(project(b, viewer, now).draft, undefined);
+  assert.equal(project(b, viewer, now).availability.length, 0);
+  assert.equal(project(b, viewer, now).people.length, 1);
+  assert.throws(() =>
+    evaluate(
+      b,
+      { action: "reset", empty: true },
+      { ...viewer, admin: true, setup: true },
+      now,
+    ),
+  );
+});
+test("real portal SQL and route with isolated PostgreSQL protect historical shifts, retry, publish to Log and Ops, and roll back stale work", async () => {
+  const pg = new PGlite();
+  try {
+    await pg.exec(`
+ create table system_meta(key text primary key,value text,updated_at text);
+ create table record_revisions(id text primary key,record_type text,record_id text,revision_number int,action text,summary text,actor text);
+ create table employees(id text primary key,name text,active int,pay_scale_id text);
+ create table pay_scales(id text,label text);
+ create table employee_profiles(employee_id text,start_date text,end_date text,single_role int,acting_officer_eligible int,driver_status text,station_ot_hours numeric,station_mandatory_hours numeric,station_off_duty int,station_last_mandated text,station_consecutive_mandatory int,station_notify_email int,station_notify_text int,phone text);
+ create function employee_id_for_login(text) returns text language sql as $$select split_part($1,'@',1)$$;
+ create table station_shift_types(id text primary key,name text,active int,start_time text,end_time text,anchor_date text,repeat_every_days int,created_by text);
+ create table station_shift_type_roles(shift_type_id text,role text,count int);
+ create table station_schedule_entries(id text primary key,entry_date text,shift_type_id text,created_by text,unique (entry_date,shift_type_id));
+ create table station_shift_slots(id text primary key,entry_id text,role text,employee_id text,status text,start_time text,end_time text,is_extra int,staffing_reason text,request_deadline text,sort_order int);
+ create table station_availability(id text primary key,employee_id text,availability_date text,status text,all_day int,start_time text,end_time text,note text,updated_at text,unique(employee_id,availability_date));
+ create table station_standing_assignments(id text,employee_id text,shift_type_id text,role text,active int);
+ create table station_trade_requests(id text);
+ create table station_unavailability(id text);
+ create table station_ot_settings(id text);
+ create table station_ot_timing(id int);
+ create table station_reminder_rules(type text,offsets text,enabled int);
+ insert into employees values('a','Member A',1,'off'),('b','Member B',1,'ff');
+ insert into pay_scales values('off','Lieutenant'),('ff','Firefighter');
+ insert into employee_profiles(employee_id,start_date)values('a','2020-01-01'),('b','2020-01-01');
+ insert into station_shift_types values('pattern','Gold',1,'18:00','06:00','${day}',6,''),('archive','Import',0,'18:00','06:00','',0,'');
+ insert into station_shift_type_roles values('pattern','Officer/AO',1);
+ insert into station_schedule_entries values('one','${day}','pattern',''),('old','${past}','pattern',''),('prior','${day}','archive','');
+ insert into station_shift_slots values('seat','one','Officer/AO',null,'open','','',0,'','',1),('oldseat','old','Officer/AO','a','filled','','',0,'','',1),('import','prior','Officer/AO','a','filled','','',0,'','',1);
+ `);
+    const department = {
+      id: "14a76771-4c24-481b-8def-e6cce005c17b",
+      isolated: false,
+    };
+    const client = {
+      rpc: async (name, args) => {
+        if (name.endsWith("_batch")) {
+          await pg.transaction(async (tx) => {
+            for (const q of args.p_statements) {
+              assert.ok(q.sql.length < 200000);
+              const result = await tx.query(q.sql);
+              if (result.affectedRows !== q.requiredChanges)
+                throw Error("SAVE_CONFLICT");
+            }
+          });
+          return { data: [] };
+        }
+        const res = await pg.query(args.p_sql);
+        return {
+          data: args.p_mode === "first" ? (res.rows[0] ?? null) : res.rows,
+        };
+      },
+    };
+    let db;
+    const load = trainingModules({
+      [resolve("app/department-portal.ts")]: {
+        getPortalDepartment: async () => department,
+      },
+      [resolve("app/supabase-server.ts")]: {
+        getSupabaseServerClient: () => client,
+      },
+      [resolve("db/bootstrap.ts")]: { ensureDatabase: async () => db },
+      [resolve("app/server-permissions.ts")]: {
+        permissionsForEmail: async (email) =>
+          new Set(
+            email.startsWith("a@")
+              ? ["scheduling.manage", "scheduling.setup.manage"]
+              : ["scheduling.view"],
+          ),
+      },
+    });
+    db = load("db/postgres-adapter.ts").createPostgresD1Adapter(
+      async () => client,
+    );
+    const api = load("app/api/shift-board/route.ts"),
+      store = load("app/scheduling/store.ts");
+    const origin = "https://fixture.test";
+    const send = (body, actor = "a", suffix = "", source = origin) =>
+      api[body ? "POST" : "GET"](
+        new Request(origin + "/api/shift-board" + suffix, {
+          headers: {
+            origin: source,
+            "content-type": "application/json",
+            "oai-authenticated-user-email": actor + "@example.invalid",
+          },
+          method: body ? "POST" : "GET",
+          body: body && JSON.stringify(body),
+        }),
+      );
+    const get = async (actor, suffix) => {
+      const res = await send(undefined, actor, suffix);
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+    const preview = async (cmd, actor) => {
+      const state = await get(actor);
+      const body = {
+        cmd,
+        version: state.version,
+        stamp: state.stamp,
+        baseDate: state.now.slice(0, 10),
+        nonce: randomUUID(),
+      };
+      const response = await send(body, actor);
+      const info = await response.json();
+      assert.equal(response.status, 200, info.error);
+      return {
+        ...body,
+        preview: createHash("sha256")
+          .update(JSON.stringify([info.changes, info.warnings]))
+          .digest("hex"),
+      };
+    };
+    assert.equal(
+      (await send({}, "a", "", "https://other.invalid")).status,
+      403,
+    );
+    assert.equal(
+      (await send(undefined, "b", "?archive=" + day.slice(0, 7))).status,
+      403,
+    );
+    const current = await get();
+    assert.equal(current.board.seats.length, 2);
+    const opening = current.board.seats.find((s) => s.id === "seat");
+    assert.equal(opening.key, "0-0");
+    assert.equal(
+      (await get("a", "?archive=" + day.slice(0, 7))).rows.some(
+        (r) => r.id === "import",
+      ),
+      true,
+    );
+    const av = await preview({
+      action: "availability",
+      member: "a",
+      dates: [day],
+      every: 0,
+      through: day,
+      status: "available",
+      allDay: false,
+      startTime: "18:00",
+      endTime: "06:00",
+      note: "Fixture",
+    });
+    assert.equal((await send(av, "b")).status, 403);
+    assert.equal((await send(av)).status, 200);
+    assert.equal((await (await send(av)).json()).version, 1);
+    const month = await preview({
+      action: "month",
+      patterns: ["pattern"],
+      mode: "both",
+      from: day,
+      to: day,
+      overlap: "keep",
+      update: false,
+      plan: defaultPlan,
+    });
+    const draft = await (await send(month)).json();
+    assert.equal(
+      draft.board?.draft?.rows.length,
+      1,
+      JSON.stringify(draft.error),
+    );
+    assert.equal(draft.board.draft.rows[0].after.id, "seat");
+    assert.equal((await get("b")).board.draft, undefined);
+    assert.equal((await get("b")).board.availability.length, 0);
+    assert.equal(
+      (await get()).board.seats.find((s) => s.id === "seat").member,
+      "",
+    );
+    const publish = await preview({ action: "publish", requireAck: true });
+    assert.equal(
+      (await send({ ...publish, preview: "0".repeat(64) })).status,
+      409,
+    );
+    const saved = await (await send(publish)).json();
+    assert.equal(saved.version, 3, saved.error);
+    assert.equal((await (await send(publish)).json()).version, 3);
+    assert.equal(
+      (await get("a", "?v=0")).board.seats.find((x) => x.id === "seat").member,
+      "",
+    );
+    const log = await load("app/api/department-schedule/route.ts");
+    assert.ok(log.GET);
+    const sql = (await import("node:fs"))
+      .readFileSync("app/api/logbook/route.ts", "utf8")
+      .match(/"SELECT s\.id,s\.employee_id AS employeeId[^"]+/)[0]
+      .slice(1);
+    const { results } = await db.prepare(sql).bind(past, day).all();
+    assert.equal(results.length, 2);
+    assert.equal(
+      scheduledStaffingForLog(results, day).find((r) => r.employeeId === "a")
+        .shiftKey,
+      "overnight",
+    );
+    assert.equal(
+      next24DepartmentSchedule(results, day, 720).filter(
+        (r) => r.employeeId === "a",
+      ).length,
+      1,
+    );
+    const stale = await store.loadStore(db);
+    const writes = store.planWrites(
+      db,
+      stale,
+      { version: 4, nonce: randomUUID(), board: stale.board, log: [] },
+      "a",
+      "publish",
+    );
+    await pg.exec(
+      "update station_shift_slots set staffing_reason='newer' where id='seat'",
+    );
+    await assert.rejects(() => db.batch(writes), /SAVE_CONFLICT/);
+    assert.equal((await get()).version, 3);
+    assert.equal(
+      (await get()).board.seats.find((x) => x.id === "seat").note,
+      "newer",
+    );
+    const moved = await preview({
+      action: "seat",
+      value: {
+        ...(await get()).board.seats.find((x) => x.id === "seat"),
+        rig: "Relief 1",
+      },
+    });
+    assert.equal((await send(moved)).status, 200);
+    const published = await preview({ action: "publish", requireAck: true });
+    assert.equal((await send(published)).status, 200);
+    const opsSql = (await import("node:fs"))
+      .readFileSync("app/api/department-schedule/route.ts", "utf8")
+      .match(/"SELECT s\.id,s\.employee_id AS employeeId[^"]+/)[0]
+      .slice(1);
+    const assigned = (await db.prepare(opsSql).bind(day, day).all()).results;
+    assert.equal(assigned.length, 1);
+    assert.equal(assigned[0].unit, "Relief 1");
+    assert.equal(assigned[0].id, "seat");
+    assert.equal(assigned[0].employeeId, "a");
+    const fresh = await get();
+    const notice = fresh.board.updates.at(-1);
+    const ack = await preview({
+      action: "readUpdate",
+      id: notice.id,
+      member: "a",
+    });
+    assert.equal((await send(ack, "b")).status, 403);
+    assert.equal((await send(ack)).status, 200);
+    assert.ok((await get()).board.updates.at(-1).read);
+    await pg.exec(
+      "update employee_profiles set start_date=null where employee_id='a';insert into station_standing_assignments values ('crew','a','pattern','Officer/AO',1)",
+    );
+    const { raw } = await store.loadStore(db);
+    const hydrated = store.hydrate(raw);
+    assert.equal(hydrated.people.find((p) => p.id === "a").start, "");
+    assert.equal(hydrated.crews[0].from, day);
+    assert.equal(hydrated.crews[0].member, "a");
+    department.id = "unrelated";
+    assert.equal((await send()).status, 403);
+  } finally {
+    await pg.close();
+  }
+});

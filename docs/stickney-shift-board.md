@@ -1,0 +1,19 @@
+# Stickney scheduling
+
+The department Scheduling page uses the new shift board. Other departments and the read-only Test View retain their separate workspaces. The application resolves the department through the portal host and the employee through the authenticated login. A member cannot switch identities. Scheduling management and schedule setup are separate permissions. Employees remains authoritative for identity, service, pay rank, single-role status and clearance. A shorter scheduling end date can be saved in People. Check missing start dates there before using seniority. A saved recurring pattern can run without a hire date. For auto-fill, known dates sort before unknown dates at a seniority tie.
+
+## Plan a month
+
+1. Choose the month on Home and open Plan this month. Check the shift hours as well as the color name.
+2. Review the saved positions and availability. Keep the matching existing positions when building. Requested shifts only requires a matching pending pickup and full availability and pauses recurring workers.
+3. Preview and save privately. All dates share one department draft. Setup choices and approved requests take effect when saved.
+4. Check the draft dates, member changes, limits and conflicts. Undo unwanted rows before publishing. Optional acknowledgments apply to affected members. Messages appear inside the scheduler. No new external delivery service or job is enabled.
+5. Use Setup / History to inspect current and archived station positions by month. Revision zero is retained at the first save. The history list shows the 100 most recent new revisions. Prior archive entries remain separate from active staffing.
+
+## Department data
+
+The read path loads station entries, assignments, profiles, availability and settings from the existing department database. No sample data is imported. No initialization write occurs on page load. Pattern definitions and recurring crews initially come from the active station definitions and eligible existing standing records. Subsequent setup edits, new requests, planning rules, acknowledgments, notifications and draft details are versioned under the department-specific shift-board key in system_meta. The station tables remain authoritative for published positions and availability. Each save retains compressed immutable revision chunks, an audit reference and an idempotency receipt. A single portal database transaction checks the previous version and native data fingerprint before writing. No new database objects are required. Old scheduler writes are blocked for Stickney.
+
+Publication reuses existing slot IDs. New positions use explicit start and end times. Removing a future position marks it cancelled. Saved rows of past and started shifts are protected. Rig labels are stored only when provided. Daily Log still reads filled active slots by employee ID, uses the 06:00 operational day, and preserves saved attendance, sign-offs and acting officer decisions. Live Ops still prioritizes actual saved staffing and uses the department schedule for upcoming coverage. Payroll keeps the existing station feed. No test publication, attendance or payroll entry should be made in production.
+
+Before any future rollback retain the revision data and reconcile pending requests, draft edits and newer publication records. Reverting a deployment alone cannot transfer the new request workflow into the previous scheduler.

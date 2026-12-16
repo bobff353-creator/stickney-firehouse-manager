@@ -1,0 +1,114 @@
+import "../../app/globals.css";
+import "../../app/mobile-usability.css";
+import "../../app/portal-usability.css";
+import "../../app/admin-usability.css";
+import "../../app/workflow-usability.css";
+import "../../app/home-bento.css";
+import "../../app/operations-bento.css";
+import "../../app/respond-bento.css";
+import "../../app/daily-log-bento.css";
+import "../../app/scheduler-bento.css";
+import "../../app/preplans/bento.css";
+import "../../app/road-closures-bento.css";
+import "../../app/remaining-bento.css";
+import "../../app/portal-contrast.css";
+import "../../app/payroll-administration.css";
+import "../../app/portal-search.css";
+import "../../app/connected-work.css";
+import "../../app/daily-log-contrast.css";
+import "../../app/operational-programs.css";
+import "../../app/portal-layout.css";
+import "../../app/readability.css";
+import React from "react";
+import { createRoot } from "react-dom/client";
+import ShiftBoard from "../../app/scheduling/ui/workspace";
+import {
+  emptyBoard,
+  plus,
+  todayTime,
+  roles,
+} from "../../app/scheduling/lib/board";
+import { studioApply } from "../../app/scheduling/lib/studio";
+const now = todayTime(),
+  date = plus(now.slice(0, 10), 1);
+const admin = !location.search.includes("member");
+let board = emptyBoard();
+board.patterns = [
+  {
+    id: "night",
+    name: "Gold 2",
+    anchor: date,
+    startTime: "18:00",
+    endTime: "06:00",
+    every: 6,
+    counts: [1, 1, 1, 1],
+    active: true,
+  },
+];
+board.people = Array.from({ length: 50 }, (_, i) => ({
+  id: "test" + i,
+  name: "Example Crew " + i,
+  rank: "Lieutenant",
+  driverStatus: "Cleared",
+  actingOfficerEligible: true,
+  active: true,
+  start: "2015-01-01",
+  ot: 0,
+  mandatory: 0,
+  email: false,
+  push: false,
+  sms: false,
+}));
+board.seats = Array.from({ length: 4200 }, (_, i) => ({
+  id: "seat" + i,
+  date: plus(date, Math.floor(i / 12) - 150),
+  rig: "",
+  pattern: "night",
+  role: roles[i % 4],
+  member: i % 4 === 1 ? "" : "test" + (i % 50),
+  startTime: ["06:00", "12:00", "18:00"][Math.floor((i % 12) / 4)],
+  endTime: ["12:00", "18:00", "06:00"][Math.floor((i % 12) / 4)],
+  extra: false,
+  note: "",
+}));
+board.availability = board.people.map((p) => ({
+  employeeId: p.id,
+  availabilityDate: date,
+  status: "available",
+  allDay: 1,
+  startTime: "00:00",
+  endTime: "00:00",
+  note: "",
+}));
+let version = 0;
+window.fetch = async (url, init) => {
+  if (!String(url).startsWith("/api/shift-board"))
+    return new Response(null, { status: 404 });
+  const data = JSON.parse(String(init?.body || "{}"));
+  if (data.cmd) {
+    try {
+      const result = studioApply(board, data.cmd, now);
+      if (!data.preview) return Response.json(result);
+      board = result.board;
+      version++;
+    } catch (e) {
+      return Response.json({ error: String(e) }, { status: 422 });
+    }
+  }
+  return Response.json({
+    board,
+    now,
+    viewer: { id: "test0", admin, setup: admin },
+    log: [],
+    nonce: data.nonce,
+    stamp: "test",
+    version,
+  });
+};
+createRoot(document.getElementById("root")!).render(
+  <main className="app-shell sidebar-collapsed">
+    <section className="workspace">
+      <ShiftBoard />
+    </section>
+  </main>,
+);

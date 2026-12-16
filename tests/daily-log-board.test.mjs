@@ -98,7 +98,13 @@ test("real portal adapter reads scheduled personnel and recurring duties without
       "settings.manage",
       "daily_log.manage",
     ]);
+    // Exercise the original handoff during this fixture's operational day.
+    const operational = await import("../app/operational-day.ts");
     const modules = trainingModules({
+      [resolve("app/operational-day.ts")]: {
+        ...operational,
+        chicagoOperationalContext: (now = new Date(day + "T17:30:00Z")) => operational.chicagoOperationalContext(now),
+      },
       [resolve("db/bootstrap.ts")]: { ensureDatabase: async () => f.db },
       [resolve("app/server-permissions.ts")]: {
         hasPermission: async (_req, _db, key) => permission.has(key),

@@ -84,6 +84,8 @@ for (const route of ["logbook", "department-schedule"]) {
       db.exec(`CREATE TABLE station_shift_types(id TEXT, start_time TEXT, end_time TEXT, active INTEGER);
         CREATE TABLE station_schedule_entries(id TEXT, entry_date TEXT, shift_type_id TEXT);
         CREATE TABLE employees(id TEXT, name TEXT);
+        CREATE TABLE system_meta(key TEXT PRIMARY KEY, value TEXT);
+        INSERT INTO system_meta VALUES ('station-rig:14a76771-4c24-481b-8def-e6cce005c17b:five-0','Fixture rig');
         CREATE TABLE station_shift_slots(id TEXT, employee_id TEXT, entry_id TEXT, start_time TEXT, end_time TEXT, role TEXT, status TEXT);
         INSERT INTO station_shift_types VALUES ('retired','18:00','06:00',0),('current','18:00','06:00',1);
         INSERT INTO station_schedule_entries VALUES ('old-night','2026-10-02','retired'),('night-five','2026-10-02','current'),('night-four','2026-10-03','current');`);
@@ -96,6 +98,10 @@ for (const route of ["logbook", "department-schedule"]) {
       const source = await readFile(new URL(`../app/api/${route}/route.ts`, import.meta.url), "utf8");
       const query = source.match(/"(SELECT s\.id,s\.employee_id AS employeeId[^"\n]+)"/)[1];
       const rows = db.prepare(query).all('2026-10-01','2026-10-04');
+      if (route === "department-schedule") {
+        assert.equal(rows.find(r=>r.id==='five-0').unit,'Fixture rig');
+        assert.equal(rows.find(r=>r.id==='five-1').unit,'');
+      }
       assert.equal(scheduledStaffingForLog(rows, '2026-10-02').filter(row => row.shiftKey === 'overnight').length, 5);
       assert.equal(scheduledStaffingForLog(rows, '2026-10-03').filter(row => row.shiftKey === 'overnight').length, 4);
       assert.equal(db.prepare('SELECT count(*) AS total FROM station_shift_slots').get().total, 25);

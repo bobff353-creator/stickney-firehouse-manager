@@ -1,0 +1,76 @@
+import { chromium } from "playwright";
+import { createServer } from "vite";
+import react from "@vitejs/plugin-react";
+import { resolve } from "node:path";
+import { mkdir } from "node:fs/promises";
+import assert from "node:assert/strict";
+const folder = "outputs/board";
+await mkdir(folder, { recursive: true });
+const vite = await createServer({
+  configFile: false,
+  root: resolve("tests/fixtures"),
+  plugins: [react()],
+  cacheDir: resolve("node_modules/.vite-shift-board"),
+  server: { host: "127.0.0.1", port: 0, fs: { allow: [process.cwd()] } },
+  optimizeDeps: { entries: ["shift-board.html"] },
+});
+let browser;
+try {
+  await vite.listen();
+  const url =
+    "http://127.0.0.1:" + vite.httpServer.address().port + "/shift-board.html";
+  browser = await chromium.launch();
+  const failures = [];
+  for (const width of [390, 820, 1388])
+    for (const colorScheme of ["light", "dark"]) {
+      const page = await browser.newPage({
+        viewport: { width, height: 860 },
+        colorScheme,
+        timezoneId: "America/Chicago",
+      });
+      page.setDefaultTimeout(13000);
+      page.on("pageerror", (e) => failures.push(e.message));
+      page.on("console", (m) => {
+        if (m.type() === "error") console.log(m.text().slice(0, 190));
+      });
+      const check = async (name) => {
+        const overflow = await page.evaluate(() => [
+          document.documentElement.scrollWidth - innerWidth,
+          ...Array.from(
+            document.querySelectorAll("dialog[open]"),
+            (e) => e.scrollWidth - e.clientWidth,
+          ),
+        ]);
+        if (overflow.some((x) => x > 2)) failures.push([width, name, overflow]);
+        await page.screenshot({
+          path: folder + "/" + width + colorScheme + name + ".png",
+        });
+      };
+      const btn = (name) => page.getByRole("button", { name, exact: true });
+      await page.goto(url);
+      await btn("Plan this month").waitFor();
+      await check("dashboard");
+      await btn("Plan this month").click();
+      await btn("Preview schedule").waitFor();
+      await check("plan");
+      await btn("Close").click();
+      if (await btn("Navigation").isVisible()) await btn("Navigation").click();
+      await btn("Shift board").click();
+      await btn("Add position").waitFor();
+      await check("board");
+      await page.goto(url + "?member");
+      await btn("Submit availability").waitFor();
+      assert.equal(await btn("Plan this month").count(), 0);
+      await check("member");
+      await btn("Submit availability").click();
+      await btn("Add availability").first().click();
+      await btn("Review changes").waitFor();
+      await check("availability");
+      await page.close();
+      console.log(width, colorScheme);
+    }
+  assert.deepEqual(failures, []);
+} finally {
+  await browser?.close();
+  await vite.close();
+}

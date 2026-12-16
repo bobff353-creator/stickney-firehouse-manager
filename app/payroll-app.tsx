@@ -59,6 +59,7 @@ import PayrollPayBreakdown from "./payroll-pay-breakdown";
 import { buildPayrollReference, payrollReferenceCsv } from "./payroll-reference-export";
 import EmployeePayScale, { payScaleLabel } from "./employee-pay-scale";
 const WorkDetails = dynamic(() => import("./work-details"), { loading: () => <ModuleLoading /> });
+const ShiftBoard = dynamic(() => import("./scheduling/ui/workspace"), { loading: () => <ModuleLoading /> });
 const StationScheduler = dynamic(() => import("./scheduler-workspace"), { loading: () => <ModuleLoading /> });
 import { RequiredConfirmation } from './required-confirmation';
 const PermissionSettings = dynamic(() => import("./permission-settings"), { loading: () => <ModuleLoading /> });
@@ -1133,7 +1134,7 @@ export default function PayrollApp({
           {activeNav === "Inventory" && <section className="content-card action-empty-state"><div><h1>Apparatus &amp; checks</h1><p>Open the dedicated workspace to choose an apparatus, complete checks, and find equipment.</p></div><button type="button" className="primary-action" disabled={openingInventory} onClick={() => void openInventory()}>{openingInventory ? "Checking access…" : "Open Apparatus & checks"}</button></section>}
           {activeNav === "Command Center" && <CommandCenter onNavigate={navigate} preview={Boolean(testMember)} />}
           {activeNav === "Work Details" && <WorkDetails onPayrollChanged={(approvedPeriodStart) => { setPeriodStart(approvedPeriodStart); }} />}
-          {activeNav === "Scheduling" && <StationScheduler key={`StationScheduler:${navigationVersion}`} canViewSystemHealth={!testMember && visibleNav.includes("System Health")} testMember={testMember} />}
+          {activeNav === "Scheduling" && (!testMember && department?.id === "14a76771-4c24-481b-8def-e6cce005c17b" ? <ShiftBoard key={navigationVersion} /> : <StationScheduler key={`StationScheduler:${navigationVersion}`} canViewSystemHealth={!testMember && visibleNav.includes("System Health")} testMember={testMember} />)}
 
           {activeNav !== "Task Queue" && <TaskQueueReturn key={`TaskQueueReturn:${navigationVersion}`}/>}
           {activeNav === "Activity Timeline" && <ActivityTimeline />}

@@ -4,6 +4,7 @@ export type DepartmentScheduleAssignment = {
   id: string;
   employeeId: string | null;
   employeeName?: string;
+  unit?: string;
   workDate: string;
   startTime: string;
   endTime: string;

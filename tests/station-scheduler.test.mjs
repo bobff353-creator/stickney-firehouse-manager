@@ -42,7 +42,10 @@ test("the legacy scheduler UI is removed while its records API remains available
 test("the Scheduling nav renders the live Stickney scheduling workspace", async () => {
   const app = await read("../app/payroll-app.tsx");
   assert.equal(app.includes('const StationScheduler = dynamic(() => import("./scheduler-workspace")'), true);
-  assert.equal(app.includes('activeNav === "Scheduling" && <StationScheduler'), true);
+  assert.match(app, /activeNav === "Scheduling" && .*<ShiftBoard .* : <StationScheduler/);
+  const published = await read("../app/scheduling/ui/workspace.tsx");
+  assert.ok(published.includes('fetch("/api/shift-board"'));
+  assert.ok(!published.includes("localStorage"));
   const workspace = await read("../app/scheduler-workspace.tsx");
   assert.ok(workspace.includes('fetch("/api/station-scheduler"'));
   assert.ok(workspace.includes('const ManagementTools = dynamic(() => import("./station-scheduler")'));
