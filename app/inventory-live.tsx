@@ -426,7 +426,6 @@ export default function Inventory360({
   const [scanRequest, setScanRequest] = useState(0);
   const [setupRigId, setSetupRigId] = useState(initialApparatusId);
   const [setupWorkspace, setSetupWorkspace] = useState<ApparatusSetupArea>("apparatus");
-  const [guideStep,guide]=useState("");
   const workspaceHeadingRef = useRef<HTMLElement>(null);
   const previousView = useRef(view);
   useEffect(() => {
@@ -1011,17 +1010,9 @@ export default function Inventory360({
       {(view === "setup" && !canSetup || view === "maintenance" && !canManageRepairs || view === "stock" && !canSetup) && <section className="page"><OperationalState title="Administration access is required" kind="unavailable" action={<button type="button" onClick={() => setView("due")}>Back to Today</button>}>Your account can use the crew workspaces. Ask an authorized administrator to manage this setup.</OperationalState></section>}
       {view === "setup" && canSetup ? (
         <section className="setup-page">
-          <nav className="sf-board sf-guide" aria-label="Set up a rig">
-            {([["identity","Vehicle & IDs","apparatus"],["compartments","Compartments","apparatus"],["photos","Photos & pins","apparatus"],["gear","Equipment & kits","equipment"],["checks","Checks & schedules","checks"],["service","Maintenance","maintenance"],["preview","Crew preview","checks"]] as const)
-              .filter(([, ,area])=>area!=="maintenance"||canManageRepairs)
-              .map(([step,label,area],i)=><button key={step} type="button" aria-pressed={setupWorkspace===area&&step===(guideStep||"identity")} onClick={()=>{
-                if(!confirmLeavingWork())return
-                guide(step);setSetupWorkspace(area)
-              }}><b>{i+1}</b> {label}</button>)}
-          </nav>
           <div className="apparatus-admin-layout">
             <ApparatusSetupNavigation current={setupWorkspace} canManageRepairs={canManageRepairs} onSelect={area => {
-              if ((area !== setupWorkspace||guideStep) && confirmLeavingWork()) {guide("");setSetupWorkspace(area);}
+              if (area !== setupWorkspace && confirmLeavingWork()) setSetupWorkspace(area);
             }} />
             <div className="apparatus-admin-panel">
               <ApparatusSetupHeading area={setupWorkspace}/>
@@ -1036,7 +1027,6 @@ export default function Inventory360({
                 </OperationalState>
               ) : (
                 <DigitalTwinBuilder
-                key={guideStep} firstStep={guideStep==="photos"||guideStep==="compartments"?guideStep:"identity"}
                   data={twinData}
                   suiteApparatus={suite.apparatus}
                   preferredApparatusId={setupRigId || selectedApparatusId}
@@ -1047,7 +1037,7 @@ export default function Inventory360({
                 />
               ))}
               {setupWorkspace !== "apparatus" && ((setupWorkspace !== "repairs" && setupWorkspace !== "maintenance") || canManageRepairs) && (
-                <InventoryOperations key={setupWorkspace+guideStep} startPreview={guideStep==="preview"} adminWorkspace
+                <InventoryOperations key={setupWorkspace} adminWorkspace
                   view={setupWorkspace === "repairs" || setupWorkspace === "maintenance" ? "service" : setupWorkspace === "stock" ? "stock" : setupWorkspace === "air" ? "air" : "builder"}
                   setupSection={setupWorkspace === "equipment" || setupWorkspace === "checks" || setupWorkspace === "settings" ? setupWorkspace : undefined}
                   maintenanceMode={setupWorkspace === "maintenance"}
@@ -1095,7 +1085,6 @@ export default function Inventory360({
 }
 
 function DigitalTwinBuilder({
-  firstStep,
   data,
   suiteApparatus,
   preferredApparatusId,
@@ -1105,7 +1094,6 @@ function DigitalTwinBuilder({
   notify,
 }: {
   data: TwinData;
-  firstStep:"identity"|"compartments"|"photos";
   suiteApparatus: SuiteApparatus[];
   preferredApparatusId: string;
   onApparatusSelected: (id: string) => void;
@@ -1129,7 +1117,7 @@ function DigitalTwinBuilder({
     yBasisPoints: number;
   } | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [builderStep, setBuilderStep] = useState<"identity" | "compartments" | "photos" | "hotspots">(firstStep);
+  const [builderStep, setBuilderStep] = useState<"identity" | "compartments" | "photos" | "hotspots">("identity");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoFormRef = useRef<HTMLFormElement>(null);
   useEffect(() => () => { if (photoDraft) URL.revokeObjectURL(photoDraft.preview); }, [photoDraft]);

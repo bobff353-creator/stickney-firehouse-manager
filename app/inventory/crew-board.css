@@ -26,11 +26,10 @@
 .inventory-app-shell .sf-board :is(button[aria-pressed=true],.sf-job button:enabled){color:white;background:#1b486f;border-color:#1b486f}
 .inventory-app-shell .sf-board :is(button[aria-pressed=true],.sf-job button:enabled):hover{color:white;background:#103554}
 .inventory-app-shell .sf-board .sf-actions button[aria-pressed=true]{background:#a51f34;color:white;border-color:#a51f34}
-.inventory-app-shell .sf-board .sf-actions,.inventory-app-shell .sf-board.sf-guide{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.inventory-app-shell .sf-board.sf-guide{grid-template-columns:repeat(auto-fit,minmax(min(146px,100%),1fr));margin-bottom:18px}
+.inventory-app-shell .sf-board .sf-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .inventory-app-shell .sf-board .sf-actions button,.inventory-app-shell .sf-board .sf-actions button.rig-check-writeup{min-height:68px}
 .sf-actions svg{height:22px;width:22px;flex:none}
-.sf-board .sf-actions b,.sf-guide b{background:var(--sf-soft);border-radius:20px;min-width:23px;color:var(--sf-fg);padding:2px 5px}
+.sf-board .sf-actions b{background:var(--sf-soft);border-radius:20px;min-width:23px;color:var(--sf-fg);padding:2px 5px}
 .sf-board :is(.sf-tabs,.sf-row,.sf-title,.sf-job){display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sf-board :is(.sf-title,.sf-job){justify-content:space-between}
 .sf-board .sf-grow{flex:1 1 200px}
@@ -48,7 +47,7 @@
 .inventory-app-shell .sf-board .sf-photo button{position:absolute;transform:translate(-50%,-50%);min-height:34px;border:2px solid white;background:#ac2635;color:white;padding:4px;font-size:.8rem}
 .sf-print{display:grid;justify-items:center;max-width:230px;text-align:center;background:white;color:black;padding:10px}
 @media(max-width:780px){
- .inventory-app-shell .sf-board .sf-actions,.inventory-app-shell .sf-board.sf-guide{grid-template-columns:1fr 1fr}
+ .inventory-app-shell .sf-board .sf-actions{grid-template-columns:1fr 1fr}
  .inventory-app-shell .sf-board .sf-actions button,.inventory-app-shell .sf-board .sf-actions button.rig-check-writeup{font-size:.88rem;padding:8px 5px;gap:5px}
  .inventory-app-shell .sf-board .sf-tabs button{padding:9px;font-size:.86rem}
  .inventory-app-shell .sf-card{padding:10px}
