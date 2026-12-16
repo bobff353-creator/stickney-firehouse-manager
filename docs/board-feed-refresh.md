@@ -1,6 +1,6 @@
 # Live Operations Board: shared scheduled feeds
 
-> **Historical release notes.** For the December station TV schedule and setup, see [Stickney station displays](station-screens.md). The December release adds the noon USFA slot, for three bulletin reads plus startup and 96 forecast reads on a normal day in the isolated test. The project references, traffic estimates and release status below describe the earlier implementation.
+> **Historical release notes.** For the December station TV schedule and setup, see [Stickney station displays](station-screens.md). The December schedule groups six bulletin slots per day. The browser also loads bulletins at startup and reads the shared forecast every quarter hour. The project references, traffic estimates and release status below describe the earlier implementation.
 
 ## Original scope and release status
 

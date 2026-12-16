@@ -42,14 +42,14 @@ export default function TrainingSourceEditor({ initial, canEdit, onSaved, onClos
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="training-source-title" onCancel={event => { event.preventDefault(); close(); }}><form onSubmit={event => { event.preventDefault(); void act('publish'); }}>
     <header><div><small>LIVE OPERATIONS · ADMIN</small><h2 id="training-source-title">Manage upcoming classes</h2></div><button type="button" aria-label="Close class editor" onClick={close} disabled={!!busy}>×</button></header>
     <div className={styles.body}>
-      <p>Romeoville, IFSI and NIPSTA refresh automatically at 6 AM Chicago time. Classes leave the board at midnight on their first day. Use the official link below to test or refresh early. Other websites can be added as shortcuts only.</p>
+      <p>Romeoville, IFSI and NIPSTA refresh automatically at 8 AM Chicago time. Classes leave the board at midnight on their first day. Use the official link below to test or refresh early. Other websites can be added as shortcuts only.</p>
       <fieldset className={`${styles.fields} ${trainingStyles.source}`} disabled={!editable}>
         <label>1 · Training provider<select value={id} onChange={event => changeSource(event.target.value as TrainingSourceId)}>{Object.values(trainingSources).map(source => <option key={source.id} value={source.id}>{source.name}</option>)}</select></label>
         <label>Official schedule link<input type="url" value={url} maxLength={2048} onChange={event => { setUrl(event.target.value); setPreview(null); }}/></label>
         <div className={styles.actions}><button type="button" onClick={() => { setUrl(trainingSources[id].sourceUrl); setPreview(null); }}>Use official site</button><a href={trainingSources[id].sourceUrl} target="_blank" rel="noopener noreferrer">Open official schedule ↗</a></div>
         <button type="button" onClick={() => void act('preview')}>2 · Test & preview classes</button>
       </fieldset>
-      <p className={styles.notice}>Automatic updates are already enabled daily at 6:00 a.m. Central. Test checks the official site now; Save publishes the result. Repeated tests reuse a recent preview or wait 10 minutes.</p>
+      <p className={styles.notice}>Automatic updates are already enabled daily at 8:00 a.m. Central. Test checks the official site now; Save publishes the result. Repeated tests reuse a recent preview or wait 10 minutes.</p>
       {busy && <p role="status">{busy === 'preview' ? 'Reading official class dates…' : 'Saving confirmed classes…'}</p>}
       {(!canEdit || !allowed) && <p role="alert">Editing access is not confirmed. Reconnect or sign in before continuing.</p>}
       {error && <p role="alert" className={styles.error}>{error}</p>}

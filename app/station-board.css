@@ -73,6 +73,26 @@
 .st-live .st-line b{display:block;font-size:1em}
 .st-live .st-line>div span,.st-live .st-panel p{font-size:.87em;color:var(--quiet)}
 .st-live .st-panel p{padding:1em 0}
+/* Keep every crew member on screen while other panels rotate independently. */
+.st-live .st-roster{display:grid;flex:1 0 auto;grid-auto-rows:1fr;min-width:0}
+.st-live .st-roster .st-line>div{min-width:0}
+.st-live .st-roster small{flex:none;white-space:nowrap}
+.st-live .st-roster-compact .st-line{padding:.28em 0}
+.st-live .st-roster-grid .st-line{padding:.33em 0;gap:.45em;line-height:1.2}
+.st-live .st-roster-grid{grid-auto-rows:auto}
+.st-live .st-roster-grid .st-line .st-initial{display:none}
+@container stationlayout (min-width:536px){
+ .st-live .st-roster-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .st-live .st-roster-grid .st-line:nth-child(odd){padding-right:.75em}
+ .st-live .st-roster-grid .st-line:nth-child(even){border-left:1px solid var(--line);padding-left:.75em}
+}
+@container stationlayout (min-width:851px){
+ .st-live .st-columns.st-wide-crew{grid-template-columns:1.6fr 1fr .94fr}
+ .st-live .st-columns.st-wide-crew.st-two{grid-template-columns:1.35fr 1fr}
+ .st-live .st-columns.st-wide-crew.lead-checks{grid-template-columns:1fr 1.6fr .94fr}
+ .st-live .st-columns.st-wide-crew.lead-checks.st-two{grid-template-columns:1fr 1.35fr}
+ .st-live .st-columns.st-wide-crew.lead-calendar:not(.st-two){grid-template-columns:.94fr 1.6fr 1fr}
+}
 .st-live .st-line>svg{color:var(--nav)}
 .st-live .st-line .st-initial{background:color-mix(in srgb,var(--nav) 10%,var(--card));color:var(--nav);width:2.45em;height:2.45em;display:grid;place-items:center;border-radius:50%;font-size:.8em;font-weight:700}
 .st-live .st-line :is(.st-ok,.st-pending){background:var(--wash);color:var(--warn);border-radius:2em;padding:.35em .65em;max-width:36%;text-align:center}

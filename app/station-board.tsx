@@ -89,7 +89,8 @@ export default function StationBoard(p:Props){
   const issues=data?.equipmentIssues||[],roads=data?.roadClosures||[];
   const call=calls[Math.floor(now/10000)%Math.max(1,calls.length)];
   const road=roads[Math.floor(now/10000)%Math.max(1,roads.length)];
-  const rigPages=chunks(units,6), crewPages=chunks(crew,4);
+  const rigPages=chunks(units,6);
+  const crewLayout=crew.length>6?'st-roster-grid':crew.length>4?'st-roster-compact':'';
   const notices=(show('notes')?bulletins?.items||[]:[]).filter(i=>i.itemType==='note'&&(!i.expiresAt||Date.parse(i.expiresAt)>now))
     .flatMap(n=>messagePages(n.body).map(body=>({title:n.title,body,author:n.officerName||'Chief’s message',photo:n.attachments?.find(file=>file.contentType.startsWith('image/'))?.url})));
   if (announcementIsActive(config,now)) notices.unshift(...messagePages(config.announcement.body).map(body=>({title:config.announcement.title,body,author:'Department announcement',photo:undefined})));
@@ -181,7 +182,6 @@ export default function StationBoard(p:Props){
 
   const tabList=slides.map(s=>tabs[s.id]);
   const caption=(n:number)=>n>1?' · '+(tick%n+1)+'/'+n:'';
-  const activeCrew=crewPages[tick%crewPages.length]||[];
   const countOf=(n:number,label:string)=>n?n+' '+label+(n===1?'':'s'):'No '+label+'s';
   return <div ref={ref} className={'st-live'+(tv?' st-tv':'')+(isDark?' st-night':'')} style={isDark&&screen?{filter:'brightness('+screen.brightness+'%)'}:undefined}>
     {!tv&&<div className="st-actions">
@@ -226,9 +226,15 @@ export default function StationBoard(p:Props){
         <Scan href="https://radar.weather.gov/station/KLOT/standard" label="Open radar"/></div>
     </div>:spotlight?<TvMessage item={spotlight} full/>:<>
     {shiftBrief&&<div className="st-warning"><ClipboardCheck/>Shift briefing · {data?.officerInCharge||'Officer unconfirmed'} · {p.sources.daily&&p.sources.weekly?due.length+' pending checks':'Checks unconfirmed'} · {notices[0]?.title||'Review today’s duties'}</div>}
-    <div className={'st-columns lead-'+(screen?.priority||'crew')+(show('events')?'':' st-two')}>
-      <Panel icon={<UsersRound/>} title={data?.staffingSource==='department_schedule'?'Scheduled crew':'On duty'} extra={(data?data.staffing.filled+' / '+data.staffing.required:'Pending')+caption(crewPages.length)}>
-        {activeCrew.map((person,i)=><div className="st-line" key={i}><span className="st-initial">{person.name.split(/[ ,]+/).slice(0,2).map(s=>s[0]).join('')}</span><div><b>{formatEmployeeName(person.name)}</b><span>{[person.rank,person.actingOfficer?'Acting officer':'',person.rig].filter(Boolean).join(' · ')}</span></div><small>{clockLabel(person.timeIn)}<br/>{clockLabel(person.timeOut)}</small></div>)}
+    <div className={'st-columns lead-'+(screen?.priority||'crew')+(show('events')?'':' st-two')+(crew.length>6?' st-wide-crew':'')}>
+      <Panel icon={<UsersRound/>} title={data?.staffingSource==='department_schedule'?'Scheduled crew':'On duty'} extra={data?countOf(crew.length,'member')+' · Target '+data.staffing.required:'Pending'}>
+        {crew.length>0&&<div className={'st-roster '+crewLayout} role="list" aria-label="Shift crew">
+          {crew.map((person,i)=><div className="st-line" role="listitem" key={person.employeeId+'-'+i}>
+            <span className="st-initial" aria-hidden="true">{person.name.split(/[ ,]+/).slice(0,2).map(s=>s[0]).join('')}</span>
+            <div><b>{formatEmployeeName(person.name)}</b><span>{[person.rank,person.actingOfficer?'Acting officer':'',person.rig].filter(Boolean).join(' · ')}</span></div>
+            <small>{clockLabel(person.timeIn)}<br/>{clockLabel(person.timeOut)}</small>
+          </div>)}
+        </div>}
         {!crew.length&&<p>{data?'No current crew entries':'Staffing unconfirmed'}</p>}
         <div className={'st-footnote'+(!data?.staffing.complete?' st-review':'')}>{data?.officerInCharge?'Officer · '+formatEmployeeName(data.officerInCharge):'Officer sign-in unconfirmed'}{data&&!data.staffing.complete?' · Review coverage':''}</div>
       </Panel>

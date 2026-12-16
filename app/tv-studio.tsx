@@ -138,7 +138,7 @@ export default function TvStudio({preview,editing,units,sources}:Props){
       <h3>What shows here?</h3><p>Calls, crew, checks, fleet status, closures and operational warnings always stay on the main board.</p>
       <div className="tv-grid">{(Object.keys(topics) as Topic[]).map(key=><label key={key}><input type="checkbox" checked={profile.features.includes(key)} onChange={()=>toggle(key)}/>{topics[key]}</label>)}</div>
       <details className="tv-box"><summary>Rotation & night mode</summary>
-      <label>Page time<select value={profile.seconds} onChange={e=>change({seconds:Number(e.target.value)})}>{[8,12,15,20,30,45,60].map(n=><option key={n} value={n}>{n} seconds</option>)}</select></label>
+      <label>Display time per page<select value={profile.seconds} onChange={e=>change({seconds:Number(e.target.value)})}>{[8,12,15,20,30,45,60].map(n=><option key={n} value={n}>{n} seconds</option>)}</select></label>
       {profile.order.map((k,i)=><div className="tv-row" key={k}><strong>{topics[k]}</strong>{[-1,1].map(d=><button key={d} disabled={!profile.order[i+d]} aria-label={'Move '+topics[k]+(d<0?' up':' down')} onClick={()=>{const order=[...profile.order];[order[i],order[i+d]]=[order[i+d],order[i]];change({order});}}>{d<0?'↑':'↓'}</button>)}</div>)}
       <div className="tv-row"><label>Dark from{options('nightStart')}</label><label>Until{options('nightEnd')}</label><label>Display brightness<select value={profile.brightness} onChange={e=>change({brightness:Number(e.target.value)})}>{[65,75,85,100].map(n=><option key={n} value={n}>{n}%</option>)}</select></label></div>
       <p>Chicago time. Matching hours disable night mode. Dimming changes the board image only.</p></details>

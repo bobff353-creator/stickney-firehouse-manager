@@ -25,7 +25,9 @@ Screen profiles, approval bindings, message metadata and check-ins use the exist
 
 ## What refreshes on each TV
 
-- Chicago time governs the shared imports. Romeoville, IFSI and NIPSTA each run once at 6 AM. USFA runs at 6 AM, noon and 6 PM. Additional screens reuse the saved results. A missed or failed import waits for the next scheduled slot.
+**Show for** controls the seconds each page stays visible. This rotation uses data already on the device. The On duty panel keeps every member together, switching to two columns for larger crews on wide screens.
+
+- Chicago time governs the shared imports. Romeoville, IFSI and NIPSTA each run once at 8 AM. Close Calls runs at 6 AM, 11:45 AM and 5:45 PM. USFA runs at 6 AM, noon and 6 PM. Additional screens reuse the saved results. A missed or failed import waits for the next scheduled slot.
 - The schedule checks at 5:45 AM, 10 AM, 11:45 AM, 3 PM, 5:45 PM and 9 PM. Saved changes, shifts and the rolling 24-hour window also update the display.
 - Notes, published settings and check status changes use the existing private change signals. A check start, completion or review can update a TV. Individual item edits and TV check-ins do not. Reconnecting, crossing a shift or recovering from a missed update can require additional reads. The optional readiness summary checks stock and repairs every 30 minutes and refreshes after duty or fleet revisions.
 - The shared forecast refreshes every 15 minutes. River readings refresh separately every 15 minutes. TVs check NWS warnings every two minutes and request radar only when configured, every ten minutes in quiet conditions and every five while a severe or extreme warning is active.
