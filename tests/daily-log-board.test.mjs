@@ -119,6 +119,7 @@ test("real portal adapter reads scheduled personnel and recurring duties without
       },
       [resolve("app/lib/fleet-projections.ts")]: {
         incompleteRequiredFleetChecks: async () => [],
+        completedApparatusChecksForDate: async () => [{ id: "saved-air-pack", checkType: "air_pack" }],
       },
     });
     const log = modules("app/api/logbook/route.ts"),
@@ -133,6 +134,13 @@ test("real portal adapter reads scheduled personnel and recurring duties without
       log.GET(
         new Request(host + "/api/logbook?shiftPlan=1&date=" + day, { headers }),
       );
+    const status = await log.GET(new Request(host + "/api/logbook?fleetRequirementsOnly=1&includeHistory=1&date=" + day, { headers }));
+    assert.equal(status.status, 200);
+    assert.match(status.headers.get("cache-control"), /no-store/);
+    assert.deepEqual(await status.json(), {
+      fleetVerificationAvailable: true, incompleteFleetChecks: [],
+      apparatusChecksAvailable: true, apparatusChecks: [{id:"saved-air-pack",checkType:"air_pack"}],
+    });
     const post = async (id, title = "Synthetic event") => {
       const body = new FormData();
       for (const [k, v] of Object.entries({

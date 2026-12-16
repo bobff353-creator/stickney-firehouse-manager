@@ -64,6 +64,25 @@ async function fleetRequirementsForDate(
     return { available: false, incomplete: [] };
   }
 }
+async function checkHistoryForDate(request: Request, date: string) {
+    let apparatusChecks: Awaited<ReturnType<typeof completedApparatusChecksForDate>> = [];
+    let apparatusChecksAvailable = false;
+    const departmentId = request.headers.get("x-department-id")?.trim() || "";
+    if (departmentId) {
+      try {
+        apparatusChecks = await completedApparatusChecksForDate(
+          await createInventorySupabaseClient(),
+          departmentId,
+          date,
+        );
+        apparatusChecksAvailable = true;
+      } catch (error) {
+        console.error("Daily Log fleet projection failed", error);
+      }
+    }
+    return { apparatusChecks, apparatusChecksAvailable };
+}
+
 async function scheduledCrew(db:Awaited<ReturnType<typeof ensureDatabase>>,date:string){
       const range = scheduleQueryDates(date);
       const scheduled = await db.prepare(
@@ -99,11 +118,15 @@ export async function GET(request: Request) {
       return Response.json({date,canPost,canViewEvents,scheduled:schedule.status==="fulfilled"?schedule.value:null,duties:duties.status==="fulfilled"?duties.value.results:null,events:events.status==="fulfilled"?events.value?.results??null:null},{headers:{"Cache-Control":"private, no-store"}});
     }
     if (new URL(request.url).searchParams.get("fleetRequirementsOnly") === "1") {
-      const requirements = await fleetRequirementsForDate(request, db, date);
+      const [requirements, history] = await Promise.all([
+        fleetRequirementsForDate(request, db, date),
+        params.get("includeHistory") === "1" ? checkHistoryForDate(request, date) : {},
+      ]);
       return Response.json({
         fleetVerificationAvailable: requirements.available,
         incompleteFleetChecks: requirements.incomplete,
-      });
+        ...history,
+      }, { headers: { "Cache-Control": "private, no-store" } });
     }
     await db.prepare("INSERT OR IGNORE INTO daily_logs (log_date) VALUES (?)").bind(date).run();
     const unprojectedDispatches = await db.prepare(
@@ -144,22 +167,9 @@ export async function GET(request: Request) {
         schedulePrefilled = true;
       }
     }
-    let apparatusChecks: Awaited<ReturnType<typeof completedApparatusChecksForDate>> = [];
-    let apparatusChecksAvailable = false;
-    const fleetRequirements = await fleetRequirementsForDate(request, db, date);
-    const departmentId = request.headers.get("x-department-id")?.trim() || "";
-    if (departmentId) {
-      try {
-        apparatusChecks = await completedApparatusChecksForDate(
-          await createInventorySupabaseClient(),
-          departmentId,
-          date,
-        );
-        apparatusChecksAvailable = true;
-      } catch (error) {
-        console.error("Daily Log fleet projection failed", error);
-      }
-    }
+    const [fleetRequirements, { apparatusChecks, apparatusChecksAvailable }] = await Promise.all([
+      fleetRequirementsForDate(request, db, date), checkHistoryForDate(request, date),
+    ]);
     return Response.json({
       log: { ...(log as object), saveVersion: snapshot?.saveVersion, revisions: revisions.results },
       holiday: await holidayForPayrollDate(db,date),

@@ -48,6 +48,8 @@ function mockSupabase(data) {
       select: () => query,
       eq(key, value) { if (key !== "department_id") rows = rows.filter(row => row[key] === value); return query; },
       in(key, list) { rows = rows.filter(row => list.includes(row[key])); return query; },
+      or: () => query,
+      range: (from, to) => { rows = rows.slice(from, to + 1); return query; },
       order: () => query,
       limit: () => query,
       then(resolve) { resolve({ data: rows, error: null }); },

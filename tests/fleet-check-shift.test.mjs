@@ -28,7 +28,7 @@ test("Sunday log includes Monday early-morning requirements and their completion
   const checks = [];
   const tables = { inventory_inspection_schedules: schedules, inventory_apparatus_profiles: [{ id: "unit", name: "1201" }], department_apparatus: [{ id: "unit", status: "in_service" }], inventory_checks: checks };
   const supabase = { from(table) {
-    const query = { select() { return query; }, eq() { return query; }, in() { return query; }, order() { return query; }, limit() { return query; }, then(resolve) { return Promise.resolve({ data: tables[table], error: null }).then(resolve); } };
+    const query = { select() { return query; }, eq() { return query; }, in() { return query; }, or() { return query; }, range() { return query; }, order() { return query; }, limit() { return query; }, then(resolve) { return Promise.resolve({ data: tables[table], error: null }).then(resolve); } };
     return query;
   } };
   const pending = await incompleteRequiredFleetChecks(supabase, "department", "2026-09-06");
@@ -37,3 +37,44 @@ test("Sunday log includes Monday early-morning requirements and their completion
   const remaining = await incompleteRequiredFleetChecks(supabase, "department", "2026-09-06");
   assert.deepEqual(remaining.map(x => x.checkType), ["daily"]);
 });
+
+const types = ["daily","weekly","drug","inventory","air_pack"];
+for (const type of types) {
+  test(type + " clears only its own rig after submission, including before approval",async()=>{
+    const date = "2026-12-16";
+    const ids = ["unit-a", "unit-b"];
+    const fleet = ids.map(id => ({ id, name:id, status:"in_service" }));
+    const schedules = ids.flatMap(id => types.map(check_type => ({
+      apparatus_id:id, check_type, day_of_week:3, start_time:"06:00", end_time:"12:00",
+    })));
+    const record = { id:"saved", apparatus_id:ids[0], check_type:type, status:"in_progress", review_status:"pending", completed_at:null };
+    const checks = [...Array.from({length:1002},(_,i)=>({id:String(i),apparatus_id:"other",check_type:"daily",status:"in_progress"})),record];
+    const tables={inventory_inspection_schedules:schedules, inventory_apparatus_profiles:fleet, department_apparatus:fleet, inventory_checks:checks};
+    let fail=false;
+    const db={from(table){
+      let rows=tables[table],scoped=false;
+      const q={select:()=>q,in:()=>q,order:()=>q,
+        eq(key,value){if(key==="department_id")scoped=value==="test";return q;},
+        or(expression){assert.match(expression,/status.eq.completed/);return q;},
+        range(from,to){rows=rows.slice(from,to+1);return q;},
+        then(resolve){assert.ok(scoped);resolve(fail&&table==="inventory_checks"?{data:null,error:Error("Unavailable")}:{data:rows,error:null});},
+      };return q;
+    }};
+    const outstanding=()=>incompleteRequiredFleetChecks(db,"test",date);
+    const start=await outstanding();
+    assert.equal(start.length,10);
+    assert.equal(start.find(x=>x.apparatusId==="unit-a"&&x.checkType===type).status,"in_progress");
+    record.status="completed";
+    record.completed_at="2026-12-16T15:00:00Z";
+    assert.deepEqual(await outstanding(),start.filter(x=>x.apparatusId!=="unit-a"||x.checkType!==type));
+    record.review_status="changes_requested";
+    assert.equal((await outstanding()).length,10);
+    record.review_status="approved";
+    record.completed_at="2026-12-14T16:00:00Z";
+    assert.equal((await outstanding()).length,type==="weekly"?9:10);
+    record.completed_at="2026-12-12T16:00:00Z";
+    assert.equal((await outstanding()).length,10);
+    fail=true;
+    await assert.rejects(outstanding(),/Unavailable/);
+  });
+}

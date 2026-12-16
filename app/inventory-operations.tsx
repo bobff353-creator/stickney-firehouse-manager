@@ -1,4 +1,5 @@
 "use client";
+import { announceFleetChange } from "./fleet-check-refresh";
 import { rigQueue, otherRigChecks, rigCheckLabels, rigReportsSavedToday, type CheckType, type RigJob } from "./inventory-rig-queue";
 import {CrewBoard,VisualRig,Handoff,PrintLabel,RepairFollowup} from "./rig-workspace"
 import {Connectivity,ReadingRecovery} from "./rig-extras"
@@ -892,6 +893,7 @@ export default function InventoryOperations({
       }
       if (payload.action === "start_check" && !result.checkId) throw new Error("Check opening was not confirmed. Refresh before retrying.");
       if (payload.action === "complete_check" && result.completed !== true) throw new Error("Submission was not confirmed. Refresh the check and look for the saved report.");
+      if (payload.action === "complete_check" || payload.action === "review_check") announceFleetChange();
       if (reference) saveReferences.confirm(reference.key);
       if (payload.action !== "set_first_out") {
         setSaveReceipt({ at: Date.now(), reference: String(result.requestId || result.checkId || payload.checkId || payload.entryId || payload.lotId || "") });

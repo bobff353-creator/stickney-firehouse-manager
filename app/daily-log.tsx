@@ -3,6 +3,7 @@ import {staffingInterval} from './staffing-time';
 import TimeOccurrenceSelect from './time-occurrence-select';
 import ReportLibrary from './report-library';
 import {validQueueDate} from './task-queue-model';
+import { listenForFleetChanges } from "./fleet-check-refresh";
 import { fleetChecksForShift } from "./fleet-check-shift";
 import { parseSavedTime, savedTimeLabel } from "./workflow-status";
 import { requestDailyLogSave } from "./daily-log-save-request";
@@ -77,6 +78,7 @@ type ApparatusCheck = {
   checkType: string;
   completedAt: string;
   completedBy: string;
+  changesRequested?: boolean;
   failedItems: number;
 };
 type RequiredFleetCheck = {
@@ -920,43 +922,85 @@ export default function DailyLog({
       );
     updateCall(id, { [field]: normalized });
   }
-  async function refreshFleetRequirements(includeHistory = false) {
-    const requestedDate = logDate;
-    setChecksRefreshing(true);
+  const fleetRead = useRef<AbortController | null>(null);
+  const refreshFleetRequirements = useCallback(async (includeHistory = false, background = false) => {
+    const request = loadRequest.current;
+    const controller = new AbortController();
+    fleetRead.current?.abort();
+    fleetRead.current = controller;
+    const current = () => fleetRead.current === controller &&
+      loadRequest.current === request && latestSave.current.logDate === logDate;
+    const unknown = { available: false, incomplete: [] as RequiredFleetCheck[] };
+    if (!background) setChecksRefreshing(true);
     try {
       const response = await fetch(
-        `/api/logbook?date=${encodeURIComponent(logDate)}${includeHistory ? "" : "&fleetRequirementsOnly=1"}`,
-        { cache: "no-store" },
+        `/api/logbook?date=${encodeURIComponent(logDate)}&fleetRequirementsOnly=1${includeHistory ? "&includeHistory=1" : ""}`,
+        { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]) },
       );
-      const result = (await response.json()) as {
-        fleetVerificationAvailable?: boolean;
-        incompleteFleetChecks?: RequiredFleetCheck[];
-        apparatusChecks?: ApparatusCheck[];
-        apparatusChecksAvailable?: boolean;
-        error?: string;
-      };
-      if (!response.ok)
-        throw new Error(result.error || "Unable to verify Fleet check status.");
-      const available = Boolean(result.fleetVerificationAvailable);
-      const incomplete = result.incompleteFleetChecks ?? [];
-      if (latestSave.current.logDate !== requestedDate) return { available: false, incomplete: [] as RequiredFleetCheck[] };
+      if (!response.ok) throw new Error("Unable to verify Fleet check status.");
+      const result = await response.json();
+      if (!current()) return unknown;
+      const available = result.fleetVerificationAvailable === true && Array.isArray(result.incompleteFleetChecks);
+      const incomplete: RequiredFleetCheck[] = available ? result.incompleteFleetChecks : [];
       setFleetVerificationAvailable(available);
-      setIncompleteFleetChecks(incomplete);
+      if (available) setIncompleteFleetChecks(incomplete);
       if (includeHistory) {
-        setApparatusChecks(result.apparatusChecks ?? []);
-        setApparatusChecksAvailable(Boolean(result.apparatusChecksAvailable));
+        const verified = result.apparatusChecksAvailable === true && Array.isArray(result.apparatusChecks);
+        if (verified) setApparatusChecks(result.apparatusChecks);
+        setApparatusChecksAvailable(verified);
       }
       return { available, incomplete };
     } catch {
-      if (latestSave.current.logDate === requestedDate) {
+      if (current()) {
         setFleetVerificationAvailable(false);
         if (includeHistory) setApparatusChecksAvailable(false);
       }
-      return { available: false, incomplete: [] as RequiredFleetCheck[] };
+      return unknown;
     } finally {
-      setChecksRefreshing(false);
+      if (fleetRead.current === controller) {
+        fleetRead.current = null;
+        setChecksRefreshing(false);
+      }
     }
-  }
+  }, [logDate]);
+
+  useEffect(() => () => { fleetRead.current?.abort(); }, [logDate]);
+
+  useEffect(() => {
+    if (loading || loadError || loadedDate !== logDate || handoff ||
+        (pane !== "home" && pane !== "checks")) return;
+    let timer = 0;
+    function reconcile() {
+      window.clearTimeout(timer);
+      if (document.hidden || handoffPending.current) return;
+      // A submission may land during a read. Queue one more read rather than
+      // allowing an older response to replace the latest state.
+      if (fleetRead.current) {
+        timer = window.setTimeout(reconcile, 500);
+        return;
+      }
+      void refreshFleetRequirements(pane === "checks", true);
+    }
+    function wake() {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(reconcile, 150);
+    }
+    const channel = listenForFleetChanges(wake);
+    window.addEventListener("focus", wake);
+    window.addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
+    // Other devices cannot send a local tab signal.
+    const interval = window.setInterval(wake, pane === "checks" ? 30000 : 60000);
+    if (pane === "checks") wake();
+    return () => {
+      channel();
+      window.clearInterval(interval);
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, [pane, loadedDate, logDate, loading, loadError, handoff, refreshFleetRequirements]);
   async function openHandoff(
     shiftKey: string,
     shiftTitle: string,
@@ -1681,22 +1725,22 @@ export default function DailyLog({
             <div>
               <h2>Fleet &amp; Inventory Checks</h2>
               <p>
-                Completed apparatus inspections are recorded automatically from
-                Fleet.
+                Submitted checks move to Completed checks automatically. Checks sent back for changes still need attention.
               </p>
             </div>
             <button type="button" className="no-print" disabled={checksRefreshing} onClick={() => void refreshFleetRequirements(true)}>{checksRefreshing ? "Checking…" : "Refresh check status"}</button>
           </div>
-          {!fleetVerificationAvailable ? <p className="log-attention">Required check status is unavailable—not confirmed complete. Retry when connected.</p> : <section className="log-required-checks"><h3>{incompleteFleetChecks.length ? `${incompleteFleetChecks.length} required ${incompleteFleetChecks.length === 1 ? "check needs" : "checks need"} attention` : "No outstanding required checks reported"}</h3>{incompleteFleetChecks.map(check => <a key={`${check.apparatusId}-${check.checkType}-${check.startTime}`} href={`/inventory?apparatus=${encodeURIComponent(check.apparatusId)}&check=${encodeURIComponent(check.checkType)}`} target="_blank" rel="noreferrer"><span><strong>{check.unit} · {(check.checkType === "drug" ? "drug inventory" : check.checkType.replaceAll("_", " ") )}</strong><small>{check.startTime}–{check.endTime} · {check.status === "in_progress" ? "In progress" : "Pending"}</small></span><b>Open check ↗</b></a>)}{incompleteFleetChecks.length > 0 && <small>Opens in a new tab. Return here and refresh status when finished.</small>}</section>}
+          {!fleetVerificationAvailable ? <p className="log-attention">Required check status is unavailable—not confirmed complete. Retry when connected.</p> : <section className="log-required-checks"><h3>{incompleteFleetChecks.length ? `${incompleteFleetChecks.length} required ${incompleteFleetChecks.length === 1 ? "check needs" : "checks need"} attention` : "No outstanding required checks reported"}</h3>{incompleteFleetChecks.map(check => <a key={`${check.apparatusId}-${check.checkType}-${check.startTime}`} href={`/inventory?apparatus=${encodeURIComponent(check.apparatusId)}&check=${encodeURIComponent(check.checkType)}`} target="_blank" rel="noreferrer"><span><strong>{check.unit} · {(check.checkType === "drug" ? "drug inventory" : check.checkType.replaceAll("_", " ") )}</strong><small>{check.startTime}–{check.endTime} · {check.status === "in_progress" ? "In progress" : "Pending"}</small></span><b>Open check ↗</b></a>)}{incompleteFleetChecks.length > 0 && <small>Open a check in a new tab. Submit the full check in Fleet, then return here. This list refreshes automatically.</small>}</section>}
           <section className="sl-planned no-print"><h3>{activeSection.label} · current duty rotation</h3><p className="sl-copy">{!plan?.duties?"Duty list unavailable. Return to the daily log to refresh.":assignedDuty(selected)||"No recurring duty listed for this shift."}</p></section>
           <h3>Completed checks{apparatusChecksAvailable ? ` · ${apparatusChecks.length}` : ""}</h3>
-          {!apparatusChecksAvailable && <p className="log-attention">Completed check history could not be verified. This does not mean no checks were completed.</p>}
+          {!apparatusChecksAvailable && <p className="log-attention">Completed check history could not be verified. Any reports shown are from the last refresh.</p>}
           {apparatusChecks.length ? (
             <div>
               {apparatusChecks.map((check) => (
                 <a
                   key={check.id}
-                  href={`/inventory?apparatus=${encodeURIComponent(check.apparatusId)}&check=${encodeURIComponent(check.checkType)}`}
+                  href={`/inventory?view=reports&apparatus=${encodeURIComponent(check.apparatusId)}&report=${encodeURIComponent(check.id)}`}
+                  target="_blank" rel="noreferrer"
                 >
                   <span>
                     <strong>
@@ -1712,8 +1756,8 @@ export default function DailyLog({
                       by {check.completedBy}
                     </small>
                   </span>
-                  <b className={check.failedItems ? "has-failures" : "clear"}>
-                    {check.failedItems
+                  <b className={check.failedItems || check.changesRequested ? "has-failures" : "clear"}>
+                    {check.changesRequested ? "Changes requested" : check.failedItems
                       ? `${check.failedItems} failed item${check.failedItems === 1 ? "" : "s"}`
                       : "All items recorded"}
                   </b>

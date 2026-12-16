@@ -32,6 +32,7 @@ export type DailyLogApparatusCheck = {
   checkType: string;
   completedAt: string;
   completedBy: string;
+  changesRequested?: boolean;
   failedItems: number;
 };
 
@@ -222,13 +223,34 @@ export async function pendingDailyFleetChecks(
   }).sort((left, right) => `${left.startTime} ${left.unit} ${left.checkType}`.localeCompare(`${right.startTime} ${right.unit} ${right.checkType}`, undefined, { numeric: true }));
 }
 
+// Use the completion window, even when a rig was opened long before it was submitted.
+// The next day's early hours can cross into another Chicago duty week.
+async function requiredCheckRecords(supabase: SupabaseClient, departmentId: string, date: string) {
+  const start = chicagoWeekForDate(date).start;
+  const end = addUtcDays(chicagoWeekForDate(addUtcDays(date, 1)).end, 1);
+  const records = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase.from("inventory_checks")
+      .select("id,apparatus_id,check_type,status,started_at,completed_at,review_status")
+      .eq("department_id", departmentId)
+      .or(`status.eq.in_progress,and(status.eq.completed,completed_at.gte.${start}T00:00:00Z,completed_at.lt.${end}T00:00:00Z)`)
+      .order("started_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (error || !data) throw error || new Error("Check results unavailable");
+    records.push(...data);
+    if (data.length < pageSize) return records;
+  }
+}
+
 export async function incompleteRequiredFleetChecks(
   supabase: SupabaseClient,
   departmentId: string,
   date: string,
 ): Promise<RequiredFleetCheck[]> {
   const dueDay = new Date(`${date}T12:00:00Z`).getUTCDay();
-  const [{ data: schedules, error: scheduleError }, { data: apparatus, error: apparatusError }, { data: fleet, error: fleetError }, { data: checks, error: checksError }] = await Promise.all([
+  const [{ data: schedules, error: scheduleError }, { data: apparatus, error: apparatusError }, { data: fleet, error: fleetError }, checks] = await Promise.all([
     supabase
       .from("inventory_inspection_schedules")
       .select("apparatus_id,check_type,day_of_week,start_time,end_time")
@@ -244,15 +266,9 @@ export async function incompleteRequiredFleetChecks(
       .from("department_apparatus")
       .select("id,status")
       .eq("department_id", departmentId),
-    supabase
-      .from("inventory_checks")
-      .select("id,apparatus_id,check_type,status,started_at,completed_at,review_status")
-      .eq("department_id", departmentId)
-      .in("status", ["in_progress", "completed"])
-      .order("started_at", { ascending: false })
-      .limit(1000),
+    requiredCheckRecords(supabase, departmentId, date),
   ]);
-  if (scheduleError || apparatusError || fleetError || checksError) throw scheduleError || apparatusError || fleetError || checksError;
+  if (scheduleError || apparatusError || fleetError) throw scheduleError || apparatusError || fleetError;
   const fleetStatuses = new Map((fleet || []).map((item) => [item.id, item.status]));
   return (schedules || []).flatMap((schedule) => {
     // The overnight card continues into the next calendar day's early morning.
@@ -287,7 +303,7 @@ export async function completedApparatusChecksForDate(
   const broadEnd = addUtcDays(date, 2);
   const { data: checks, error } = await supabase
     .from("inventory_checks")
-    .select("id,apparatus_id,check_type,started_by,completed_at")
+    .select("id,apparatus_id,check_type,started_by,completed_at,review_status")
     .eq("department_id", departmentId)
     .eq("status", "completed")
     .gte("completed_at", `${date}T00:00:00Z`)
@@ -321,6 +337,7 @@ export async function completedApparatusChecksForDate(
     unit: String((apparatus || []).find((item) => item.id === check.apparatus_id)?.name || "Apparatus"),
     checkType: String(check.check_type),
     completedAt: String(check.completed_at),
+    changesRequested: check.review_status === "changes_requested",
     completedBy: String(check.started_by || "Department member"),
     failedItems: (results || []).filter((item) => (
       item.check_id === check.id && ["failed", "missing", "damaged"].includes(String(item.result))
