@@ -9,6 +9,8 @@ import {
 } from "./crew-groups-model";
 import type { CrewGroup, CrewWorkspace, CrewWork } from "./crew-groups-model";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
+import InventoryAssignments, { inventoryCoverage } from "./crew-assignments";
+import { crewMatches } from "./crew-groups-model";
 import "./crew-groups.css";
 import PushNotifications from "./push-notifications";
 type Save = (body: object) => Promise<boolean>;
@@ -58,6 +60,7 @@ export default function CrewGroups({
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(true),
     [stale, setStale] = useState(false),
+    [revision, setRevision] = useState(0),
     [tab, setTab] = useState(personal ? "work" : "groups"),
     [editor, setEditor] = useState<CrewGroup | "new" | null>(null),
     [work, setWork] = useState<CrewWork | null>(null),
@@ -71,8 +74,11 @@ export default function CrewGroups({
         body = await r.json();
       if (!r.ok) throw Error(body.error || "Groups could not load.");
       setData(body);
+      setRevision((v) => v + 1);
       setTab((current) =>
-        !body.canManage && current === "groups" ? "work" : current,
+        !body.canManage && ["groups", "inventory"].includes(current)
+          ? "work"
+          : current,
       );
       setStale(false);
       return true;
@@ -143,9 +149,11 @@ export default function CrewGroups({
       </section>
     );
   const disabled = preview || busy || loading || stale;
+  const coverage = inventoryCoverage(data);
   const rows = data.work.filter(
     (w) =>
-      (!scope || w.topics.includes(scope)) &&
+      (!scope ||
+        data.groups.some((g) => g.id === scope && crewMatches(g, w.topics))) &&
       `${w.summary} ${w.apparatus} ${w.equipment || ""}`
         .toLowerCase()
         .includes(query.toLowerCase()),
@@ -195,6 +203,7 @@ export default function CrewGroups({
             ]
           : [
               ["groups", "Groups"],
+              ["inventory", "Inventory assignments"],
               ["work", "Group work"],
               ["preferences", "My notifications"],
               ["updates", "Updates"],
@@ -204,13 +213,29 @@ export default function CrewGroups({
             key={id}
             aria-current={tab === id ? "page" : undefined}
             onClick={() => {
-              if (id !== tab && confirmLeavingWork()) setTab(id);
+              if (id !== tab && confirmLeavingWork()) {
+                setTab(id);
+                setNotice("");
+                if (!stale) setError("");
+              }
             }}
           >
             {label}
           </button>
         ))}
       </nav>
+      {tab === "inventory" && !personal && data.canManage && (
+        <InventoryAssignments
+          key={revision}
+          data={data}
+          coverage={coverage}
+          disabled={disabled}
+          busy={busy}
+          save={save}
+          edit={setEditor}
+          error={error}
+        />
+      )}
       {tab === "groups" && data.canManage && (
         <>
           {data.delivery.emailState==='unverified' && <p className="cg-callout">Email is waiting for department sender verification. Member choices are saved. <button disabled={disabled} onClick={()=>void save({action:'verify_email'})}>Check email setup</button></p>}
@@ -221,6 +246,19 @@ export default function CrewGroups({
             </p>
             <button disabled={disabled} onClick={() => setEditor("new")}>
               Add group ＋
+            </button>
+          </div>
+          <div className="cg-row cg-callout">
+            <span>
+              {data.routes
+                ? coverage.rows.length.toLocaleString() +
+                  " active items · " +
+                  coverage.review +
+                  " need review"
+                : "Inventory assignments unavailable"}
+            </span>
+            <button onClick={() => setTab("inventory")}>
+              Assign inventory →
             </button>
           </div>
           <div className="cg-cards">
@@ -235,22 +273,42 @@ export default function CrewGroups({
                   {g.members.length}{" "}
                   {g.members.length === 1 ? "member" : "members"} ·{" "}
                   {g.active ? "Active" : "Paused"}
+                  {data.routes &&
+                    " · " +
+                      coverage.rows.filter((r) => r.owners.includes(g)).length +
+                      " items"}
                 </span>
                 <span>
                   {crewTopics
                     .filter(([id]) => g.topics.includes(id))
                     .map(([, label]) => label)
-                    .join(" · ")}
+                    .join(" · ") || "Assigned items only"}
                 </span>
+                {data.employees.some((e) => e.eligible !== undefined) && (
+                  <span>
+                    {
+                      data.employees.filter(
+                        (e) => g.members.includes(e.id) && e.eligible,
+                      ).length
+                    }{" "}
+                    eligible for alerts ·{" "}
+                    {
+                      data.employees.filter(
+                        (e) => g.members.includes(e.id) && e.device,
+                      ).length
+                    }{" "}
+                    with registered devices
+                  </span>
+                )}
                 <b>Members & options →</b>
               </button>
             ))}
           </div>
           <p className="cg-help">
-            Groups follow all apparatus. Topics use the saved item category,
-            check type, and item name. Other equipment catches items without a
-            matching topic. Existing department access and repair verification
-            still apply.
+            Open a group to add employees. Alerts require a verified department
+            login and inventory access. Device registration alone does not
+            confirm delivery. Employees choose alerts in My Account → Groups &
+            work.
           </p>
         </>
       )}
@@ -267,10 +325,10 @@ export default function CrewGroups({
               />
             </label>
             <label>
-              Topic
+              Group
               <select value={scope} onChange={(e) => setScope(e.target.value)}>
                 <option value="">All my groups</option>
-                {crewTopics.map(([id, label]) => (
+                {data.groups.map(({ id, name: label }) => (
                   <option key={id} value={id}>
                     {label}
                   </option>
@@ -520,8 +578,84 @@ function GroupEditor({
             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
           />
         </label>
+        <fieldset>
+          <legend>Members · {form.members.length} selected</legend>
+          {data.employees.some(
+            (e) => e.eligible === false && form.members.includes(e.id),
+          ) && (
+            <p className="cg-callout">
+              Some selected employees cannot receive alerts yet. Check their
+              department login and inventory access before relying on
+              notifications.
+            </p>
+          )}
+          <div className="cg-members">
+            {form.members.map((id) => (
+              <button
+                key={id}
+                type="button"
+                disabled={disabled}
+                className="cg-secondary"
+                aria-label={
+                  "Remove " +
+                  (data.employees.find((e) => e.id === id)?.name ||
+                    "inactive member")
+                }
+                onClick={() =>
+                  setForm((f) => ({
+                    ...f,
+                    members: f.members.filter((m) => m !== id),
+                  }))
+                }
+              >
+                {data.employees.find((e) => e.id === id)?.name ||
+                  "Inactive member"}{" "}
+                ×
+              </button>
+            ))}
+          </div>
+          <label>
+            Find a member
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Employee name"
+            />
+          </label>
+          <div className="cg-member-list">
+            {data.employees
+              .filter((e) => e.name.toLowerCase().includes(query.toLowerCase()))
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((e) => (
+                <label className="cg-check" key={e.id}>
+                  <input
+                    type="checkbox"
+                    checked={form.members.includes(e.id)}
+                    onChange={(event) =>
+                      setForm((f) => ({
+                        ...f,
+                        members: event.target.checked
+                          ? [...f.members, e.id]
+                          : f.members.filter((id) => id !== e.id),
+                      }))
+                    }
+                  />
+                  <span>
+                    {e.name}
+                    {e.eligible === false && (
+                      <small> · Check login or inventory access</small>
+                    )}
+                    {e.eligible && !e.device && (
+                      <small> · No registered push device</small>
+                    )}
+                  </span>
+                </label>
+              ))}
+          </div>
+        </fieldset>
         <Checks
-          label="What this group looks after"
+          label="Automatic topics · leave empty for assigned items only"
           options={crewTopics}
           value={form.topics}
           change={(topics) => setForm((f) => ({ ...f, topics }))}
@@ -543,39 +677,6 @@ function GroupEditor({
           verification. Removing from active inventory preserves the original
           record and history.
         </p>
-        <fieldset>
-          <legend>Members · {form.members.length} selected</legend>
-          <label>
-            Find a member
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Employee name"
-            />
-          </label>
-          <div className="cg-member-list">
-            {data.employees
-              .filter((e) => e.name.toLowerCase().includes(query.toLowerCase()))
-              .map((e) => (
-                <label className="cg-check" key={e.id}>
-                  <input
-                    type="checkbox"
-                    checked={form.members.includes(e.id)}
-                    onChange={(event) =>
-                      setForm((f) => ({
-                        ...f,
-                        members: event.target.checked
-                          ? [...f.members, e.id]
-                          : f.members.filter((id) => id !== e.id),
-                      }))
-                    }
-                  />
-                  <span>{e.name}</span>
-                </label>
-              ))}
-          </div>
-        </fieldset>
         <label className="cg-check">
           <input
             type="checkbox"
@@ -586,7 +687,7 @@ function GroupEditor({
           />{" "}
           Active group · uncheck to pause its access and alerts
         </label>
-        <button type="submit" disabled={disabled || !form.topics.length}>
+        <button type="submit" disabled={disabled}>
           {busy ? "Saving…" : "Save group"}
         </button>
       </form>

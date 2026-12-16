@@ -30,6 +30,22 @@ const events = z
 export const crewCommand = z.discriminatedUnion("action", [
   z.object({action:z.literal('verify_email')}),
   z.object({
+    action: z.literal("assign"),
+    requestId: id,
+    groupId: id.nullable(),
+    groupVersion: z.number().int().positive().nullable(),
+    items: z
+      .array(
+        z.object({
+          id,
+          kind: z.enum(["equipment", "stock"]),
+          version: z.string().regex(/^[a-f0-9]{32}$/),
+        }),
+      )
+      .min(1)
+      .max(200),
+  }),
+  z.object({
     action: z.literal("group"),
     id: id.nullable(),
     version: z.number().int().positive().nullable(),
@@ -46,7 +62,6 @@ export const crewCommand = z.discriminatedUnion("action", [
           "other",
         ]),
       )
-      .min(1)
       .max(7),
     events,
     actions: z
@@ -120,9 +135,34 @@ export type CrewWork = {
   verification: string | null;
   crew_log: null | { by: string; at: string; action: string; note: string }[];
 };
+export type CrewRoute = {
+  kind: "equipment" | "stock";
+  id: string;
+  name: string;
+  apparatus: string | null;
+  location: string;
+  identifier: string | null;
+  checks: string[] | null;
+  owner: string | null;
+  topic: string;
+  version: string;
+  issues: number;
+};
+export function crewMatches(group: CrewGroup, topics: string[]) {
+  return (
+    topics.includes("group:" + group.id) ||
+    group.topics.some((t) => topics.includes(t))
+  );
+}
 export type CrewWorkspace = {
+  routes?: CrewRoute[] | null;
   groups: CrewGroup[];
-  employees: { id: string; name: string }[];
+  employees: {
+    id: string;
+    name: string;
+    eligible?: boolean;
+    device?: boolean;
+  }[];
   work: CrewWork[];
   updates: {
     id: string;
@@ -154,7 +194,7 @@ export function allowedCrewActions(data: CrewWorkspace, work: CrewWork) {
         (g) =>
           g.active &&
           g.members.includes(data.employeeId || "") &&
-          g.topics.some((t) => work.topics.includes(t)) &&
+          crewMatches(g, work.topics) &&
           g.actions.includes(action),
       ),
   );

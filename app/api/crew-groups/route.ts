@@ -79,6 +79,8 @@ export async function POST(request: Request) {
   const body = parsed.data,
     { department, user, grants } = session.context,
     manage = grants.includes("employees.manage");
+  if (body.action === "assign" && (!manage || !grants.includes("inventory.setup.manage")))
+    return json({ error: "Inventory setup and employee management access are required." }, 403);
   if ((body.action === "group" || body.action==='verify_email') && !manage)
     return json(
       { error: "Employee management access is required to edit groups." },
@@ -102,7 +104,7 @@ export async function POST(request: Request) {
       } catch {return json({error:'Sender verification could not be confirmed. Check the department DNS records in Cloudflare, then retry Check email setup. No group choices were changed.'},503);}
     }
     const employee = await identity(user.email);
-    if (!employee && body.action !== "group")
+    if (!employee && body.action !== "group" && body.action !== "assign")
       return json(
         { error: "Link this login to a current employee first." },
         403,
@@ -114,7 +116,7 @@ export async function POST(request: Request) {
         grants.includes("inventory.setup.manage"));
     const row = await backgroundDatabase()
       .prepare(
-        `SELECT ${body.action === "work" ? "crew_update_work" : "crew_save"}(?,?,?,?::boolean,?) AS saved`,
+        `SELECT ${body.action === "work" ? "crew_update_work" : body.action === "assign" ? "crew_assign_items" : "crew_save"}(?,?,?,?::boolean,?) AS saved`,
       )
       .bind(
         department.id,
@@ -125,7 +127,7 @@ export async function POST(request: Request) {
       )
       .first<{ saved: boolean }>();
     if (!row?.saved) throw Error("Unconfirmed save");
-    wakeCrewNotifications();
+    if (body.action !== "assign") wakeCrewNotifications();
     return json({ saved: true });
   } catch {
     return json(

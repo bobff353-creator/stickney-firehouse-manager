@@ -86,8 +86,13 @@ const data: CrewWorkspace = {
     },
   ],
   employees: [
-    { id: "fixture-a", name: "Fixture Member A" },
-    { id: "fixture-b", name: "Fixture Member B" },
+    { id: "fixture-a", name: "Fixture Member A", eligible: true, device: true },
+    {
+      id: "fixture-b",
+      name: "Fixture Member B",
+      eligible: false,
+      device: false,
+    },
   ],
   work: [
     {
@@ -113,11 +118,27 @@ const data: CrewWorkspace = {
       apparatus_id: rig,
     },
   ],
+  routes: Array.from({ length: 33 }, (_, index) => ({
+    id: "40000000-0000-4000-8000-" + String(index + 1).padStart(12, "0"),
+    kind: "equipment" as const,
+    name:
+      index < 2
+        ? "Fixture R.I.T. bag " + (index + 1)
+        : "Fixture portable radio " + index,
+    apparatus: index === 1 ? "Fixture truck" : "Fixture engine",
+    location: "Cab",
+    identifier: null,
+    owner: null,
+    topic: index < 2 ? "airpacks" : "radios",
+    version: "a".repeat(32),
+    issues: index === 0 ? 1 : 0,
+    checks: ["daily"],
+  })),
   updates: [],
   employeeId: "fixture-a",
   canManage: !params.has("member"),
   canManageWork: false,
-  canSetupInventory: false,
+  canSetupInventory: !params.has("member"),
   delivery: { push: true, email: false },
 };
 const writes: unknown[] = [];
@@ -166,6 +187,17 @@ window.fetch = async (input, init) => {
         { error: "Simulated lost connection. Your selections are still here." },
         { status: 503 },
       );
+    }
+    if (body.action === "assign") {
+      for (const i of data.routes || [])
+        if (body.items.some((v: { id: string }) => v.id === i.id)) {
+          i.owner = body.groupId;
+          i.topic = i.owner
+            ? "group:" + i.owner
+            : i.name.includes("R.I.T.")
+              ? "airpacks"
+              : "radios";
+        }
     }
     if (body.action === "group") {
       data.groups[0] = {

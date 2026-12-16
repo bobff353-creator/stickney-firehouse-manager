@@ -64,6 +64,22 @@ async function fixture() {
     ),
   );
   await pg.exec(migration);
+  await pg.exec(`
+    create table public.inventory_compartments(id uuid primary key,department_id uuid,label text);
+    alter table public.inventory_equipment add asset_number text, add serial_number text, add sku text, add barcode text;
+    alter table public.inventory_stock_items add sku text, add barcode text;
+    alter table public.inventory_scba_check_entries add check_id uuid;
+    alter table public.inventory_transactions add stock_item_id uuid;
+  `);
+  await pg.exec(
+    fs.readFileSync(
+      new URL(
+        "../supabase/migrations/20261216213400_inventory_group_routing.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
   const query = async (sql, args = []) => (await pg.query(sql, args)).rows;
   const save = async (body, manage = true, employee = "a", department = dept) =>
     query("select firehouse.crew_save($1,$2,$3,$4,$5)", [
@@ -97,6 +113,10 @@ async function fixture() {
       members: ["a"],
       active: true,
     });
+    await query(
+      "insert into firehouse.crew_item_routes(department_id,kind,item_id,group_id,changed_by) values($1,'equipment',$2,$3,'fixture')",
+      [dept, equipment, group.id],
+    );
     await query(
       "update firehouse.crew_group_members set joined_at=now()-interval '1 minute'",
     );
@@ -324,6 +344,7 @@ test("overlapping groups deduplicate recipients and email requires personal opt-
       members: ["a"],
       active: true,
     });
+    await f.query("delete from firehouse.crew_item_routes");
     await f.work();
     await f.query("select firehouse.crew_enqueue()");
     await f.query("select firehouse.crew_enqueue()");
@@ -734,6 +755,7 @@ test("real SQL adapter transports boolean arguments for workspace, saves and not
     const model = load("../app/crew-groups-model.ts", {
       zod: await import("zod"),
     });
+    const grants = ["employees.manage"];
     const api = load("../app/api/crew-groups/route.ts", {
       "../../lib/inventory-session": {
         verifyInventoryRequest: async () => ({
@@ -741,7 +763,7 @@ test("real SQL adapter transports boolean arguments for workspace, saves and not
           context: {
             department: { id: dept },
             user: { email: "a@fixture.invalid" },
-            grants: ["employees.manage"],
+            grants,
           },
         }),
         sameOriginInventoryRequest: () => true,
@@ -764,7 +786,29 @@ test("real SQL adapter transports boolean arguments for workspace, saves and not
       new Request("https://fixture.invalid/api/crew-groups"),
     );
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).groups.length, 6);
+    const workspace = await response.json();
+    assert.equal(workspace.groups.length, 6);
+    assert.ok(workspace.employees.find((e) => e.id === "a").eligible);
+    assert.ok(workspace.employees.find((e) => e.id === "a").device);
+    assert.equal(workspace.employees.find((e) => e.id === "b").eligible, false);
+    const assignment = () =>
+      api.POST(
+        new Request("https://fixture.invalid/api/crew-groups", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "assign",
+            requestId: crypto.randomUUID(),
+            groupId: f.group.id,
+            groupVersion: 1,
+            items: workspace.routes,
+          }),
+        }),
+      );
+    assert.equal((await assignment()).status, 403);
+    grants.push("inventory.setup.manage");
+    assert.equal((await assignment()).status, 200);
+    assert.equal((await assignment()).status, 409);
+    await f.query("delete from firehouse.crew_item_routes");
     await f.join();
     const post = await api.POST(
       new Request("https://fixture.invalid/api/crew-groups", {
@@ -833,6 +877,232 @@ test("a member can choose email only, then opt out before queued delivery", asyn
     assert.equal(
       (await f.query("select state from firehouse.crew_deliveries"))[0].state,
       "discarded",
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("Stickney automatic ownership handles medical terms, RIT packs, radios, vehicle and tools with one match", async () => {
+  const f = await fixture();
+  try {
+    for (const [
+      name,
+      expected,
+      category = "equipment",
+      checks = [],
+      place = "",
+    ] of [
+      ["radio", "radios"],
+      ["Portable radios - charged and on channel 1", "radios"],
+      ["Radiator", "tools"],
+      ["Air pack", "airpacks"],
+      ["R.I.T. bag - wire cutters", "airpacks"],
+      ["RIT PACK", "airpacks"],
+      ["RIT-PAK", "airpacks"],
+      ["Spare", "airpacks", "equipment", [], "R.I.T. Bag"],
+      ["Jump bag - O2", "ems"],
+      ["Suction catheters", "ems"],
+      ["Handheld suction", "ems"],
+      ["Hard suction spanner", "tools"],
+      ["10 foot hard suction", "tools"],
+      ["Needle nose pliers", "tools"],
+      ["21g needle", "ems"],
+      ["AED pads", "ems"],
+      ["Adult BVM", "ems"],
+      ["Spare", "ems", "equipment", ["drug"]],
+      ["Cot battery charged", "ems"],
+      ["Oil", "vehicle", "vehicle"],
+      ["Saw", "tools"],
+      ["Spare gloves", "ems", "equipment", [], "Jump Bag"],
+      ["Pump", "tools"],
+      ["SCBA", "airpacks"],
+      ["Blank", "tools"],
+      ["Gear", "tools"],
+    ]) {
+      const r = await f.query(
+        "select firehouse.crew_item_topic(lower($1),lower($2),$3,false,$4,'{}') topic",
+        [name, place, category, checks],
+      );
+      assert.equal(r[0].topic, expected, name);
+    }
+  } finally {
+    await f.pg.close();
+  }
+});
+test("batch routes reject stale, foreign, duplicate and retired items, replay safely, preserve history and restore automatic rules", async () => {
+  const f = await fixture();
+  try {
+    const list = () =>
+      f.query("select * from firehouse.crew_route_list($1)", [dept]);
+    const assign = (b, manage = true, d = dept) =>
+      f.query("select firehouse.crew_assign_items($1,'actor','a',$2,$3)", [
+        d,
+        manage,
+        encoded(b),
+      ]);
+    const stock = crypto.randomUUID();
+    await f.query(
+      "insert into public.inventory_stock_items(id,department_id,name) values($1,$2,'AED pads')",
+      [stock, dept],
+    );
+    const items = await list(),
+      groupId = (
+        await f.query("select id from firehouse.crew_groups where name='Gear'")
+      )[0].id;
+    const body = {
+      action: "assign",
+      groupId,
+      groupVersion: 1,
+      items,
+      requestId: crypto.randomUUID(),
+    };
+    assert.equal(items.length, 2);
+    assert.deepEqual(items.map((i) => i.topic).sort(), ["ems", "radios"]);
+    await assert.rejects(assign(body, false));
+    await assert.rejects(assign(body, true, other));
+    await assert.rejects(assign({ ...body, groupId: crypto.randomUUID() }));
+    await assert.rejects(assign({ ...body, groupVersion: 3 }));
+    await assert.rejects(assign({ ...body, items: [items[0], items[0]] }));
+    await assert.rejects(
+      assign({
+        ...body,
+        items: [items[0], { ...items[1], version: "invalid" }],
+      }),
+    );
+    assert.equal(
+      (await list()).some((i) => i.owner),
+      false,
+    );
+    await assign(body);
+    await assign(body);
+    assert.equal(
+      (await list()).every((i) => i.topic === "group:" + groupId),
+      true,
+    );
+    await assert.rejects(assign({ ...body, requestId: crypto.randomUUID() }));
+    await assert.rejects(assign({ ...body, groupId: null }));
+    assert.equal(
+      (await f.query("select * from firehouse.crew_action_receipts")).length,
+      1,
+    );
+    await assign({
+      ...body,
+      items: await list(),
+      groupId: null,
+      requestId: crypto.randomUUID(),
+    });
+    assert.deepEqual((await list()).map((i) => i.topic).sort(), [
+      "ems",
+      "radios",
+    ]);
+    const current = await list();
+    await f.query("update public.inventory_equipment set retired_at=now()");
+    await assert.rejects(
+      assign({ ...body, items: current, requestId: crypto.randomUUID() }),
+    );
+    assert.equal((await list()).length, 1);
+    assert.equal(
+      (
+        await f.query(
+          "select has_table_privilege('authenticated','firehouse.crew_item_routes','SELECT') ok",
+        )
+      )[0].ok,
+      false,
+    );
+    assert.equal(
+      (
+        await f.query(
+          "select has_function_privilege('anon','firehouse.crew_assign_items(uuid,text,text,boolean,text)','EXECUTE') ok",
+        )
+      )[0].ok,
+      false,
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+test("direct owner alone sees and acts on linked work and receives missing, repair, SCBA, completed check, overdue and return-to-service events", async () => {
+  const f = await fixture();
+  try {
+    await f.join();
+    await f.query("update firehouse.crew_groups set topics='{}' where id=$1", [
+      f.group.id,
+    ]);
+    await f.query(
+      "insert into firehouse.crew_group_members(department_id,employee_id,group_id) select department_id,'b',id from firehouse.crew_groups where name='Airpacks'",
+    );
+    await f.query(
+      "update public.inventory_equipment set equipment_category='air_pack',service_status='out_of_service'",
+    );
+    const check = crypto.randomUUID(),
+      issue = crypto.randomUUID();
+    await f.query(
+      "insert into public.inventory_readiness_exceptions(id,department_id,equipment_id,result,notes,status,issue_categories) values($1,$2,$3,'missing','Fixture','open','{air_pack}')",
+      [issue, dept, equipment],
+    );
+    await f.query(
+      "insert into public.inventory_work_orders(id,department_id,apparatus_id,linked_exception_id,summary,due_at) values($1,$2,$3,$4,'Fixture',now()-interval '1 day')",
+      [order, dept, rig, issue],
+    );
+    await f.query(
+      "insert into public.inventory_scba_check_entries(id,department_id,check_id,equipment_id,result) values(gen_random_uuid(),$1,$2,$3,'failed')",
+      [dept, check, equipment],
+    );
+    await f.query(
+      "insert into public.inventory_checks(id,department_id,apparatus_id,check_type,status) values($1,$2,$3,'air_pack','completed')",
+      [check, dept, rig],
+    );
+    await f.query(
+      "update public.inventory_equipment set service_status='in_service'",
+    );
+    const workspace = async (employee) =>
+      (
+        await f.query("select firehouse.crew_workspace($1,$2,false) w", [
+          dept,
+          employee,
+        ])
+      )[0].w;
+    const a = await workspace("a"),
+      b = await workspace("b");
+    assert.equal(a.routes, null);
+    assert.equal(a.work.length, 1);
+    assert.equal(b.work.length, 0);
+    const command = {
+      id: order,
+      op: "progress",
+      note: "Fixture",
+      version: a.work[0].version,
+      requestId: crypto.randomUUID(),
+    };
+    await assert.rejects(
+      f.query("select firehouse.crew_update_work($1,'fixture','b',false,$2)", [
+        dept,
+        encoded(command),
+      ]),
+    );
+    await f.update(command);
+    await f.query("select firehouse.crew_enqueue()");
+    const events = await f.query(
+      "select kind,topics,title from firehouse.crew_events",
+    );
+    assert.ok(events.some((e) => e.title === "Item returned to service"));
+    assert.ok(events.some((e) => e.title === "Missing inventory item"));
+    assert.deepEqual([...new Set(events.map((e) => e.kind))].sort(), [
+      "check",
+      "deficiency",
+      "inventory",
+      "overdue",
+      "repair",
+    ]);
+    assert.ok(
+      events.every(
+        (e) => e.topics.length === 1 && e.topics[0] === "group:" + f.group.id,
+      ),
+    );
+    assert.equal(
+      (await f.query("select * from firehouse.crew_deliveries")).length,
+      events.length,
     );
   } finally {
     await f.pg.close();
