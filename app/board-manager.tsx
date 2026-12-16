@@ -1,5 +1,5 @@
 'use client';
-import TvStudio from './tv-studio';
+import TvStudio, { StationSetupLink } from './tv-studio';
 import type { Program } from './tv-model';
 import Link from "next/link";
 import { useEffect, useRef, useState } from 'react';
@@ -128,7 +128,7 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
             <button disabled={greetings.length>=48} onClick={()=>change({...draft,recognition:[...greetings,{kind:'birthday',name:'',day:'',interval:1,approved:false}]})}>+ Add greeting</button>
           </section>}
           {tab === 'content' && <section><h2>Posts, classes & feeds</h2><p>{stationBoard && 'For a welcome photo, open Officer notes & events and choose New member. Romeoville, NIPSTA and IFSI refresh at 8 AM. Close Calls updates at 6 AM, 11:45 AM and 5:45 PM. USFA checks run at 6 AM, noon and 6 PM. All times are Chicago time. '}These open the existing editors. Each has its own save action; they are separate from the layout draft.</p><div className={styles.tools}>{(['notes','classes','links'] as const).map(kind => <button key={kind} onClick={() => { if (!dirty || window.confirm('Leave setup and discard unpublished layout changes?')) { onPreview(null); onContent(kind); } }}>{kind === 'notes' ? 'Officer notes & events' : kind === 'classes' ? 'Manage training classes' : 'News & training links'}</button>)}</div>
-            <h2>Set up each TV or apparatus browser</h2>{canManageRespondDevices ? <><p>Open <strong>Respond Device Modes</strong> on that device. Choose its name and apparatus filter there. Then open Live Operations and select TV full screen. Call sound must be enabled on each TV.</p><Link href="/?page=respond-device-modes&display=portal" onClick={event => { if (dirty && !window.confirm('Leave setup and discard unpublished layout changes?')) event.preventDefault(); }}>Set up this browser →</Link></> : <p>Ask an administrator with device settings access to configure this browser.</p>}<p>{stationBoard?'For a dedicated TV, use Screens to pair, view check-ins, request a reload or revoke access.':'Remote health is unavailable.'}</p>
+            <h2>Set up each TV or apparatus browser</h2>{stationBoard&&<StationSetupLink/>}{canManageRespondDevices ? <><p>Open <strong>Respond Device Modes</strong> on that device. Choose its name and apparatus filter there. Then open Live Operations and select TV full screen. Call sound must be enabled on each TV.</p><Link href="/?page=respond-device-modes&display=portal" onClick={event => { if (dirty && !window.confirm('Leave setup and discard unpublished layout changes?')) event.preventDefault(); }}>Set up this browser →</Link></> : <p>Ask an administrator with device settings access to configure this browser.</p>}<p>{stationBoard?'For a dedicated TV, use Screens to pair, view check-ins, request a reload or revoke access.':'Remote health is unavailable.'}</p>
           </section>}
         </fieldset>}
       </div>

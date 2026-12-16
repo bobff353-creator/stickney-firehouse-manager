@@ -1,6 +1,6 @@
 'use client';
 import {useState,useEffect,useCallback,useRef} from 'react';
-import { Monitor, Plus, ChevronLeft, Megaphone, RotateCw, Settings2 } from 'lucide-react';
+import { Copy, Monitor, Plus, ChevronLeft, Megaphone, RotateCw, Settings2 } from 'lucide-react';
 import {preset, rooms, topics, tones, pulseStatus, validateProfile, validateMemo, type Listing, type Memo, type Profile, type Screen, type Program, type Topic} from './tv-model';
 import './tv-studio.css';
 
@@ -10,6 +10,29 @@ const hour=(n:number)=>String(n).padStart(2,'0')+'00';
 const choice=['routine','important','urgent','override'] as const;
 const descriptions={routine:'Bulletin rotation',important:'15 sec every 5 min',urgent:'20 sec every 2 min',override:'All screens until expiry'};
 const path='/api/station-tv';
+const stationUrl='https://stickney-firehouse-manager.vercel.app/station';
+
+export function StationSetupLink(){
+  const [result,setResult]=useState('');
+  async function copyLink(){
+    try{
+      await navigator.clipboard.writeText(stationUrl);
+      setResult('TV link copied.');
+    }catch{
+      setResult('Select the full address and copy it manually.');
+    }
+  }
+  return <div className="tv-setup-link">
+    <strong>TV setup address</strong>
+    <div>
+      <a href={stationUrl} target="_blank" rel="noopener noreferrer">{stationUrl}</a>
+      <button type="button" onClick={()=>void copyLink()}><Copy size={17} aria-hidden="true"/>Copy link</button>
+    </div>
+    <span aria-live="polite">{result}</span>
+    <p>Open this address on the TV. Sign in with a dedicated station account with Live Operations and Respond access. Select <strong>Show pairing code</strong> on the TV, then enter it in <strong>Screens → Pair TV</strong> here.</p>
+  </div>;
+}
+
 type Props={preview:(p:Program)=>void;editing:(v:boolean)=>void;units:string[];sources:string[]};
 export default function TvStudio({preview,editing,units,sources}:Props){
   const [list,setList]=useState<Listing & {canDispatch:boolean}>();
@@ -108,7 +131,8 @@ export default function TvStudio({preview,editing,units,sources}:Props){
     {!edit&&<><button disabled={!list||busy} onClick={compose}><Megaphone/>New message</button><button className="tv-primary" disabled={!list||busy} onClick={()=>begin()}><Plus/>Pair TV</button></>}</div>
     {info&&<p role="status">{info}</p>}
     {!list&&!error&&<p>Loading screens…</p>}
-    {list&&!edit&&<><div className="tv-pair"><Monitor/><div><strong>On the TV, open {window.location.host}/station</strong><p>Sign in with a dedicated station account with Live Operations and Respond access. Select Show pairing code, then choose Pair TV here on another device.</p></div></div>
+    {!edit&&<StationSetupLink/>}
+    {list&&!edit&&<>
       {list.screens.map(s=>{
         const h=list.health[s.id];
         return <article className="tv-box" key={s.id}>
@@ -131,6 +155,7 @@ export default function TvStudio({preview,editing,units,sources}:Props){
     </>}
     {list&&profile&&<fieldset disabled={busy}>
       <h2>{id?'Edit screen':'Pair a TV'}</h2>
+      {!id&&<StationSetupLink/>}
       {!id&&<label>TV code<input autoComplete="off" inputMode="numeric" placeholder="6 digits" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/></label>}
       <div className="tv-presets">{rooms.map(room=><button key={room} aria-pressed={profile.room===room} onClick={()=>{if(!id||confirm('Replace this draft with the room defaults?'))setProfile({...preset(room),name:rooms.some(r=>r===profile.name)?room:profile.name,unit:profile.unit,tone:profile.tone,respondSeconds:profile.respondSeconds});}}><Monitor/>{room}</button>)}</div>
       <div className="tv-row"><label>Screen name<input maxLength={40} value={profile.name} onChange={e=>change({name:e.target.value})}/></label>

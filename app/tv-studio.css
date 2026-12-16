@@ -4,16 +4,19 @@
 .tv-setup button,.tv-device-button{border-radius:.6em;border:1px solid #728aa5;background:#163d65;color:white;font:600 1rem system-ui;padding:.8em 1.1em;margin:.4em;cursor:pointer}
 .tv-device-button{position:fixed;right:1em;bottom:3em;z-index:55}
 .tv-admin{color:#16364a;font-size:16px}
-.tv-admin .tv-row,.tv-admin .tv-pair,.tv-admin .tv-presets,.tv-admin button{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.tv-admin .tv-row,.tv-admin .tv-presets,.tv-admin button{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .tv-admin .tv-row{margin:6px 0}.tv-admin .tv-row>:is(h2,h3,strong):first-child{margin-right:auto}
 .tv-admin .tv-row h3,.tv-admin .tv-row h2{margin-block:6px;overflow-wrap:anywhere}
 .tv-admin .tv-primary,.tv-admin .tv-presets button[aria-pressed=true]{background:#133f68;border-color:#133f68;color:white}
 .tv-admin svg{width:1.18em;height:1.18em;flex:none}
-.tv-admin .tv-pair{background:#e5f0fa;border-radius:12px;padding:16px;margin:12px 0;gap:16px}
-.tv-admin .tv-pair>div{min-width:0;flex:1;overflow-wrap:anywhere}
-.tv-admin .tv-pair svg{width:2.1em;height:2.1em}
+.tv-setup-link{background:#e5f0fa;color:#16364a;border-radius:12px;padding:16px;margin:12px 0;overflow-wrap:anywhere}
+.tv-setup-link>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:6px 0}
+.tv-setup-link>div a{color:#064e88;font-weight:600;text-decoration:underline;text-underline-offset:3px;user-select:all;min-width:0}
+.tv-setup-link>div button{display:inline-flex;align-items:center;gap:7px}
+.tv-setup-link>span{font-weight:600}
+.tv-setup-link p{margin:6px 0 0;line-height:1.45}
 .tv-admin .tv-box{background:white;border:1px solid #c2d2df;border-radius:12px;padding:14px 18px;margin:12px 0;overflow-wrap:anywhere}
-.tv-admin :is(.tv-pair,.tv-box) p{margin:4px 0 10px;color:#445f75}
+.tv-admin .tv-box p{margin:4px 0 10px;color:#445f75}
 .tv-admin .tv-row button,.tv-admin .tv-presets button{flex-shrink:1}
 .tv-admin .tv-presets button{flex:1;min-width:125px;justify-content:center;flex-direction:column;padding:15px 10px}
 .tv-admin .tv-presets b{text-transform:capitalize}
