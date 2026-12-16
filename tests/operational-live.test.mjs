@@ -119,6 +119,28 @@ test('database signals: committed revisions, safe failure, exact source scope an
         assert.equal(get(after)-get(before),section==='staffing'?1:2);
       }
     });
+    await t.test('UTC clock-stamped broadcasts verify exact events, preserve rollback and catch up after queue failure', async()=>{
+      const dir=new URL('../supabase/migrations/',import.meta.url);
+      await pg.exec(fs.readFileSync(new URL(fs.readdirSync(dir).find(f=>f.endsWith('_station_broadcast_receipts.sql')),dir),'utf8'));
+      await pg.exec("ALTER TABLE realtime.messages ALTER COLUMN inserted_at SET DEFAULT timezone('utc',clock_timestamp()); SET TIME ZONE 'America/Chicago'");
+      const lease=async()=> (await pg.query("SELECT firehouse.issue_operational_view_lease($1,$2,$3) signal",[dept,user,['respond']])).rows[0].signal.leases[0];
+      await pg.exec("UPDATE firehouse.dispatch_incidents SET status='sent' WHERE id='local-fixture'");
+      const sent=await lease();
+      assert.equal(sent.queued,true);
+      await pg.exec("SET test.fail_broadcast='true'; UPDATE firehouse.dispatch_incidents SET status='lost' WHERE id='local-fixture'");
+      const failed=await lease();
+      assert.equal(failed.queued,false);
+      assert.equal(Number(failed.revisions.respond),Number(sent.revisions.respond)+1);
+      await pg.exec("UPDATE firehouse.operational_revisions SET updated_at=now()-interval '5 minutes' WHERE section='respond'");
+      const recovered=await lease();
+      assert.equal(recovered.queued,true);
+      assert.equal(recovered.revisions.respond,failed.revisions.respond);
+      await pg.exec("SET test.fail_broadcast='false'; BEGIN; UPDATE firehouse.dispatch_incidents SET status='rolled back' WHERE id='local-fixture'; ROLLBACK;");
+      assert.equal((await lease()).revisions.respond,failed.revisions.respond);
+      await pg.exec("SET ROLE authenticated");
+      await assert.rejects(pg.query("SELECT firehouse.issue_operational_view_lease($1,$2,$3)",[dept,user,['board']]),/permission denied/);
+      await pg.exec("RESET ROLE");
+    });
   } finally { await pg.close(); }
 });
 
