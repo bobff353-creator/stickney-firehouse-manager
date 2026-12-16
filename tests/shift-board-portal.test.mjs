@@ -80,7 +80,7 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
  create table record_revisions(id text primary key,record_type text,record_id text,revision_number int,action text,summary text,actor text);
  create table employees(id text primary key,name text,active int,pay_scale_id text);
  create table pay_scales(id text,label text);
- create table employee_profiles(employee_id text,start_date text,end_date text,single_role int,acting_officer_eligible int,driver_status text,station_ot_hours numeric,station_mandatory_hours numeric,station_off_duty int,station_last_mandated text,station_consecutive_mandatory int,station_notify_email int,station_notify_text int,phone text);
+ create table employee_profiles(employee_id text,start_date text,end_date text,single_role int,acting_officer_eligible int,driver_status text,station_ot_hours numeric,station_mandatory_hours numeric,station_off_duty int,station_last_mandated text,station_consecutive_mandatory int,station_notify_email int,station_notify_text int,phone text,updated_at text);
  create function employee_id_for_login(text) returns text language sql as $$select split_part($1,'@',1)$$;
  create table station_shift_types(id text primary key,name text,active int,start_time text,end_time text,anchor_date text,repeat_every_days int,created_by text);
  create table station_shift_type_roles(shift_type_id text,role text,count int);
@@ -125,7 +125,19 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
       },
     };
     let db;
+    const pushSession = {
+      user: { id: "account-b" },
+      department,
+      grants: ["scheduling.view"],
+    };
     const load = trainingModules({
+      [resolve("app/lib/inventory-session.ts")]: {
+        verifyPushRequest: async () => ({ ok: true, context: pushSession }),
+        sameOriginInventoryRequest: () => true,
+      },
+      [resolve("app/cad-push.ts")]: {
+        webPushPublicConfig: () => ({ configured: true, publicKey: "fixture" }),
+      },
       [resolve("app/department-portal.ts")]: {
         getPortalDepartment: async () => department,
       },
@@ -325,6 +337,99 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     assert.equal(hydrated.people.find((p) => p.id === "a").start, "");
     assert.equal(hydrated.crews[0].from, day);
     assert.equal(hydrated.crews[0].member, "a");
+    const policy = { action: "pushPolicy", required: true };
+    const disable = {
+      action: "prefs",
+      member: "b",
+      sms: false,
+      email: false,
+      push: false,
+    };
+    const staleOff = await preview(disable, "b");
+    const on = evaluate(
+      { ...fixture, people: [{ ...person, push: true }] },
+      { action: "pushPolicy", required: true },
+      { ...viewer, admin: true, setup: true },
+      now,
+    ).board;
+    const smsOnly = evaluate(
+      on,
+      { ...disable, member: "a", push: true, sms: true },
+      viewer,
+      now,
+    ).board;
+    assert.equal(smsOnly.textConsent.a.on, true);
+    const noSms = evaluate(
+      smsOnly,
+      { ...disable, member: "a", push: true, sms: false },
+      viewer,
+      now,
+    ).board;
+    assert.equal(noSms.textConsent.a.on, false);
+    assert.equal(
+      evaluate(
+        noSms,
+        { action: "pushPolicy", required: false },
+        { ...viewer, admin: true, setup: true },
+        now,
+      ).board.people[0].push,
+      true,
+    );
+    const locked = await preview(policy);
+    assert.equal((await send(locked, "b")).status, 403);
+    assert.throws(() => authorize(fixture, policy, { ...viewer, admin: true }));
+    assert.equal((await send(locked)).status, 200);
+    assert.equal((await get("b")).board.requirePush, true);
+    assert.equal((await send(staleOff, "b")).status, 409);
+    await assert.rejects(preview(disable, "b"), /required by the department/);
+    const phone = load("app/api/push/subscriptions/route.ts");
+    const config = async () => (await phone.GET(new Request(origin))).json();
+    const unregister = () =>
+      phone.DELETE(
+        new Request(origin, {
+          method: "DELETE",
+          body: JSON.stringify({ endpoint: "device-b", required: false }),
+        }),
+      );
+    await pg.exec(
+      "create table push_subscriptions(user_id text,department_id text,endpoint text,active int,updated_at text)",
+    );
+    await pg.query(
+      "insert into push_subscriptions values ('account-b',$1,'device-b',1,''),('account-c',$1,'device-c',1,'')",
+      [department.id],
+    );
+    assert.equal((await config()).required, true);
+    assert.equal((await unregister()).status, 403);
+    assert.equal(
+      (
+        await pg.query(
+          "select count(*)::int n from push_subscriptions where active=1",
+        )
+      ).rows[0].n,
+      2,
+    );
+    pushSession.grants = ["field_preplans.view"];
+    assert.equal((await config()).required, false);
+    pushSession.grants = ["scheduling.view"];
+    const emailOnly = await preview(
+      { ...disable, push: true, email: true },
+      "b",
+    );
+    assert.equal((await send(emailOnly, "b")).status, 200);
+    assert.equal((await get("b")).board.requirePush, true);
+    const unlock = await preview({ ...policy, required: false });
+    assert.equal((await send(unlock)).status, 200);
+    assert.equal((await config()).required, false);
+    assert.equal((await unregister()).status, 200);
+    assert.equal(
+      (await pg.query("select user_id from push_subscriptions where active=1"))
+        .rows[0].user_id,
+      "account-c",
+    );
+    const member = (await get("b")).board.people.find((p) => p.id === "b");
+    assert.equal(member.push, false);
+    assert.equal(member.sms, false);
+    assert.equal(member.email, true);
     department.id = "unrelated";
     assert.equal((await send()).status, 403);
   } finally {

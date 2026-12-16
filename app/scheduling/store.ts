@@ -11,7 +11,8 @@ import {
   plus,
 } from "./lib/board.ts";
 import { daysBetween } from "./lib/station-scheduler-logic.ts";
-export const departmentId = "14a76771-4c24-481b-8def-e6cce005c17b";
+import { departmentId, pushPolicyKey } from "./push-policy.ts";
+export { departmentId };
 type Db = Awaited<ReturnType<typeof ensureDatabase>>;
 type NativePerson = {
   id: string;
@@ -462,6 +463,13 @@ export function planWrites(
   };
   if (!version) archive({ version: 0, board: old, log: [] });
   archive(next);
+  // Keep the portal's device guard and the schedule revision in the same transaction.
+  if (!!old.requirePush !== !!b.requirePush)
+    add(
+      "insert into system_meta(key,value) values(?,?) on conflict(key) do update set value=excluded.value,updated_at=CURRENT_TIMESTAMP",
+      pushPolicyKey,
+      b.requirePush ? "1" : "0",
+    );
   add(
     "insert into record_revisions(id,record_type,record_id,revision_number,action,summary,actor) values(?,'shift-board',?,?,?,?,?)",
     crypto.randomUUID(),

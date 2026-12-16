@@ -33,6 +33,7 @@ const now = todayTime(),
   date = plus(now.slice(0, 10), 1);
 const admin = !location.search.includes("member");
 let board = emptyBoard();
+board.requirePush = location.search.includes("required");
 board.patterns = [
   {
     id: "night",

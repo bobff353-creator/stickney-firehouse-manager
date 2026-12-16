@@ -18,6 +18,13 @@ function installedOnAppleDevice() {
 export default function PushNotifications({ onStateChange }: { onStateChange?: (state: PushState) => void }) {
   const [state, setState] = useState<PushState>("checking");
   const [publicKey, setPublicKey] = useState("");
+  const [required, setRequired] = useState(false);
+  const [policyVersion, refreshPolicy] = useState(0);
+  useEffect(() => {
+    const refresh = () => refreshPolicy(v => v + 1);
+    window.addEventListener("firehouse:push-policy-change", refresh);
+    return () => window.removeEventListener("firehouse:push-policy-change", refresh);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [testAccepted, setTestAccepted] = useState(false);
@@ -32,8 +39,9 @@ export default function PushNotifications({ onStateChange }: { onStateChange?: (
       }
       try {
         const response = await fetch("/api/push/subscriptions", { cache: "no-store" });
-        const payload = await response.json() as { configured?: boolean; publicKey?: string; error?: string };
+        const payload = await response.json() as { configured?: boolean; publicKey?: string; required?: boolean; error?: string };
         if (!response.ok) throw new Error(payload.error || "Unable to check push notifications");
+        if (!cancelled) setRequired(payload.required === true);
         if (!payload.configured || !payload.publicKey) {
           if (!cancelled) setState("unconfigured");
           return;
@@ -58,7 +66,7 @@ export default function PushNotifications({ onStateChange }: { onStateChange?: (
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [policyVersion]);
 
   async function enable() {
     setBusy(true);
@@ -96,6 +104,7 @@ export default function PushNotifications({ onStateChange }: { onStateChange?: (
   }
 
   async function disable() {
+    if (required) return;
     setBusy(true);
     setMessage("");
     try {
@@ -107,7 +116,11 @@ export default function PushNotifications({ onStateChange }: { onStateChange?: (
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ endpoint: subscription.endpoint }),
         });
-        if (!response.ok) throw new Error("Device alerts could not be turned off. Try again when connected.");
+        if (!response.ok) {
+          const error = await response.json().catch(() => null);
+          if (error?.required) setRequired(true);
+          throw new Error(error?.error || "Device alerts could not be turned off. Try again when connected.");
+        }
         await subscription.unsubscribe();
       }
       setState("off");
@@ -142,7 +155,8 @@ export default function PushNotifications({ onStateChange }: { onStateChange?: (
   const label = state === "on" ? "Push notifications on · this device" : state === "checking" ? "Checking device alerts..." : state === "unavailable" ? "Device-alert status unavailable" : "Push notifications off · this device";
   return <section className={`push-notification-control ${state}`} aria-label="Push notifications on this device">
     <div><strong>{label}</strong><small>Controls this device only. Includes CAD calls and enabled schedule reminders, based on your access. Tap an alert to open its screen.</small></div>
-    {state === "on" ? <div className="push-notification-actions"><button type="button" disabled={busy} onClick={() => void sendTest()}>Send test</button><button type="button" disabled={busy} onClick={() => void disable()}>Turn off</button></div>
+    {required && <p>Push is required by your department. {state !== "on" && "Enable push and allow notifications on this device."}</p>}
+    {state === "on" ? <div className="push-notification-actions"><button type="button" disabled={busy} onClick={() => void sendTest()}>Send test</button>{!required && <button type="button" disabled={busy} onClick={() => void disable()}>Turn off</button>}</div>
       : state === "off" ? <button type="button" disabled={busy || !publicKey} onClick={() => void enable()}>{busy ? "Working..." : "Enable push"}</button>
       : null}
     {state === "blocked" && <p>Notifications are blocked. Allow them in the browser and device notification settings, then reopen the installed app.</p>}

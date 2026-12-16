@@ -319,6 +319,7 @@ export const command = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("call"), id, mode }),
   z.object({ action: z.literal("prefs"), member: id, ...prefs }),
+  z.object({ action: z.literal("pushPolicy"), required: z.boolean() }),
   z.object({ action: z.literal("alert"), value: alertSchema }),
   z.object({ action: z.literal("rules"), value: rules }),
   z.object({
@@ -405,6 +406,7 @@ export type Board = {
   approvals?: ApprovalPolicy;
   leavePolicy?: z.infer<typeof leavePolicy>;
   alerts?: Alert[];
+  requirePush?: boolean;
   textConsent?: Record<string, { at: string; on: boolean }>;
   plan?: Plan;
   recentPatterns?: string[];
@@ -819,6 +821,21 @@ export function apply(original: Board, input: Cmd, now: string) {
       check(i !== -1, "Refresh and try again.");
       items[i] = value;
     }
+  }
+  if (c.action === "pushPolicy") {
+    b.requirePush = c.required;
+    changes.push(
+      c.required
+        ? "Require push for all Stickney scheduling accounts. Members cannot turn it off in My reminders or the portal device settings."
+        : "Let members choose push again. Their saved preferences will apply.",
+    );
+    changes.push(
+      "Text messages remain opt-in. No device permissions or delivery settings will change.",
+    );
+    if (c.required)
+      warnings.push(
+        "Members must enable push on their devices. The portal uses one device registration for schedule and call alerts.",
+      );
   }
   if (c.action === "alert") {
     const a = c.value;
@@ -2600,13 +2617,18 @@ export function apply(original: Board, input: Cmd, now: string) {
       b.textConsent[p.id] = { on: c.sms, at: now };
     }
     p.sms = c.sms;
-    p.push = c.push;
+    check(
+      !b.requirePush || c.push,
+      "Push is required by the department. Refresh your reminder settings.",
+    );
+    // Preserve the member's own choice while the department policy is active.
+    if (!b.requirePush) p.push = c.push;
     changes.push(
       p.name +
         " · Text alerts " +
         (p.sms ? "ON" : "OFF") +
         " · Push " +
-        (p.push ? "ON" : "OFF") +
+        (b.requirePush ? "REQUIRED" : p.push ? "ON" : "OFF") +
         " · Email " +
         (p.email ? "ON" : "OFF") +
         " · In-app only. Nothing will be sent.",
@@ -2666,9 +2688,11 @@ export function reminderPreview(b: Board, member: string, now: string) {
             ? "Push off"
             : admin
               ? "Admin push selected"
-              : person?.push
-                ? "Push selected"
-                : "Push selected · Member opt-in off",
+              : b.requirePush
+                ? "Push required by department"
+                : person?.push
+                  ? "Push selected"
+                  : "Push selected · Member opt-in off",
         });
       }
     }

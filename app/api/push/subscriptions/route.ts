@@ -5,6 +5,7 @@ import {
   verifyPushRequest,
 } from "../../../lib/inventory-session";
 import { webPushPublicConfig } from "../../../cad-push";
+import { appliesToSchedule, pushPolicyKey } from "../../../scheduling/push-policy";
 import { trustedPushEndpoint, validPushKeys } from "../../../push-subscription-security";
 
 type SubscriptionBody = {
@@ -20,7 +21,13 @@ function text(value: unknown, limit = 8192) {
 export async function GET(request: Request) {
   const session = await verifyPushRequest(request);
   if (!session.ok) return sessionFailureResponse(session);
-  return Response.json(webPushPublicConfig(), {
+  let required = false;
+  if (appliesToSchedule(session.context.department.id, session.context.grants)) {
+    const db = await ensureDatabase();
+    const row = await db.prepare("SELECT value FROM system_meta WHERE key=?").bind(pushPolicyKey).first<{value:string}>();
+    required = row?.value === "1";
+  }
+  return Response.json({ ...webPushPublicConfig(), required }, {
     headers: { "Cache-Control": "private, no-store, max-age=0" },
   });
 }
@@ -75,8 +82,15 @@ export async function DELETE(request: Request) {
   const endpoint = text(body.endpoint);
   if (!endpoint) return Response.json({ error: "Missing push subscription." }, { status: 400 });
   const db = await ensureDatabase();
-  await db.prepare(
-    "UPDATE push_subscriptions SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE endpoint = ? AND user_id = ? AND department_id = ?",
-  ).bind(endpoint, session.context.user.id, session.context.department.id).run();
+  const guarded = appliesToSchedule(session.context.department.id, session.context.grants);
+  // A stale client cannot unregister after Setup requires push.
+  const result = await db.prepare(
+    "UPDATE push_subscriptions SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE endpoint = ? AND user_id = ? AND department_id = ?" +
+    (guarded ? " AND NOT EXISTS (SELECT 1 FROM system_meta WHERE key=? AND value='1')" : ""),
+  ).bind(endpoint, session.context.user.id, session.context.department.id, ...(guarded ? [pushPolicyKey] : [])).run();
+  if (guarded && !result?.meta?.changes) {
+    const row = await db.prepare("SELECT value FROM system_meta WHERE key=?").bind(pushPolicyKey).first<{value:string}>();
+    if (row?.value === "1") return Response.json({ required:true, error:"Push is required by the department." }, { status:403 });
+  }
   return Response.json({ subscribed: false });
 }

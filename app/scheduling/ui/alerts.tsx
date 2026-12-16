@@ -53,11 +53,13 @@ export function AlertCenter({
   now,
   edit,
   notice,
+  changePolicy,
 }: {
   b: Board;
   now: string;
   edit: (id: string) => void;
   notice: () => void;
+  changePolicy: (required: boolean) => void;
 }) {
   const [id, select] = useState("admin");
   const people = b.people.filter((p) => p.active);
@@ -76,6 +78,23 @@ export function AlertCenter({
           Times are Central. External delivery is off. Members can see reminders
           in My schedule.
         </p>
+        <div className="limitRow stack">
+          <div className="row between">
+            <strong>Push notifications</strong>
+            <span>{b.requirePush ? "Required" : "Member choice"}</span>
+          </div>
+          <p>
+            {b.requirePush
+              ? "Members cannot switch off push in the portal. Each person still needs to allow notifications on their device."
+              : "Require push for everyone with scheduling access. This locks the push setting in My reminders and the portal’s device settings."}
+          </p>
+          <button type="button" onClick={() => changePolicy(!b.requirePush)}>
+            {b.requirePush
+              ? "Let members choose"
+              : "Require push for all members"}
+          </button>
+          <small>Text alerts always require each member’s consent.</small>
+        </div>
         {alertsFor(b).map((a) => (
           <button
             key={a.id}
@@ -117,7 +136,7 @@ export function AlertCenter({
           {people.map((p) => (
             <p key={p.id}>
               {p.name} · Text {textOptIn(b, p.id) ? "on" : "off"} · Push{" "}
-              {p.push ? "on" : "off"}
+              {b.requirePush ? "required" : p.push ? "on" : "off"}
               <small>{b.textConsent?.[p.id]?.at.replace("T", " ")}</small>
             </p>
           ))}

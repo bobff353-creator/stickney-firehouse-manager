@@ -571,6 +571,8 @@ function Workspace({ initial }: { initial: State }) {
         return;
       }
       set(res);
+      if (!!state.board.requirePush !== !!res.board.requirePush)
+        window.dispatchEvent(new Event("firehouse:push-policy-change"));
       tick(res.now);
       block(false);
       if (review && (res.nonce === review.nonce || res.receipt)) {
@@ -1597,6 +1599,9 @@ function Workspace({ initial }: { initial: State }) {
               now={now}
               edit={(id) => open({ kind: "alert", id })}
               notice={() => select("Acknowledgment")}
+              changePolicy={(required) =>
+                stage({ action: "pushPolicy", required })
+              }
             />
           )}
           {section === "Approvals" && (
@@ -2500,8 +2505,8 @@ function Workspace({ initial }: { initial: State }) {
                   <h3>My reminders</h3>
                   <p>
                     Text alerts {textOptIn(b, mine) ? "on" : "off"} · Push{" "}
-                    {me.push ? "on" : "off"} · Availability due by day{" "}
-                    {b.rules.availabilityDay}
+                    {b.requirePush ? "required" : me.push ? "on" : "off"} ·
+                    Availability due by day {b.rules.availabilityDay}
                   </p>
                   <p>
                     {b.rules.remindTrade
@@ -3121,20 +3126,32 @@ function EditorForm({
               {box("Receive text message alerts", p.sms, (sms) =>
                 person({ ...p, sms }),
               )}
-              {box("Receive push notifications", p.push, (push) =>
-                person({ ...p, push }),
+              {b.requirePush ? (
+                <label className="box">
+                  <input type="checkbox" checked disabled />
+                  Receive push notifications · Required by department
+                </label>
+              ) : (
+                box("Receive push notifications", p.push, (push) =>
+                  person({ ...p, push }),
+                )
+              )}
+              {b.requirePush && (
+                <small>
+                  Open the portal bell and choose Enable push on each device.
+                  Allow notifications in your browser or phone settings.
+                </small>
               )}
               <small>
                 {p.sms && !textOptIn(b, p.id)
                   ? "Previous text preference is on. Save to confirm consent or switch off."
-                  : "Turn texts off here at any time."}
-                This setting does not enroll a phone.
+                  : "Text alerts are optional. You can turn them off at any time."}
               </small>
             </>
           ) : (
             <small>
-              Member controlled · Text {textOptIn(b, p.id) ? "on" : "off"} ·
-              Push {p.push ? "on" : "off"}
+              Member controls texts · Text {textOptIn(b, p.id) ? "on" : "off"} ·
+              Push {b.requirePush ? "required" : p.push ? "on" : "off"}
             </small>
           )}
         </div>
@@ -3586,7 +3603,7 @@ function EditorForm({
         member: p.id,
         email: p.email,
         sms: p.sms,
-        push: p.push,
+        push: !!b.requirePush || p.push,
       },
       notifications(),
     );

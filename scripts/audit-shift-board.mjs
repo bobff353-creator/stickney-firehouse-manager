@@ -63,6 +63,28 @@ try {
       await btn("Shift board").click();
       await btn("Add position").waitFor();
       await check("board");
+      if (await btn("Navigation").isVisible()) await btn("Navigation").click();
+      await btn("Setup").click();
+      await btn("Reminders").click();
+      await btn("Require push for all members").waitFor();
+      await check("pushPolicy");
+      await btn("Require push for all members").click();
+      await btn("Save changes").click();
+      await btn("Let members choose").waitFor();
+      await page.goto(url + "?member&required");
+      await btn("Reminders").click();
+      await btn("Edit reminder preferences").click();
+      const requiredPush = page.getByRole("checkbox", {
+        name: /Receive push notifications/,
+      });
+      assert.ok(await requiredPush.isDisabled());
+      assert.ok(await requiredPush.isChecked());
+      assert.ok(
+        await page
+          .getByRole("checkbox", { name: /Receive text message alerts/ })
+          .isEnabled(),
+      );
+      await check("lockedPush");
       await page.goto(url + "?member");
       await btn("Submit availability").waitFor();
       assert.equal(await btn("Plan this month").count(), 0);

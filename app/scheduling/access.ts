@@ -189,6 +189,7 @@ export function project(b: Board, user: Viewer, now: string): Board {
     cleared,
     notice: { ...b.notice, confirmed: { [id]: b.notice.confirmed[id] } },
     rules: b.rules,
+    requirePush: !!b.requirePush,
     people: locked
       ? [own]
       : b.people.map((p) =>
