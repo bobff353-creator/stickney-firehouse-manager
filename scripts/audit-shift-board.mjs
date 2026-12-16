@@ -54,12 +54,14 @@ try {
       await patch.evaluate((img) => img.decode());
       const box = await patch.boundingBox();
       assert.ok(box && box.width === box.height && box.width >= 36);
+      assert.equal(await btn("Daily Log & Live Ops").count(), 0);
       await check("dashboard");
       await btn("Plan this month").click();
       await btn("Preview schedule").waitFor();
       await check("plan");
       await btn("Close").click();
       if (await btn("Navigation").isVisible()) await btn("Navigation").click();
+      assert.equal(await btn("Handoff").count(), 0);
       await btn("Shift board").click();
       await btn("Add position").waitFor();
       await check("board");

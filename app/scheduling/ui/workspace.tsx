@@ -99,7 +99,6 @@ import {
   type Person,
   type Seat,
 } from "../lib/board";
-import { handoff } from "../lib/handoff";
 import { staffingRoles } from "../lib/staffing-eligibility";
 import { scheduleTimeBlocks } from "../lib/schedule-time";
 import { OT_CRITERIA } from "../lib/station-scheduler-logic";
@@ -126,19 +125,10 @@ const pages = [
   "My schedule",
   "Requests",
   "People",
-  "Handoff",
   "Setup",
 ] as const;
 type Page = (typeof pages)[number] | "Review draft";
-const icons = [
-  Users,
-  CalendarDays,
-  CalendarCheck,
-  Inbox,
-  Users,
-  ArrowLeftRight,
-  Settings2,
-];
+const icons = [Users, CalendarDays, CalendarCheck, Inbox, Users, Settings2];
 const sections = [
   "Build dates",
   "Fill rules",
@@ -692,8 +682,7 @@ function Workspace({ initial }: { initial: State }) {
   const [responseGroup, changeGroup] = useState<
     "all" | "submitted" | "missing"
   >("all");
-  const [at, atTime] = useState(now.slice(11)),
-    [byRig, rigView] = useState(false);
+  const [byRig, rigView] = useState(false);
   function card(s: Seat, personal = false) {
     const name = label(b, s.member),
       openSeat = !s.member,
@@ -1272,7 +1261,6 @@ function Workspace({ initial }: { initial: State }) {
     </div>
   );
 
-  const feed = page === "Handoff" ? handoff(b, day, at) : null;
   const [personalTab, tab] = useState(hasDate ? "Calendar" : "Home");
   const matches = (p: Person) =>
     (p.name + " " + p.rank + " " + staffingRoles(p).join(" "))
@@ -1846,13 +1834,7 @@ function Workspace({ initial }: { initial: State }) {
       <main>
         {info}
         <div className="row between heading">
-          <h1>
-            {page === "Home"
-              ? "Schedule overview"
-              : page === "Handoff"
-                ? "Daily Log & Live Ops"
-                : page}
-          </h1>
+          <h1>{page === "Home" ? "Schedule overview" : page}</h1>
           <div className="row">
             <button
               aria-label="Refresh schedule"
@@ -1919,7 +1901,7 @@ function Workspace({ initial }: { initial: State }) {
         )}
         {admin &&
           state.board.draft &&
-          ["People", "Requests", "Handoff"].includes(page) && (
+          ["People", "Requests"].includes(page) && (
             <p className="draftStrip">
               Published schedule · Draft changes are excluded here.
             </p>
@@ -2116,13 +2098,6 @@ function Workspace({ initial }: { initial: State }) {
                         {dateSeats.length ? needs.length : "Unbuilt"}
                       </Tag>
                     </button>
-                    <button className="action" onClick={() => go("Handoff")}>
-                      <span>
-                        <ArrowLeftRight />
-                        Daily Log & Live Ops
-                      </span>
-                      <ChevronRight />
-                    </button>
                     <button className="action" onClick={() => go("Requests")}>
                       <span>
                         <Inbox />
@@ -2238,99 +2213,6 @@ function Workspace({ initial }: { initial: State }) {
               </div>
             )}
           </>
-        )}
-        {feed && (
-          <div className="stack">
-            <div className="row">
-              {dates}
-              <Field name="Preview time">
-                <input
-                  type="time"
-                  value={at}
-                  onChange={(e) => e.target.value && atTime(e.target.value)}
-                />
-              </Field>
-              <button
-                onClick={() => {
-                  pick(today);
-                  atTime(now.slice(11));
-                }}
-              >
-                Now
-              </button>
-            </div>
-            <p className="ok">
-              Scheduled only · No attendance, officer sign-in or payroll
-              recorded. Both views use published positions only.
-            </p>
-            <div className="board">
-              <section className="panel pad stack">
-                <h2>Daily Log · {fmt(feed.logDate)}</h2>
-                <small>
-                  Prefill for an empty, unlocked log. Saved log entries take
-                  priority.
-                </small>
-                {["morning", "afternoon", "overnight"].map((key) => (
-                  <div key={key}>
-                    <h3 className="capitalize">{key}</h3>
-                    {!feed.log.some((x) => x.shiftKey === key) && (
-                      <Empty>No scheduled members</Empty>
-                    )}
-                    {feed.log
-                      .filter((x) => x.shiftKey === key)
-                      .map((x) => (
-                        <div key={x.id} className="action">
-                          <span>
-                            {x.name} · {x.unit}
-                            <small>{x.position}</small>
-                          </span>
-                          <b>
-                            {x.timeIn}–{x.timeOut}
-                          </b>
-                        </div>
-                      ))}
-                  </div>
-                ))}
-              </section>
-              <aside className="stack">
-                <section className="panel pad stack">
-                  <h2>Live Ops</h2>
-                  <small>
-                    {fmt(day)} · {at} CT · {feed.onDuty.length} scheduled
-                  </small>
-                  {feed.onDuty.map((x) => (
-                    <div className="row" key={x.employeeId}>
-                      <Avatar name={x.name} />
-                      <span>
-                        {x.name}
-                        <small>
-                          {x.unit} · {x.position}
-                        </small>
-                      </span>
-                    </div>
-                  ))}
-                  {!feed.onDuty.length && (
-                    <Empty>No scheduled crew at this time.</Empty>
-                  )}
-                </section>
-                <section className="panel pad stack">
-                  <h3>Next three shifts</h3>
-                  {feed.upcoming.map((x) => (
-                    <details key={x.workDate + x.startTime}>
-                      <summary>
-                        {fmt(x.workDate)} · {x.startTime}
-                      </summary>
-                      {x.items.map((y) => (
-                        <p key={y.id}>
-                          {y.employeeName} · {y.role}
-                        </p>
-                      ))}
-                    </details>
-                  ))}
-                </section>
-              </aside>
-            </div>
-          </div>
         )}
         {page === "People" && (
           <div className="stack">
