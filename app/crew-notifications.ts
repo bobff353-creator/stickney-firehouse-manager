@@ -53,6 +53,8 @@ export async function inspectCrewEmail() {
     return {
       configured: config.email,
       provider: saved?.status === "verified" ? "verified" : "unverified",
+      senderDomain: domain,
+      domains: (payload.data || []).map(d=>({name:d.name,status:d.status})),
     };
   } catch {
     return { configured: config.email, provider: "unavailable" };
