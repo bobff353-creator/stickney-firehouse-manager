@@ -34,9 +34,30 @@ delivery. Retry leases and device receipts prevent duplicate processing. Provide
 acceptance does not prove a notification was displayed or read.
 
 Optional email uses Resend only when NOTIFICATION_EMAIL_ENABLED=true,
-NOTIFICATION_EMAIL_FROM is a valid sender address and RESEND_API_KEY is configured.
+NOTIFICATION_EMAIL_FROM (or the existing AUTH_EMAIL_FROM) is a valid sender address
+and RESEND_API_KEY is configured. Existing display-name senders are supported.
 Email remains off without those settings; the interface reports this. The existing
 Bob-only Outlook test endpoint is not used. No automatic text delivery is added.
+
+The December 16 follow-up adds phone setup and a personal group push test directly
+to My notifications. The test targets only the signed-in member's current registered
+device and opens Groups & work; receipt requires the member's confirmation. iPhone
+and iPad setup explains Add to Home Screen and permission from the installed app.
+Expired endpoints can be replaced by Enable push, changed server keys require a
+reconnect, and startup has a recovery timeout. Apparatus-only members can register
+without granting access to scheduling or CAD. Existing department-required push
+policy is preserved. Email and group push remain separate saved preferences.
+
+An administrator can inspect email domain verification through the authenticated
+read-only groups API with delivery=check. This returns readiness only; no sender,
+credential, endpoint or recipient information is exposed and no message is sent.
+The follow-up's 96 targeted notification/access tests passed, including email-only
+opt-in, withdrawal before delivery, exact sender-domain verification, provider
+receipt handling, owned-device testing and group notification links. Isolated React
+forms covered Android setup, iPhone installation guidance, expired-device recovery,
+email-only saving and test acknowledgement, plus light/dark responsive layouts.
+Real physical-device receipt and mailbox delivery require the receiving member's
+verification; fixture acceptance does not establish either.
 
 ## Permissions and persistence
 

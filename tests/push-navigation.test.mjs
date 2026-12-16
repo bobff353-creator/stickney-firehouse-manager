@@ -100,3 +100,9 @@ test('untrusted destinations fall back inside the portal and test alerts do not 
   const f = fixture(); await f.tap({ url: '/?page=respond&report=TEST', incidentId: 'TEST' });
   assert.equal(new URL(f.opened[0]).searchParams.has('report'), false);
 });
+
+test('group pushes open group work even without a legacy URL, preserving unrelated forms', async()=>{
+ const f=fixture([{url:origin+'/?page=employees&display=portal',navigate:async()=>assert.fail('Do not replace employee forms')}]);
+ await f.tap({kind:'crew'});const target=new URL(f.opened[0]);
+ assert.equal(target.searchParams.get('page'),'my-account');assert.equal(target.searchParams.get('crew'),'work');assert.equal(target.searchParams.get('display'),'portal');
+});

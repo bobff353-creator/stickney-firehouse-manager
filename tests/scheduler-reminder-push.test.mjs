@@ -155,8 +155,8 @@ test('reminder timing validation rejects ambiguous and unbounded values',()=>{
  for(const timing of ['immediate','1 hour before','168 hours before','60 days before'])assert.equal(validReminderTiming(timing),true);
  for(const timing of ['tomorrow','0 days before','61 days before','169 hours before','-1 days before','1 week before'])assert.equal(validReminderTiming(timing),false);
 });
-test('cron verifies its secret before starting the worker',async()=>{
- let runs=0;const api=load('../app/api/cron/scheduler-reminders/route.ts',{'../../../scheduler-push-worker':{runSchedulerPushWorker:async()=>{runs++;return {accepted:0,failed:0};}}});
+test('cron verifies its secret before starting either worker',async()=>{
+ let runs=0;const api=load('../app/api/cron/scheduler-reminders/route.ts',{'../../../scheduler-push-worker':{runSchedulerPushWorker:async()=>{runs++;return {accepted:0,failed:0};}},'../../../scheduling/request-worker':{runRequestAlerts:async()=>{runs++;}}});
  const previous=process.env.CRON_SECRET;process.env.CRON_SECRET='fixture-only';
- try {assert.equal((await api.GET(new Request('https://fixture.invalid'))).status,401);assert.equal(runs,0);assert.equal((await api.GET(new Request('https://fixture.invalid',{headers:{authorization:'Bearer fixture-only'}}))).status,200);assert.equal(runs,1);}finally{if(previous===undefined)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=previous;}
+ try {assert.equal((await api.GET(new Request('https://fixture.invalid'))).status,401);assert.equal(runs,0);assert.equal((await api.GET(new Request('https://fixture.invalid',{headers:{authorization:'Bearer fixture-only'}}))).status,200);assert.equal(runs,2);}finally{if(previous===undefined)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=previous;}
 });

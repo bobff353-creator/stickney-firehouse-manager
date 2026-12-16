@@ -10,6 +10,7 @@ import {
 import type { CrewGroup, CrewWorkspace, CrewWork } from "./crew-groups-model";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import "./crew-groups.css";
+import PushNotifications from "./push-notifications";
 type Save = (body: object) => Promise<boolean>;
 function Checks({
   options,
@@ -316,6 +317,7 @@ export default function CrewGroups({
               : "not set up yet; saved email choices take effect when delivery is enabled"}
             .
           </p>
+          {!preview && <PushNotifications context="crew" />}
           {memberships.map((g) => (
             <Preferences
               key={g.id + ":" + g.version + ":" + (g.preference?.version || 0)}
@@ -652,7 +654,7 @@ function Preferences({
               setDirty(true);
             }}
           />{" "}
-          Also email me
+          Email notifications
         </label>
       </div>
       <button disabled={disabled || !dirty}>Save my choices</button>

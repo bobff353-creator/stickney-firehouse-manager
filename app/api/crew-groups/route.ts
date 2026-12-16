@@ -9,6 +9,7 @@ import { crewCommand } from "../../crew-groups-model";
 import {
   crewDeliveryConfig,
   wakeCrewNotifications,
+  inspectCrewEmail,
 } from "../../crew-notifications";
 const json = (value: unknown, status = 200) =>
   Response.json(value, {
@@ -28,6 +29,10 @@ async function identity(email: string) {
 export async function GET(request: Request) {
   const session = await verifyInventoryRequest(request);
   if (!session.ok) return sessionFailureResponse(session);
+  if(new URL(request.url).searchParams.get('delivery')==='check') {
+    if(!session.context.grants.includes('employees.manage')) return json({error:'Employee management access is required.'},403);
+    return json({email:await inspectCrewEmail(),push:{configured:crewDeliveryConfig().push}});
+  }
   try {
     const { department, user, grants } = session.context,
       employee = await identity(user.email),

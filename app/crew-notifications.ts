@@ -2,18 +2,61 @@ import "server-only";
 import { after } from "next/server";
 import { backgroundDatabase } from "./background-database";
 import { deliverSchedulerPush, webPushPublicConfig } from "./cad-push";
+export function crewEmailSender() {
+  const from = (
+    process.env.NOTIFICATION_EMAIL_FROM ||
+    process.env.AUTH_EMAIL_FROM ||
+    ""
+  ).trim();
+  const address = from.match(/^[^<>\r\n]*<([^<>\s]+)>$/)?.[1] || from;
+  const valid =
+    from.length < 320 &&
+    !/[\r\n]/.test(from) &&
+    /^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(address);
+  return { from, address, valid };
+}
 export function crewDeliveryConfig() {
-  const from = process.env.NOTIFICATION_EMAIL_FROM?.trim() || "";
+  const { from, valid } = crewEmailSender();
   return {
     push: webPushPublicConfig().configured,
     email:
       process.env.NOTIFICATION_EMAIL_ENABLED === "true" &&
       !!process.env.RESEND_API_KEY &&
-      from.length < 320 &&
-      !/[\r\n]/.test(from) &&
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(from),
+      valid,
     from,
   };
+}
+// Admin read-only check. Never return sender addresses, API keys or recipient data.
+export async function inspectCrewEmail() {
+  const config = crewDeliveryConfig(),
+    sender = crewEmailSender();
+  if (!sender.valid || !process.env.RESEND_API_KEY)
+    return { configured: config.email, provider: "not_configured" };
+  try {
+    const response = await fetch("https://api.resend.com/domains", {
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok)
+      return {
+        configured: config.email,
+        provider: "unavailable",
+        status: response.status,
+      };
+    const payload = (await response.json()) as {
+      data?: { name?: string; status?: string }[];
+    };
+    const domain = sender.address.split("@")[1].toLowerCase();
+    const saved = payload.data?.find((d) => d.name?.toLowerCase() === domain);
+    return {
+      configured: config.email,
+      provider: saved?.status === "verified" ? "verified" : "unverified",
+    };
+  } catch {
+    return { configured: config.email, provider: "unavailable" };
+  }
 }
 export type CrewDeliveryJob = {
   id: string;
@@ -86,7 +129,7 @@ export async function runCrewNotifications() {
           subject: "Stickney · " + job.title,
           text:
             job.body +
-            "\n\nOpen your department portal → My Account → Groups & work to review the saved record.",
+            "\n\nOpen Groups & work:\nhttps://stickney-firehouse-manager.vercel.app/?display=portal&page=my-account&crew=work\n\nChange email or push choices under My notifications in Groups & work.",
         }),
       });
       if (!result.ok) return result.status;

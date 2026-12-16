@@ -35,7 +35,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const session = await verifyPushRequest(request);
   if (!session.ok) return sessionFailureResponse(session);
-  if (!['field_preplans.view','scheduling.view','scheduling.manage'].some(key => session.context.grants.includes(key as typeof session.context.grants[number]))) return Response.json({ error: 'Respond or scheduling access is required for portal notifications.' }, { status: 403 });
+  if (!['field_preplans.view','scheduling.view','scheduling.manage','inventory.view'].some(key => session.context.grants.includes(key as typeof session.context.grants[number]))) return Response.json({ error: 'Respond, scheduling or apparatus access is required for portal notifications.' }, { status: 403 });
   if (!sameOriginInventoryRequest(request)) {
     return Response.json({ error: "Invalid notification registration origin." }, { status: 403 });
   }

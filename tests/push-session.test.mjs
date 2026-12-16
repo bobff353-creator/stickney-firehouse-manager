@@ -16,7 +16,7 @@ test('push registration accepts schedule-only members without weakening Inventor
  for(const grants of [['scheduling.view'],['scheduling.manage'],['field_preplans.view']]) {
   const session=sessionFixture({grants});assert.equal((await session.verifyPushRequest(request)).ok,true);assert.equal((await session.verifyInventoryRequest(request)).status,403);
  }
- assert.equal((await sessionFixture({grants:['inventory.view']}).verifyPushRequest(request)).status,403);
+ assert.equal((await sessionFixture({grants:['inventory.view']}).verifyPushRequest(request)).ok,true);
  assert.equal((await sessionFixture({grants:['inventory.view']}).verifyInventoryRequest(request)).ok,true);
 });
 test('push still requires verified sign-in, current department membership and unlocked PIN',async()=>{

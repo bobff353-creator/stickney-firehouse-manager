@@ -696,6 +696,7 @@ test("real SQL adapter transports boolean arguments for workspace, saves and not
         Response,
         Buffer,
         TextEncoder,
+        URL,
         process: { env: {} },
         console,
       },
@@ -788,6 +789,51 @@ test("real SQL adapter transports boolean arguments for workspace, saves and not
     const result = await worker.runCrewNotifications();
     assert.equal(result.accepted, 0);
     assert.equal(result.failed, 0);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a member can choose email only, then opt out before queued delivery", async () => {
+  const f = await fixture();
+  try {
+    await f.join();
+    await f.save(
+      {
+        action: "preference",
+        id: f.group.id,
+        version: 0,
+        events: ["repair"],
+        push: false,
+        email: true,
+      },
+      false,
+    );
+    await f.work();
+    await f.query("select firehouse.crew_enqueue()");
+    assert.deepEqual(
+      await f.query("select channel from firehouse.crew_deliveries"),
+      [{ channel: "email" }],
+    );
+    await f.save(
+      {
+        action: "preference",
+        id: f.group.id,
+        version: 1,
+        events: ["repair"],
+        push: false,
+        email: false,
+      },
+      false,
+    );
+    assert.equal(
+      (await f.query("select firehouse.crew_claim(true,true) job")).length,
+      0,
+    );
+    assert.equal(
+      (await f.query("select state from firehouse.crew_deliveries"))[0].state,
+      "discarded",
+    );
   } finally {
     await f.pg.close();
   }

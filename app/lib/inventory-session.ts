@@ -164,7 +164,7 @@ export async function verifyInventoryServerSession() {
 // Inventory access just to register a scheduling/Respond notification device.
 export async function verifyPushRequest(request: Request) {
   void request;
-  return verifiedSession(['field_preplans.view', 'scheduling.view', 'scheduling.manage']);
+  return verifiedSession(['field_preplans.view', 'scheduling.view', 'scheduling.manage', 'inventory.view']);
 }
 
 export function sameOriginInventoryRequest(request: Request) {
