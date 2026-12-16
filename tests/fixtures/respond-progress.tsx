@@ -8,6 +8,7 @@ import '../../app/mobile-usability.css';
 import '../../app/portal-usability.css';
 import '../../app/workflow-usability.css';
 import '../../app/respond-bento.css';
+import '../../app/station-board.css';
 
 const params = new URLSearchParams(location.search);
 const compactPreview = params.has('compact');
@@ -84,6 +85,10 @@ function Fixture() {
   const [unit, setUnit] = useState(params.get('unit') || '');
   const [mounted, setMounted] = useState(true);
   const [destination, setDestination] = useState('');
+  if(params.has('takeover'))return <main className="tv-shell"><dialog className="respond-auto-alert station-takeover" ref={node=>{if(node&&!node.open)node.showModal();}}>
+    <header><div><strong>NEW ACTIVE CALL · RESPOND</strong><span>Returning to Live Operations in 45 seconds</span></div><button onClick={()=>setMounted(false)}>Return now</button></header>
+    {mounted&&<Respond boardTakeover initialReportNumber="FIXTURE-100" apparatus={unit}/>}
+  </dialog></main>;
   return <main>
     <div style={{ background: '#fff7d6', color: '#442e00', padding: 12 }}>
       <strong>LOCAL VERIFICATION — fictional calls; no production records</strong>

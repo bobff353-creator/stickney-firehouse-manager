@@ -8,7 +8,33 @@ export const boardSlides = [
   { id: 'nipsta', label: 'NIPSTA training' },
 ] as const;
 export type BoardSlideId = typeof boardSlides[number]['id'];
+export type Recognition = {
+  kind: 'birthday' | 'service';
+  name: string;
+  day: string;
+  interval: number;
+  approved: boolean;
+};
+export function recognitionText(entry: Recognition, today: string) {
+  if (!entry.approved || today.slice(5) !== entry.day.slice(-5)) return '';
+  if (entry.kind === 'birthday') return 'Happy birthday, ' + entry.name + '!';
+  const years = Number(today.slice(0,4)) - Number(entry.day.slice(0,4));
+  if (years < 1 || years % entry.interval) return '';
+  return entry.name + ' · ' + years + (years === 1 ? ' year' : ' years') + ' of service';
+}
+function validateRecognition(items: Recognition[]) {
+  if (!Array.isArray(items) || items.length > 48) throw Error('Keep up to 48 recognition entries.');
+  return items.map(entry => {
+    if (!entry || !['birthday','service'].includes(entry.kind) || typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 40 || typeof entry.day !== 'string') throw Error('Enter a display name and date for each greeting.');
+    if (entry.approved !== true) throw Error('Confirm that each greeting is approved for the station.');
+    const day = entry.kind === 'birthday' ? '2000-' + entry.day : entry.day;
+    if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0,10) !== day) throw Error('Check the greeting date. Use MM-DD for birthdays.');
+    if (![1,2,3,5,10,15,20,25].includes(entry.interval)) throw Error('Choose a milestone interval.');
+    return { kind: entry.kind, name: entry.name.trim(), day: entry.day, interval: entry.interval, approved: true };
+  });
+}
 export type BoardConfiguration = {
+  recognition?: Recognition[];
   template?: "standard" | "readiness";
   slides: Array<{ id: BoardSlideId; enabled: boolean; seconds: number }>;
   closeCalls: 'auto' | '3';
@@ -41,7 +67,7 @@ export function validateBoardConfiguration(input: unknown): BoardConfiguration {
   for (const date of [a.startsAt, a.endsAt]) if (typeof date !== 'string' || (date && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(date) || !Number.isFinite(Date.parse(date))))) throw Error('Choose valid announcement dates.');
   if (a.enabled && (!a.title.trim() || !a.body.trim() || !a.endsAt)) throw Error('An enabled announcement needs a headline, message, and end time.');
   if (a.startsAt && a.endsAt && Date.parse(a.endsAt) <= Date.parse(a.startsAt)) throw Error('The announcement must end after it starts.');
-  return { ...(value.template ? { template: value.template } : {}), slides, closeCalls: value.closeCalls, announcement: { title: a.title.trim(), body: a.body.trim(), startsAt: a.startsAt, endsAt: a.endsAt, enabled: a.enabled } };
+  return { ...(value.recognition !== undefined ? { recognition: validateRecognition(value.recognition) } : {}), ...(value.template ? { template: value.template } : {}), slides, closeCalls: value.closeCalls, announcement: { title: a.title.trim(), body: a.body.trim(), startsAt: a.startsAt, endsAt: a.endsAt, enabled: a.enabled } };
 }
 export function boardSlideAt(now: number, config: BoardConfiguration): BoardSlideId {
   const enabled = config.slides.filter(slide => slide.enabled);

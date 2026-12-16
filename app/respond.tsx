@@ -683,11 +683,13 @@ function FootprintDiagram({
 export default function Respond({
   apparatus = "",
   initialReportNumber = "",
+  boardTakeover = false,
   onNavigate,
   canOpenCommandBoard = false,
 }: {
   apparatus?: string;
   initialReportNumber?: string;
+  boardTakeover?: boolean;
   canOpenCommandBoard?: boolean;
   onNavigate?: (page: "Daily Log" | "Field Preplans" | "Box Cards" | "Command Board", record?: { incident?: string; preplan?: string }) => void;
 }) {
@@ -695,7 +697,8 @@ export default function Respond({
     [error, setError] = useState(""),
     [view, setView] = useState<RightView>("cad"),
     [selected, setSelected] = useState<QuickItem | null>(null);
-  const [monitorMode, setMonitorMode] = useState(false);
+  const [manualMonitor, setMonitorMode] = useState(false);
+  const monitorMode = boardTakeover || manualMonitor;
   const [mapApparatus, setMapApparatus] = useState(apparatus);
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1178,7 +1181,7 @@ export default function Respond({
     {call?.reportNumber && onNavigate && canOpenCommandBoard && <button type="button" disabled={!isOnline || respondSource !== "live" || Boolean(error)} onClick={() => onNavigate("Command Board", { incident: call.reportNumber })}>Open this call in Command Board</button>}
     {freshness.warning && <button type="button" onClick={() => void load()}>Retry updates</button>}
   </aside>;
-  const monitorExit = monitorMode ? <RespondMonitorExit onExit={() => void toggleMonitor()} /> : null;
+  const monitorExit = monitorMode && !boardTakeover ? <RespondMonitorExit onExit={() => void toggleMonitor()} /> : null;
   const recentCalls = data?.recentCalls ?? [];
   if (!data && !error)
     return (

@@ -75,7 +75,7 @@ const DisciplinaryWorkspace = dynamic(() => import("./disciplinary/workspace"), 
 const NerisWorkspace = dynamic(() => import("./neris/workspace"), { loading: () => <ModuleLoading /> });
 const TrainingWorkspace = dynamic(() => import("./training/workspace"), { loading: () => <ModuleLoading /> });
 const SafetyInspections = dynamic(() => import("./safety-inspections"), { loading: () => <ModuleLoading /> });
-import { defaultRespondDeviceSettings, readRespondDeviceSettings, RESPOND_ALERT_DURATION_SECONDS, shouldOpenBoardRespondAlert, type RespondDeviceSettings } from "./respond-device";
+import { defaultRespondDeviceSettings, readRespondDeviceSettings, RESPOND_ALERT_DURATION_SECONDS, STICKNEY_BOARD_SECONDS, stickneyBoard, shouldOpenBoardRespondAlert, type RespondDeviceSettings } from "./respond-device";
 
 type Category = "shift" | "drill" | "workDetail" | "callback" | "actingOfficer" | "holiday" | "dpw";
 type PayScale = { id: string; label: string; regularRate: number; overtimeRate: number; holidayRate: number };
@@ -326,7 +326,9 @@ export default function PayrollApp({
   const confirmationCleared = access.confirmation?.required === false;
   const [respondDeviceSettings, setRespondDeviceSettings] = useState<RespondDeviceSettings>(defaultRespondDeviceSettings);
   const [respondAlertCallId, setRespondAlertCallId] = useState("");
-  const [respondAlertSeconds, setRespondAlertSeconds] = useState(RESPOND_ALERT_DURATION_SECONDS);
+  const stationBoard = stickneyBoard(department?.id);
+  const alertDuration = stationBoard ? STICKNEY_BOARD_SECONDS : RESPOND_ALERT_DURATION_SECONDS;
+  const [respondAlertSeconds, setRespondAlertSeconds] = useState<number>(alertDuration);
   const employeeDirty = profileOpen && (JSON.stringify(employeeDraft) !== employeeBaseline || Boolean(employeePhotoFile) || removeEmployeePhoto);
   useUnsavedWork(employeeDirty, employeeSaving);
   const rulesDirty = Boolean(data && rulesDraft && (JSON.stringify(rulesDraft) !== JSON.stringify(data.settings) || JSON.stringify(scaleDraft) !== JSON.stringify(data.payScales)));
@@ -397,14 +399,14 @@ export default function PayrollApp({
 
   useEffect(() => {
     if (!respondAlertCallId) return;
-    const deadline = Date.now() + RESPOND_ALERT_DURATION_SECONDS * 1000;
+    const deadline = Date.now() + alertDuration * 1000;
     const timer = window.setInterval(() => {
       const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
       setRespondAlertSeconds(remaining);
       if (!remaining) setRespondAlertCallId("");
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [respondAlertCallId]);
+  }, [respondAlertCallId, alertDuration]);
 
   const canLoadPayroll = routeReady && access.verified && confirmationCleared && portalNeedsPayroll(activeNav) && navigationForViewer(undefined, viewerPermissions).includes(activeNav);
   useEffect(() => {
@@ -1111,7 +1113,7 @@ export default function PayrollApp({
         {!isOnline && <div className="portal-offline-notice" role="alert"><strong>Connection lost</strong><span>Displayed information may be out of date. Keep unfinished work open; a save is not confirmed until that screen reports success.</span></div>}
         {inventoryError && <div className="error-banner inventory-access-error" role="alert" data-test-safe><span>{inventoryError}</span>{testMember ? <button onClick={() => { setInventoryError(""); changeTestMember(null); }}>Exit test view</button> : <button disabled={openingInventory} onClick={() => void openInventory()}>{openingInventory ? "Checking…" : "Retry Apparatus Checks"}</button>}<button onClick={() => setInventoryError("")}>Dismiss</button></div>}
         {toast && <div className="toast" role="status"><Icon name="save" /> {toast}</div>}
-        {activeNav === "Operations Board" && visibleNav.includes("Operations Board") && <OperationsBoard canManageRespondDevices={!testMember && visibleNav.includes("Respond Device Modes")} tvMode={tvMode} onTvModeChange={(enabled) => {
+        {activeNav === "Operations Board" && visibleNav.includes("Operations Board") && <OperationsBoard stationBoard={stationBoard} canManageRespondDevices={!testMember && visibleNav.includes("Respond Device Modes")} tvMode={tvMode} onTvModeChange={(enabled) => {
           setTvMode(enabled);
           const url = new URL(window.location.href);
           if (enabled) { url.searchParams.set("display", "tv"); window.localStorage.setItem("stickney-operations-tv-mode", "true"); }
@@ -1119,12 +1121,12 @@ export default function PayrollApp({
           window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
           window.dispatchEvent(new CustomEvent("firehouse:tv-mode", { detail: { enabled } }));
         }} onNewActiveCall={(call) => {
-          if (shouldOpenBoardRespondAlert(activeNav, visibleNav, respondDeviceSettings, call)) { setRespondAlertSeconds(RESPOND_ALERT_DURATION_SECONDS); setRespondAlertCallId(call.reportNumber); }
+          if (shouldOpenBoardRespondAlert(activeNav, visibleNav, respondDeviceSettings, call)) { setRespondAlertSeconds(alertDuration); setRespondAlertCallId(call.reportNumber); }
         }} />}
         {activeNav === "Respond" && visibleNav.includes("Respond") && <Respond apparatus={respondDeviceSettings.mode === "apparatus" ? respondDeviceSettings.apparatus : ""} onNavigate={navigateFromRespond} canOpenCommandBoard={visibleNav.includes("Command Board")} />}
-        {respondAlertCallId && activeNav === "Operations Board" && visibleNav.includes("Operations Board") && visibleNav.includes("Respond") && <div className="respond-auto-alert" role="dialog" aria-modal="true" aria-label="New active call Respond view">
-          <header><div><strong>NEW ACTIVE CALL · RESPOND</strong><span>Returning to Live Operations in {respondAlertSeconds} seconds</span></div><button type="button" onClick={() => setRespondAlertCallId("")}>Return now</button></header><Respond key={respondAlertCallId} initialReportNumber={respondAlertCallId} apparatus={respondDeviceSettings.mode === "apparatus" ? respondDeviceSettings.apparatus : ""} onNavigate={navigateFromRespond} canOpenCommandBoard={visibleNav.includes("Command Board")} />
-        </div>}
+        {respondAlertCallId && activeNav === "Operations Board" && visibleNav.includes("Operations Board") && visibleNav.includes("Respond") && <dialog ref={node => { if (node && !node.open) node.showModal(); }} onCancel={event => { event.preventDefault(); setRespondAlertCallId(""); }} className={stationBoard ? "respond-auto-alert station-takeover" : "respond-auto-alert"} role="dialog" aria-modal="true" aria-label="New active call Respond view">
+          <header><div><strong>NEW ACTIVE CALL · RESPOND</strong><span>Returning to Live Operations in {respondAlertSeconds} seconds</span></div><button type="button" onClick={() => setRespondAlertCallId("")}>Return now</button></header><Respond key={respondAlertCallId} initialReportNumber={respondAlertCallId} apparatus={respondDeviceSettings.mode === "apparatus" ? respondDeviceSettings.apparatus : ""} boardTakeover={stationBoard} onNavigate={navigateFromRespond} canOpenCommandBoard={visibleNav.includes("Command Board")} />
+        </dialog>}
         {visibleNav.includes(activeNav) && <>
           {activeNav === "Dashboard" && <TodayDashboard departmentName={departmentName} onNavigate={navigate} allowedPages={visibleNav} showPersonalShift={!testMember} />}
           {activeNav === "My Account" && !testMember && <MyAccount email={accountEmail} allowedPages={visibleNav} onNavigate={navigate} onPushSettings={() => {
@@ -1147,7 +1149,7 @@ export default function PayrollApp({
           {activeNav === "Fire Inspections" && !testMember && <FireInspectionsWorkspace />}
           {activeNav === "Disciplinary Reports" && !testMember && <DisciplinaryWorkspace onManageAccess={visibleNav.includes("Permissions") ? ()=>navigate("Permissions",{adminTask:"rank-access"}) : undefined}/>}
           {activeNav === "Safety Inspections" && <SafetyInspections readOnly={Boolean(testMember)} />}
-          {activeNav === "Respond Device Modes" && !testMember && <RespondDeviceSettingsPage onSaved={(settings) => {
+          {activeNav === "Respond Device Modes" && !testMember && <RespondDeviceSettingsPage duration={alertDuration} onSaved={(settings) => {
             setRespondDeviceSettings(settings);
             if (settings.mode === "apparatus") navigate("Respond");
           }} />}

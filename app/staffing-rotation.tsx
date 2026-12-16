@@ -13,7 +13,7 @@ import type { DepartmentScheduleShift, DepartmentScheduleWindowItem } from "./de
 export type StaffingPerson = { employeeId: string; name: string; rank: string; timeIn: string; timeOut: string; actingOfficer: number };
 export type NewMember = { id: string; name: string; rank: string; employeeNumber: string | null; startDate: string; photoUpdatedAt: string | null };
 type ScheduleItem = DepartmentScheduleWindowItem;
-type SchedulePayload = {
+export type SchedulePayload = {
   nextCalendarChange?: number;
   source?: "department_schedule";
   asOf?: string;
@@ -47,15 +47,18 @@ export default function StaffingRotation({
   newMembers,
   mode,
   onOpenDailyLog,
+  onStationSchedule,
   tvMode = false,
 }: {
   onDuty: StaffingPerson[];
   newMembers: NewMember[];
   mode: "dashboard" | "board";
   onOpenDailyLog?: () => void;
+  onStationSchedule?: (value: SchedulePayload | null) => void;
   tvMode?: boolean;
 }) {
   const [schedule, setSchedule] = useState<SchedulePayload | null>(null);
+  useEffect(() => { onStationSchedule?.(schedule); }, [schedule, onStationSchedule]);
   const readRequest = useRef<AbortController | null>(null);
   const [viewIndex, setViewIndex] = useState(0);
   const views = useMemo<View[]>(() => {

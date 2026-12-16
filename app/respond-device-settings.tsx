@@ -12,7 +12,7 @@ import {
   writeRespondDeviceSettings,
 } from "./respond-device";
 
-export default function RespondDeviceSettingsPage({ onSaved }: { onSaved: (settings: RespondDeviceSettings) => void }) {
+export default function RespondDeviceSettingsPage({ onSaved, duration = RESPOND_ALERT_DURATION_SECONDS }: { duration?: number; onSaved: (settings: RespondDeviceSettings) => void }) {
   const [draft, setDraft] = useState<RespondDeviceSettings>(defaultRespondDeviceSettings);
   const [fleetUnits, setFleetUnits] = useState<string[]>([...APPARATUS_UNITS]);
   const [saved, setSaved] = useState(false);
@@ -63,13 +63,13 @@ export default function RespondDeviceSettingsPage({ onSaved }: { onSaved: (setti
 
     <div className="respond-mode-options" role="radiogroup" aria-label="Respond device mode">
       <button type="button" role="radio" aria-checked={draft.mode === "standard"} className={draft.mode === "standard" ? "selected" : ""} onClick={() => chooseMode("standard")}>
-        <b>Standard portal</b><span>Use the portal normally. While Live Operations is open, new calls automatically show Respond for {RESPOND_ALERT_DURATION_SECONDS} seconds, then return to the board.</span>
+        <b>Standard portal</b><span>Use the portal normally. While Live Operations is open, new calls automatically show Respond for {duration} seconds, then return to the board.</span>
       </button>
       <button type="button" role="radio" aria-checked={draft.mode === "apparatus"} className={draft.mode === "apparatus" ? "selected" : ""} onClick={() => chooseMode("apparatus")}>
         <b>Option 1 · Apparatus Respond</b><span>Open this device on Respond and show only calls whose CAD responding-units field includes the selected rig.</span>
       </button>
       <button type="button" role="radio" aria-checked={draft.mode === "operations-alert"} className={draft.mode === "operations-alert" ? "selected" : ""} onClick={() => chooseMode("operations-alert")}>
-        <b>Option 2 · Operations Alert</b><span>Only while Live Operations is already open, show a new call full-screen for {RESPOND_ALERT_DURATION_SECONDS} seconds, then return to the board.</span>
+        <b>Option 2 · Operations Alert</b><span>Only while Live Operations is already open, show a new call full-screen for {duration} seconds, then return to the board.</span>
       </button>
     </div>
 
@@ -85,7 +85,7 @@ export default function RespondDeviceSettingsPage({ onSaved }: { onSaved: (setti
 
     <aside className="respond-device-safety">
       <strong>Interruption protection</strong>
-      <p>In every device mode, Live Operations automatically shows a new call in Respond for {RESPOND_ALERT_DURATION_SECONDS} seconds. An assigned apparatus still receives only its matching calls. Daily Log, Payroll, Preplans, employee forms, and other pages are not interrupted. Call sound is controlled separately on the board.</p>
+      <p>In every device mode, Live Operations automatically shows a new call in Respond for {duration} seconds. An assigned apparatus still receives only its matching calls. Daily Log, Payroll, Preplans, employee forms, and other pages are not interrupted. Call sound is controlled separately on the board.</p>
     </aside>
   </section>;
 }

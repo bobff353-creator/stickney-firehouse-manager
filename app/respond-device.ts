@@ -71,3 +71,5 @@ export function writeRespondDeviceSettings(store: Pick<KeyValueStore, "setItem">
   store.setItem(RESPOND_DEVICE_STORAGE_KEY, JSON.stringify(normalized));
   return normalized;
 }
+export const STICKNEY_BOARD_SECONDS = 45;
+export const stickneyBoard = (departmentId?: string) => departmentId === "14a76771-4c24-481b-8def-e6cce005c17b";

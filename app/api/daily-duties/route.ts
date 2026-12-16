@@ -28,6 +28,7 @@ export async function GET(request: Request) {
     const canEdit = await isAdmin(request, db);
     const rows = await db.prepare("SELECT id, day_of_week AS dayOfWeek, shift_key AS shiftKey, duty, updated_by AS updatedBy, updated_at AS updatedAt FROM daily_duties ORDER BY CASE day_of_week WHEN 1 THEN 1 WHEN 2 THEN 2 WHEN 3 THEN 3 WHEN 4 THEN 4 WHEN 5 THEN 5 WHEN 6 THEN 6 ELSE 7 END, CASE shift_key WHEN 'morning' THEN 1 WHEN 'afternoon' THEN 2 ELSE 3 END").all();
     const dutyRows = rows.results as Array<{ id: string; dayOfWeek: number; shiftKey: string; duty: string; updatedBy: string; updatedAt: string }>;
+    let weeklyConfirmed = false, dailyConfirmed = false;
     let fleetChecks = new Map<string, FleetDutyCheck[]>();
     let dailyFleetChecks: FleetDailyCheck[] = [];
     const departmentId = request.headers.get("x-department-id")?.trim() || "";
@@ -38,6 +39,8 @@ export async function GET(request: Request) {
           weeklyDutyCheckMap(supabase, departmentId, dutyRows),
           pendingDailyFleetChecks(supabase, departmentId),
         ]);
+        weeklyConfirmed = weeklyResult.status === "fulfilled";
+        dailyConfirmed = dailyResult.status === "fulfilled";
         if (weeklyResult.status === "fulfilled") fleetChecks = weeklyResult.value;
         else console.error("Daily Duties weekly Fleet projection failed", weeklyResult.reason);
         if (dailyResult.status === "fulfilled") dailyFleetChecks = dailyResult.value;
@@ -52,7 +55,7 @@ export async function GET(request: Request) {
     }));
     const current = chicagoNow();
     const currentDuty = items.find((row) => Number(row.dayOfWeek) === current.day && row.shiftKey === current.shift) ?? null;
-    return Response.json({ items, currentDuty, dailyFleetChecks, canEdit });
+    return Response.json({ items, currentDuty, dailyFleetChecks, canEdit, ...(liveBoard ? { dailyConfirmed, weeklyConfirmed } : {}) });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Unable to load daily duties" }, { status: 500 });
   }

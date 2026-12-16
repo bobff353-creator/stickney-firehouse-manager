@@ -166,6 +166,7 @@ export async function GET(request: Request) {
       staffingSource,
       officerInCharge: currentApproval?.officerName || null,
       staffing: { filled: onDuty.length, required: 4, complete: onDuty.length >= 4 && Boolean(currentApproval?.signInAt) },
+      ...(liveBoard ? { fleetIssuesAvailable } : {}),
       equipmentIssues: [...fleetIssues, ...issues.map((issue, index) => ({ id: `handoff-${index}-${issue.item}`, ...issue }))],
       activeCalls,
       checksDue,

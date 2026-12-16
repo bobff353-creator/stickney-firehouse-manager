@@ -1214,8 +1214,8 @@ td strong { font-size: 16px; }
 .close-call-list small b { font-size: 13px; }
 .fatality-board { display: grid; gap: 10px !important; }
 .fatality-total { padding: 13px 15px; border: 1px solid #6f4548; border-radius: 8px; background: #351f23; display: flex; align-items: center; gap: 14px; }
-.fatality-total > strong { color: #ffcbc8 !important; font-size: 42px; line-height: 1; font-variant-numeric: tabular-nums; }
-.fatality-total > div { display: grid; gap: 3px; }
+.fatality-total > strong { flex: none; white-space: nowrap; color: #ffcbc8 !important; font-size: 42px; line-height: 1; font-variant-numeric: tabular-nums; }
+.fatality-total > div { min-width: 0; overflow-wrap: anywhere; display: grid; gap: 3px; }
 .fatality-total b { color: white; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
 .fatality-total span { color: #c8a7a8; font-size: 9px; }
 .fatality-list { display: grid; gap: 6px; }

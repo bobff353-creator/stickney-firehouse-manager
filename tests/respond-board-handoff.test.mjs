@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
-import { defaultRespondDeviceSettings, RESPOND_ALERT_DURATION_SECONDS, shouldOpenBoardRespondAlert } from '../app/respond-device.ts';
+import { defaultRespondDeviceSettings, RESPOND_ALERT_DURATION_SECONDS, STICKNEY_BOARD_SECONDS, stickneyBoard, shouldOpenBoardRespondAlert } from '../app/respond-device.ts';
 
 const read = path => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
 const board = read('app/operations-board.tsx');
@@ -16,6 +16,10 @@ test('Live Operations automatically opens Respond in standard and TV-capable dev
     assert.equal(shouldOpenBoardRespondAlert('Operations Board', visiblePages, { ...defaultRespondDeviceSettings, mode }, call('NEW')), true);
   }
   assert.equal(RESPOND_ALERT_DURATION_SECONDS, 90);
+  assert.equal(STICKNEY_BOARD_SECONDS, 45);
+  assert.equal(stickneyBoard('14a76771-4c24-481b-8def-e6cce005c17b'), true);
+  assert.equal(stickneyBoard('another'), false);
+  assert.match(shell, /stationBoard \? STICKNEY_BOARD_SECONDS : RESPOND_ALERT_DURATION_SECONDS/);
 });
 
 test('automatic handoff requires both permissions and never interrupts another workspace', () => {
@@ -72,16 +76,16 @@ test('a batch offers all new reports and leaves the newest eligible apparatus ca
 });
 
 const timerStart = shell.indexOf('  useEffect(() => {\n    if (!respondAlertCallId) return;');
-const timerBlock = shell.slice(timerStart, shell.indexOf('  }, [respondAlertCallId]);', timerStart) + '  }, [respondAlertCallId]);'.length);
+const timerBlock = shell.slice(timerStart, shell.indexOf('  }, [respondAlertCallId, alertDuration]);', timerStart) + '  }, [respondAlertCallId, alertDuration]);'.length);
 assert.ok(timerStart > 0 && timerBlock.includes('clearInterval'));
-const runTimer = new Function('respondAlertCallId', 'RESPOND_ALERT_DURATION_SECONDS', 'Date', 'window', 'setRespondAlertSeconds', 'setRespondAlertCallId', 'useEffect', timerBlock);
+const runTimer = new Function('respondAlertCallId', 'alertDuration', 'Date', 'window', 'setRespondAlertSeconds', 'setRespondAlertCallId', 'useEffect', timerBlock);
 
 function timerHarness() {
-  let now = 1000, cleanup, tick, seconds = 90, selected = '';
+  let now = 1000, cleanup, tick, seconds = STICKNEY_BOARD_SECONDS, selected = '';
   const start = id => {
     cleanup?.();
     selected = id;
-    runTimer(id, RESPOND_ALERT_DURATION_SECONDS, { now: () => now }, {
+    runTimer(id, STICKNEY_BOARD_SECONDS, { now: () => now }, {
       setInterval: (callback, ms) => { assert.equal(ms, 1000); tick = callback; return callback; },
       clearInterval: callback => { if (tick === callback) tick = undefined; },
     }, value => { seconds = value; }, value => { selected = value; }, effect => { cleanup = effect(); });
@@ -89,10 +93,10 @@ function timerHarness() {
   return { start, advance: ms => { now += ms; tick?.(); }, get seconds() { return seconds; }, get selected() { return selected; } };
 }
 
-test('Respond returns after exactly 90 seconds, including delayed background timer callbacks', () => {
+test('Respond returns after exactly 45 seconds on the Stickney board, including delayed background timer callbacks', () => {
   const timer = timerHarness();
   timer.start('NEW');
-  timer.advance(89_000);
+  timer.advance(44_000);
   assert.equal(timer.seconds, 1);
   assert.equal(timer.selected, 'NEW');
   timer.advance(1000);
@@ -103,21 +107,21 @@ test('Respond returns after exactly 90 seconds, including delayed background tim
   assert.equal(timer.selected, '', 'a sleeping TV does not extend the alert on wake');
 });
 
-test('a distinct new call gets a fresh 90 seconds; Return now cancels the previous timer', () => {
+test('a distinct new call gets a fresh 45 seconds; Return now cancels the previous timer', () => {
   const timer = timerHarness();
   timer.start('FIRST');
-  timer.advance(60_000);
+  timer.advance(35_000);
   timer.start('SECOND');
   timer.advance(30_000);
   assert.equal(timer.selected, 'SECOND');
-  assert.equal(timer.seconds, 60);
-  timer.advance(60_000);
+  assert.equal(timer.seconds, 15);
+  timer.advance(15_000);
   assert.equal(timer.selected, '');
   timer.start('THIRD');
   timer.advance(10_000);
   timer.start('');
   timer.advance(100_000);
-  assert.equal(timer.seconds, 80, 'cleanup removed the dismissed alert timer');
+  assert.equal(timer.seconds, 35, 'cleanup removed the dismissed alert timer');
   assert.equal(timer.selected, '');
 });
 

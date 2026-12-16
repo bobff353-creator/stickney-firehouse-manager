@@ -2,6 +2,8 @@
 /* eslint-disable @next/next/no-img-element -- Chief Board photos are served from the portal's authenticated R2 route. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { WelcomePhoto } from "./welcome-photo";
+import type { NewMember } from "./staffing-rotation";
 import styles from "./chief-board-panel.module.css";
 import type { BoardOfficer } from "./board-officers";
 import type { BoardLinksSignal } from './board-links';
@@ -11,7 +13,7 @@ import { useOperationalUpdates } from './use-operational-updates';
 import { nextOperationalDeadline } from './operational-deadlines';
 
 type Attachment = { id: string; filename: string; contentType: string; sizeBytes: number; url: string };
-type ChiefItem = {
+export type ChiefItem = {
   id: string;
   itemType: "note" | "event";
   title: string;
@@ -27,7 +29,7 @@ type ChiefItem = {
   officerId?: string | null;
   officerName?: string;
 };
-type RiverGauge = {
+export type RiverGauge = {
   gaugeId: string; name: string; level: number; unit: string; category: string; validTime: string;
   actionStage: number | null; minorStage: number | null; moderateStage: number | null; majorStage: number | null;
   inService: boolean; serviceMessage: string; sourceUrl: string; hydrographUrl: string; retrievedAt: string;
@@ -53,18 +55,23 @@ function floodLabel(category: string) {
   return category.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export default function ChiefBoardPanel({ onBoardLinks, onBoardConfiguration, tvMode = false, manageRequest = 0 }: { onBoardLinks?: (signal: BoardLinksSignal) => void; onBoardConfiguration?: (signal: BoardConfigurationSignal) => void; tvMode?: boolean; manageRequest?: number }) {
+export type StationBulletins = { items: ChiefItem[]; river: RiverGauge | null; riverError: string; confirmed: boolean };
+export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLinks, onBoardConfiguration, tvMode = false, manageRequest = 0 }: { welcomeMembers?:NewMember[]; onStation?: (snapshot: StationBulletins) => void; onBoardLinks?: (signal: BoardLinksSignal) => void; onBoardConfiguration?: (signal: BoardConfigurationSignal) => void; tvMode?: boolean; manageRequest?: number }) {
   const [items, setItems] = useState<ChiefItem[]>([]);
+  const [confirmed, setConfirmed] = useState(false);
   const [river, setRiver] = useState<RiverGauge | null>(null);
   const [riverError, setRiverError] = useState("");
   const [canEdit, setCanEdit] = useState(false);
   const [officers, setOfficers] = useState<BoardOfficer[]>([]);
   const [current, setCurrent] = useState(0);
   const [draft, setDraft] = useState<typeof emptyDraft | null>(null);
+  const [welcome,setWelcome]=useState(false);
+  const [photoLoading,setPhotoLoading]=useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [message, setMessage] = useState("");
   const [readFailed, setReadFailed] = useState(true);
   const [saving, setSaving] = useState(false);
+  useEffect(() => { onStation?.({items, river, riverError, confirmed}); }, [items, river, riverError, confirmed, onStation]);
   const fileInput = useRef<HTMLInputElement>(null);
   const readRequest = useRef<AbortController | null>(null);
   const reloadRequested = useRef(false);
@@ -84,6 +91,8 @@ export default function ChiefBoardPanel({ onBoardLinks, onBoardConfiguration, tv
       const riverResult = await riverResponse.json() as RiverGauge & { error?: string };
       if (controller.signal.aborted) return;
       setReadFailed(!boardResponse.ok || !riverResponse.ok);
+      setConfirmed(boardResponse.ok);
+      if ([401, 403, 423].includes(boardResponse.status)) { setItems([]); setOfficers([]); setCanEdit(false); }
       if (result.boardLinks?.settings) linksRevision.current = result.boardLinks.settings.revision;
       if (result.boardConfiguration?.saved) configurationRevision.current = result.boardConfiguration.saved.revision;
       if ([401, 403].includes(boardResponse.status)) configurationRevision.current = null;
@@ -101,6 +110,7 @@ export default function ChiefBoardPanel({ onBoardLinks, onBoardConfiguration, tv
       } else setRiverError(riverResult.error || "Live river level is temporarily unavailable.");
     } catch {
       if (!controller.signal.aborted) {
+        setConfirmed(false);
         setReadFailed(true);
         onBoardLinks?.({ canEdit: false, confirmed: false, checkedAt: new Date().toISOString() });
         onBoardConfiguration?.({ canEdit: false, confirmed: false });
@@ -112,7 +122,7 @@ export default function ChiefBoardPanel({ onBoardLinks, onBoardConfiguration, tv
       if (reloadRequested.current && !controller.signal.aborted) { reloadRequested.current = false; reloadTimer.current = window.setTimeout(() => void loadSnapshot(), 0); }
     }
   }, [onBoardLinks, onBoardConfiguration]);
-  useEffect(() => { if (manageRequest && manageRequest !== openedManageRequest.current && canEdit) { openedManageRequest.current = manageRequest; setDraft({ ...emptyDraft }); setSelectedFiles([]); setMessage(''); } }, [manageRequest, canEdit]);
+  useEffect(() => { if (manageRequest && manageRequest !== openedManageRequest.current && canEdit) { openedManageRequest.current = manageRequest; setWelcome(false); setDraft({ ...emptyDraft }); setSelectedFiles([]); setMessage(''); } }, [manageRequest, canEdit]);
   useOperationalUpdates({ scope: 'board', sections: ['chief'], refresh: load, fallbackMs: 30_000, nextChangeAt: nextOperationalDeadline(items), readFailed });
   useEffect(() => {
     if (!onBoardLinks) return;
@@ -150,13 +160,14 @@ export default function ChiefBoardPanel({ onBoardLinks, onBoardConfiguration, tv
   }
 
   function editMemo(memo: ChiefItem) {
+    setWelcome(false);
     setDraft({ id: memo.id, itemType: "note", officerId: memo.officerId ?? "", officerName: memo.officerName ?? "", title: memo.title, body: memo.body, startsAt: "", endsAt: "", expiresAt: localDateTimeInput(memo.expiresAt) });
     setSelectedFiles([]);
   }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!draft || saving) return;
+    if (!draft || saving || photoLoading) return;
     setSaving(true);
     setMessage("");
     if (draft.id) {
@@ -215,7 +226,7 @@ export default function ChiefBoardPanel({ onBoardLinks, onBoardConfiguration, tv
   return <section className="board-panel chief-board-panel" aria-live="polite">
     <header>
       <div><h2>{riverActive ? "Des Plaines River · Lyons" : "Officer Notes & Events"}</h2><span>{current + 1} of {slideCount}</span></div>
-      {canEdit && !tvMode && <div className={styles.headerActions}>{memos.length > 0 && <button type="button" className={styles.editButton} onClick={() => editMemo(item?.itemType === "note" ? item : memos[0])}>Edit memo</button>}<button type="button" className="chief-add-button" aria-label="Add Officer Note or Event" onClick={() => { setDraft({ ...emptyDraft }); setMessage(""); setSelectedFiles([]); }}>+</button></div>}
+      {canEdit && !tvMode && <div className={styles.headerActions}>{memos.length > 0 && <button type="button" className={styles.editButton} onClick={() => editMemo(item?.itemType === "note" ? item : memos[0])}>Edit memo</button>}<button type="button" className="chief-add-button" aria-label="Add Officer Note or Event" onClick={() => { setWelcome(false); setDraft({ ...emptyDraft }); setMessage(""); setSelectedFiles([]); }}>+</button></div>}
     </header>
     <div className="chief-board-content">
       {riverActive ? river ? <article className={`river-gauge-slide ${river.category}`}>
@@ -249,8 +260,17 @@ export default function ChiefBoardPanel({ onBoardLinks, onBoardConfiguration, tv
     {draft && <div className="chief-editor-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) closeEditor(); }}>
       <form className="chief-editor" onSubmit={(event) => void save(event)}>
         <header><div><p>Administrator</p><h2>{draft.id ? "Edit Officer Note" : "Add Board Information"}</h2></div><button type="button" aria-label="Close" disabled={saving} onClick={closeEditor}>×</button></header>
-        {draft.id ? <label><span>Memo to edit</span><select value={draft.id} onChange={(event) => { const memo = memos.find((candidate) => candidate.id === event.target.value); if (memo) editMemo(memo); }}>{memos.map((memo) => <option value={memo.id} key={memo.id}>{memo.title}</option>)}</select></label> : <label><span>Information type</span><select value={draft.itemType} onChange={(event) => setDraft({ ...draft, itemType: event.target.value as "note" | "event", startsAt: "", endsAt: "", expiresAt: "" })}><option value="note">Officer Note</option><option value="event">Event</option></select></label>}
+        {draft.id ? <label><span>Memo to edit</span><select value={draft.id} onChange={(event) => { const memo = memos.find((candidate) => candidate.id === event.target.value); if (memo) editMemo(memo); }}>{memos.map((memo) => <option value={memo.id} key={memo.id}>{memo.title}</option>)}</select></label> : <label><span>Information type</span><select disabled={saving||photoLoading} value={welcome?'welcome':draft.itemType} onChange={event=>{
+          const type=event.target.value;
+          if((welcome||type==='welcome')&&selectedFiles.length&&!window.confirm('Remove the selected attachments and change post type?'))return;
+          if(welcome||type==='welcome')setSelectedFiles([]);
+          setWelcome(type==='welcome');
+          setDraft({...draft,itemType:type==='event'?'event':'note',startsAt:'',endsAt:'',expiresAt:''});
+        }}><option value="note">Officer Note</option>{welcomeMembers&&<option value="welcome">New member</option>}<option value="event">Event</option></select></label>}
         {draft.itemType === "note" && <label><span>Officer</span><select required={!draft.id || Boolean(memos.find((memo) => memo.id === draft.id)?.officerId)} value={draft.officerId} onChange={(event) => setDraft({ ...draft, officerId: event.target.value })}><option value="">{draft.id ? "Legacy note — no officer selected" : "Select an officer"}</option>{draft.officerId && !officers.some((officer) => officer.id === draft.officerId) && <option value={draft.officerId}>{draft.officerName || "Previously selected officer"} (retained)</option>}{officers.map((officer) => <option key={officer.id} value={officer.id}>{officer.name} — {officer.rank}</option>)}</select><small>The note displays this officer. The administrator who saves it remains recorded separately.</small></label>}
+        {welcome&&!draft.id&&<WelcomePhoto members={welcomeMembers||[]} file={selectedFiles[0]} disabled={saving||photoLoading} loading={setPhotoLoading}
+          choose={file=>setSelectedFiles(file?[file]:[])}
+          assign={name=>setDraft({...draft,title:name?('Welcome, '+name+'!').slice(0,80):'',body:draft.body||'Please introduce yourself and welcome our new teammate.'})}/>}
         {message && <p role="alert">{message}</p>}
         {draft.itemType === "event" ? <div className="chief-date-grid">
           <label><span>Event starts</span><input required type="datetime-local" value={draft.startsAt} onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })}/></label>
@@ -258,9 +278,9 @@ export default function ChiefBoardPanel({ onBoardLinks, onBoardConfiguration, tv
         </div> : <label><span>Show note until (optional)</span><input type="datetime-local" value={draft.expiresAt} onChange={(event) => setDraft({ ...draft, expiresAt: event.target.value })}/><small>Leave blank to keep the note on the board.</small></label>}
         <label><span>Title</span><input required maxLength={80} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder={draft.itemType === "event" ? "Example: Department training" : "Example: Message from the officer"}/></label>
         <label><span>Message</span><textarea required rows={6} maxLength={700} value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })}/></label>
-        {!draft.id ? <label><span>Attachments and photos (up to 5)</span><input ref={fileInput} type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,.pdf,.txt,.doc,.docx,.xls,.xlsx" onChange={(event) => setSelectedFiles(Array.from(event.target.files ?? []).slice(0, 5))}/><small>Each file can be up to 10 MB.</small></label> : <p className={styles.attachmentNotice}>Existing memo attachments stay connected when you save these changes.</p>}
-        {!!selectedFiles.length && <div className="chief-selected-files">{selectedFiles.map((file, index) => <div key={`${file.name}-${index}`}><span>{file.name}</span><small>{fileSize(file.size)}</small><button type="button" aria-label={`Remove ${file.name}`} onClick={() => { const next = selectedFiles.filter((_, fileIndex) => fileIndex !== index); setSelectedFiles(next); if (!next.length && fileInput.current) fileInput.current.value = ""; }}>×</button></div>)}</div>}
-        <footer><button type="button" disabled={saving} onClick={closeEditor}>Cancel</button><button type="submit" disabled={saving}>{saving ? "Saving…" : draft.id ? "Save Memo Changes" : draft.itemType === "event" ? "Add & Send Invites" : "Add to Board"}</button></footer>
+        {welcome ? null : !draft.id ? <label><span>Attachments and photos (up to 5)</span><input ref={fileInput} type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,.pdf,.txt,.doc,.docx,.xls,.xlsx" onChange={(event) => setSelectedFiles(Array.from(event.target.files ?? []).slice(0, 5))}/><small>Each file can be up to 10 MB.</small></label> : <p className={styles.attachmentNotice}>Existing memo attachments stay connected when you save these changes.</p>}
+        {!welcome && !!selectedFiles.length && <div className="chief-selected-files">{selectedFiles.map((file, index) => <div key={`${file.name}-${index}`}><span>{file.name}</span><small>{fileSize(file.size)}</small><button type="button" aria-label={`Remove ${file.name}`} onClick={() => { const next = selectedFiles.filter((_, fileIndex) => fileIndex !== index); setSelectedFiles(next); if (!next.length && fileInput.current) fileInput.current.value = ""; }}>×</button></div>)}</div>}
+        <footer><button type="button" disabled={saving} onClick={closeEditor}>Cancel</button><button type="submit" disabled={saving||photoLoading}>{photoLoading?'Checking photo…':saving ? "Saving…" : draft.id ? "Save Memo Changes" : draft.itemType === "event" ? "Add & Send Invites" : "Add to Board"}</button></footer>
       </form>
     </div>}
   </section>;

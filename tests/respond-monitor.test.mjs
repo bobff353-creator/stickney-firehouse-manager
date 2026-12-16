@@ -8,7 +8,10 @@ const css = readFileSync('app/respond-monitor.css', 'utf8');
 
 test('full-screen control is available in loading, error, map, and active-call views', () => {
   assert.equal((respond.match(/\{monitorExit\}/g) ?? []).length, 4);
-  assert.match(respond, /monitorMode \? <RespondMonitorExit/);
+  assert.match(respond, /monitorMode && !boardTakeover \? <RespondMonitorExit/);
+  const shell = readFileSync('app/payroll-app.tsx','utf8');
+  assert.match(shell, /onClick=\{\(\) => setRespondAlertCallId\(""\)\}>Return now<\/button>/);
+  assert.match(shell, /boardTakeover=\{stationBoard\}/);
   assert.match(exit, /aria-label="Exit full-screen Respond"/);
   assert.match(exit, /onClick=\{onExit\}/);
   assert.match(respond, /document\.exitFullscreen\(\)/);

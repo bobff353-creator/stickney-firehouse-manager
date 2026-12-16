@@ -5,6 +5,9 @@ import SmartAlerts from '../../app/smart-alerts';
 import '../../app/globals.css';
 import '../../app/mobile-usability.css';
 import '../../app/portal-usability.css';
+import '../../app/operations-bento.css';
+import '../../app/portal-layout.css';
+import '../../app/readability.css';
 type Audit = { requests: string[]; errors: string[]; unchanged: number; incoming: boolean; alerts: number; holdFeeds: boolean };
 declare global { interface Window { boardFeedAudit: Audit } }
 const parameters = new URLSearchParams(location.search);
@@ -22,12 +25,19 @@ window.fetch = async (input, init) => {
   audit.requests.push(url.pathname + url.search);
   if(parameters.has('configuration') && (url.pathname === '/api/board-configuration' || url.pathname.startsWith('/__configuration-') || url.pathname.startsWith('/__links-'))) return nativeFetch(input, { ...init, headers: { ...init?.headers, 'x-fixture-role': parameters.has('member') ? 'member' : 'admin' } });
   if(parameters.has('configuration') && url.pathname === '/api/permissions') return Response.json({ viewerPermissions: ['operations_board.view', ...(parameters.has('member') ? [] : ['settings.manage'])], revision:'fixture', identity:'fixture@example.invalid' });
+  if(parameters.has('station') && url.pathname==='/api/employee-photo/test0')return nativeFetch('/stickney-fd-patch.png');
   if(parameters.has('configuration') && url.pathname === '/api/chief-board') {
+    if(parameters.has('station') && init?.method==='POST') {
+      const form=init.body as FormData;
+      const file=form.get('attachments');
+      if(form.get('itemType')!=='note'||!(file instanceof File)||!file.size) return Response.json({error:'Invalid isolated note'},{status:400});
+      return Response.json({error:'Isolated save failure. No message sent.'},{status:503});
+    }
     const boardConfiguration = await nativeFetch('/__configuration-state').then(r => r.json());
     if(url.searchParams.get('configuration-revision') === boardConfiguration.saved.revision) delete boardConfiguration.saved;
     const boardLinks = await nativeFetch('/__links-state').then(r => r.json());
     boardLinks.canEdit = !parameters.has('member'); boardConfiguration.canEdit = boardLinks.canEdit;
-    return Response.json({ items: [], officers: [], canEdit: boardLinks.canEdit, boardLinks, boardConfiguration });
+    return Response.json({ items: [], officers: parameters.has('station')?[{id:'off1',name:'Fixture Officer',rank:'Lieutenant'}]:[], canEdit: boardLinks.canEdit, boardLinks, boardConfiguration });
   }
   if(parameters.has('links') && url.pathname.startsWith('/__links-')) return nativeFetch(input, init);
   if(parameters.has('training') && (url.pathname === '/api/training-import' || url.pathname.startsWith('/__training-'))) return nativeFetch(input, { ...init, headers: { ...init?.headers, 'x-fixture-role': parameters.has('member') ? 'member' : 'admin' } });
@@ -64,6 +74,12 @@ window.fetch = async (input, init) => {
     '/api/alerts': { alerts: [{id:'fixture-alert',severity:'info',category:'LOCAL TEST',title:'Fixture attention item',detail:'Not an operational alert',page:'Daily Log'}] },
     '/api/push/subscriptions': {configured:false,publicKey:''},
   };
+  if(parameters.has('station')){
+    const crew=Array.from({length:parameters.has('busy')?9:4},(_,i)=>({employeeId:'test'+i,name:'Fixture member '+i,rank:'Firefighter / EMT',timeIn:'0600',timeOut:'1200',actingOfficer:0}));
+    Object.assign(payloads['/api/dashboard'] as object,{onDuty:crew,staffingSource:'daily_log',officerInCharge:crew[0].name,staffing:{required:4,complete:true,filled:crew.length},fleetIssuesAvailable:true,newMembers:[{id:'test0',name:'Fixture Member',rank:'Firefighter',startDate:'2026-12-10',photoUpdatedAt:'fixture'}],roadClosures:parameters.has('busy')?[{roadName:'Fixture Road',reason:'Local test',path:[]}]:[]});
+    Object.assign(payloads['/api/suite-context'] as object,{apparatus:crew.map((x,i)=>({id:x.employeeId,unitNumber:'T'+i,name:'Test',status:'In Service'}))});
+    Object.assign(payloads['/api/daily-duties'] as object,{dailyConfirmed:true,weeklyConfirmed:true,currentDuty:{shiftKey:'morning',duty:'Fixture station duty'},dailyFleetChecks:crew.map((x,i)=>({apparatusId:x.employeeId,unit:'Test '+i,checkType:'daily',startTime:'0600',endTime:'0900',status:'pending'}))});
+  }
   if (url.pathname === '/api/live-operations') {
     const result = Object.fromEntries([['dashboard','/api/dashboard'],['duties','/api/daily-duties'],['fleet','/api/suite-context']].map(([key,path]) => [key,{ok:true,status:200,payload:payloads[path]}]));
     // The actual route's hash/delta behavior is covered by live-economy tests.
@@ -77,8 +93,8 @@ window.fetch = async (input, init) => {
 function PreviewBoard() {
   const [tvMode, setTvMode] = React.useState(tv);
   const [fixtureMessage, setFixtureMessage] = React.useState('');
-  if(parameters.has('configuration')) return <>{tvMode && <style>{`#root > p, #root > aside { display:none } body { padding:0!important; margin:0!important; max-width:none!important }`}</style>}{!tvMode && <><p>FICTIONAL LOCAL TEST · no production data</p><button onClick={() => void nativeFetch('/__links-fail-next').then(() => setFixtureMessage('Next database save will fail'))}>Simulate failed save</button><span role="status">{fixtureMessage}</span></>}<main className={tvMode ? 'tv-shell' : ''}><OperationsBoard tvMode={tvMode} onTvModeChange={setTvMode}/></main></>;
-  return <><button style={{position:'fixed',bottom:2,right:2,zIndex:2147483647}} onClick={() => setTvMode(value => !value)}>Toggle local TV layout</button><main className={tvMode ? 'tv-shell' : ''}><section className="workspace">{parameters.has('alerts') && !tvMode && <SmartAlerts icon={<span>Notifications</span>} onNavigate={() => {}}/>}<OperationsBoard tvMode={tvMode} onTvModeChange={setTvMode} onNewActiveCall={() => { audit.alerts++; }} /></section></main></>;
+  if(parameters.has('configuration')) return <>{tvMode && <style>{`#root > p, #root > aside { display:none } body { padding:0!important; margin:0!important; max-width:none!important }`}</style>}{!tvMode && <><p>FICTIONAL LOCAL TEST · no production data</p><button onClick={() => void nativeFetch('/__links-fail-next').then(() => setFixtureMessage('Next database save will fail'))}>Simulate failed save</button><span role="status">{fixtureMessage}</span></>}<main className={tvMode ? 'tv-shell' : ''}><OperationsBoard stationBoard={parameters.has('station')} tvMode={tvMode} onTvModeChange={setTvMode}/></main></>;
+  return <><button style={{position:'fixed',bottom:2,right:2,zIndex:2147483647}} onClick={() => setTvMode(value => !value)}>Toggle local TV layout</button><main className={tvMode ? 'tv-shell' : ''}><section className="workspace">{parameters.has('alerts') && !tvMode && <SmartAlerts icon={<span>Notifications</span>} onNavigate={() => {}}/>}<OperationsBoard stationBoard={parameters.has('station')} tvMode={tvMode} onTvModeChange={setTvMode} onNewActiveCall={() => { audit.alerts++; }} /></section></main></>;
 }
 function AuditControls() {
   const [stats,setStats]=React.useState('');

@@ -1,6 +1,11 @@
 "use client";
 import { operationalStatusLabel } from "./workflow-status";
 import './board-configuration.css';
+import type { OperationsReadiness } from './operations-readiness';
+import StationBoard from './station-board';
+import type { StationBulletins } from './chief-board-panel';
+import type { SchedulePayload } from './staffing-rotation';
+import { STICKNEY_BOARD_SECONDS, RESPOND_ALERT_DURATION_SECONDS } from './respond-device';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatEmployeeName } from "./employee-names";
@@ -24,7 +29,7 @@ import { createConditionalJsonReader } from './conditional-json-reader';
 import { synchronizedSlide } from './board-sync-clock';
 import BoardFatalities, { type UsfaData } from './board-fatalities';
 import dynamic from 'next/dynamic';
-const BoardManager = dynamic(() => import('./board-manager'));
+import BoardManager from './board-manager';
 import { announcementIsActive, boardSlideAt, defaultBoardConfiguration, type BoardConfiguration, type BoardConfigurationSignal } from './board-configuration';
 const StationReadiness = dynamic(() => import('./station-readiness'));
 import { BoardEquipmentSummary } from './board-equipment-summary';
@@ -35,19 +40,19 @@ import { normalizeFleetApparatusName } from './respond-device';
 import type { OperationalSection } from './operational-signals';
 
 type BoardRoadClosure = { id:string;roadName:string;reason:string;path:Array<{lat:number;lng:number}>;detourLatitude:number|null;detourLongitude:number|null;startedAt:string;expectedClearAt:string|null };
-type BoardData = { asOf: string; currentShift: string; onDuty: StaffingPerson[]; newMembers: NewMember[]; officerInCharge: string | null; staffing: { filled: number; required: number; complete: boolean }; equipmentIssues: Array<{ id?: string; item: string; status: string; detail: string }>; activeCalls: Array<{ reportNumber: string; timeOut: string; respondingUnits: string; address: string; callType: string; narrative?: string; source?: string }>; apparatus: Array<{ unit: string; status: string }>; roadClosures:BoardRoadClosure[]; error?: string };
-type CurrentDuty = { dayOfWeek: number; shiftKey: "morning" | "afternoon" | "night"; duty: string; fleetChecks?: Array<{ apparatusId: string; unit: string; checkType: "daily" | "weekly" | "inventory" | "air_pack" | "drug"; startTime: string; endTime: string; status: "pending" | "in_progress" | "completed" | "not_needed" }> };
-type DailyFleetCheck = { apparatusId: string; unit: string; checkType: "daily" | "weekly" | "inventory" | "air_pack" | "drug"; startTime: string; endTime: string; status: "pending" | "in_progress"; startedAt: string | null };
-type CloseCallReport = { title: string; url: string; publishedAt: string; excerpt: string };
+export type BoardData = { fleetConfirmed?: boolean; staffingSource?: 'daily_log' | 'department_schedule'; fleetIssuesAvailable?: boolean; asOf: string; currentShift: string; onDuty: StaffingPerson[]; newMembers: NewMember[]; officerInCharge: string | null; staffing: { filled: number; required: number; complete: boolean }; equipmentIssues: Array<{ id?: string; item: string; status: string; detail: string }>; activeCalls: Array<{ reportNumber: string; timeOut: string; respondingUnits: string; address: string; callType: string; narrative?: string; source?: string }>; apparatus: Array<{ unit: string; status: string }>; roadClosures:BoardRoadClosure[]; error?: string };
+export type CurrentDuty = { dayOfWeek: number; shiftKey: "morning" | "afternoon" | "night"; duty: string; fleetChecks?: Array<{ apparatusId: string; unit: string; checkType: "daily" | "weekly" | "inventory" | "air_pack" | "drug"; startTime: string; endTime: string; status: "pending" | "in_progress" | "completed" | "not_needed" }> };
+export type DailyFleetCheck = { apparatusId: string; unit: string; checkType: "daily" | "weekly" | "inventory" | "air_pack" | "drug"; startTime: string; endTime: string; status: "pending" | "in_progress"; startedAt: string | null };
+export type CloseCallReport = { title: string; url: string; publishedAt: string; excerpt: string };
 type WeatherDay = { date: string; condition: string; high: number; low: number; precipitationChance: number; windGust: number };
 type WeatherHour = { time: string; condition: string; temperature: number; precipitationChance: number; windSpeed: number };
-type WeatherData = { location: string; days: WeatherDay[]; hours?: WeatherHour[]; source?: string; detailUrl?: string };
+export type WeatherData = { location: string; days: WeatherDay[]; hours?: WeatherHour[]; source?: string; detailUrl?: string };
 type FleetApparatus = { id:string; unitNumber:string; name:string; status:string };
 type TrainingCourse = { title: string; dates: string; startDate: string; endDate: string; location: string; detail: string; url: string };
-type TrainingProvider = { name: string; shortName: string; sourceUrl: string; checked: string; courses: TrainingCourse[]; error?: string };
+export type TrainingProvider = { name: string; shortName: string; sourceUrl: string; checked: string; courses: TrainingCourse[]; error?: string };
 type WakeLockHandle = { release: () => Promise<void>; addEventListener: (type: "release", listener: () => void) => void };
 type JsonResponse<T> = { ok: boolean; status: number; payload: T | null };
-type BoardBundle = { dashboard?: JsonResponse<BoardData & { nextChangeAt?: number }>; duties?: JsonResponse<{ currentDuty?: CurrentDuty | null; dailyFleetChecks?: DailyFleetCheck[] }>; fleet?: JsonResponse<{ apparatus?: FleetApparatus[] }>; error?: string };
+type BoardBundle = { dashboard?: JsonResponse<BoardData & { nextChangeAt?: number }>; duties?: JsonResponse<{ currentDuty?: CurrentDuty | null; dailyFleetChecks?: DailyFleetCheck[]; dailyConfirmed?: boolean; weeklyConfirmed?: boolean }>; fleet?: JsonResponse<{ apparatus?: FleetApparatus[] }>; error?: string };
 type Rotation = "equipment" | "duty" | "news" | "fatalities" | "romeoville" | "ifsi" | "nipsta";
 type HeaderRotation = "title" | "today" | "hourly" | "tomorrow";
 const headerRotationOrder: HeaderRotation[] = ["title", "today", "hourly", "tomorrow"];
@@ -85,7 +90,12 @@ function TrainingCourses({ provider, today }: { provider: TrainingProvider; toda
   </div>;
 }
 
-export default function OperationsBoard({ canManageRespondDevices = false, tvMode: stationTvMode = false, onTvModeChange, onNewActiveCall }: { canManageRespondDevices?: boolean; tvMode?: boolean; onTvModeChange?: (enabled: boolean) => void; onNewActiveCall?: (call: BoardData["activeCalls"][number]) => void }) {
+export default function OperationsBoard({ stationBoard = false, canManageRespondDevices = false, tvMode: stationTvMode = false, onTvModeChange, onNewActiveCall }: { stationBoard?: boolean; canManageRespondDevices?: boolean; tvMode?: boolean; onTvModeChange?: (enabled: boolean) => void; onNewActiveCall?: (call: BoardData["activeCalls"][number]) => void }) {
+  const [details, setDetails] = useState(false);
+  const [bulletins, setBulletins] = useState<StationBulletins | null>(null);
+  const [schedule, setSchedule] = useState<SchedulePayload | null>(null);
+  const [readiness, setReadiness] = useState<OperationsReadiness|null>(null);
+  const [checkSources, setCheckSources] = useState({ daily: false, weekly: false });
   const [managerOpen, setManagerOpen] = useState(false);
   const [configuration, setConfiguration] = useState(defaultBoardConfiguration);
   const [configurationConfirmed, setConfigurationConfirmed] = useState(false);
@@ -93,6 +103,7 @@ export default function OperationsBoard({ canManageRespondDevices = false, tvMod
   const [manageNotesRequest, setManageNotesRequest] = useState(0);
   const activeConfiguration = previewConfiguration ?? configuration;
   const tvMode = stationTvMode || Boolean(previewConfiguration);
+  const stationView = stationBoard && (tvMode || !details);
   const receiveConfiguration = useCallback((signal: BoardConfigurationSignal) => {
     setConfigurationConfirmed(signal.confirmed);
     if (signal.confirmed && !signal.canEdit) { setManagerOpen(false); setPreviewConfiguration(null); }
@@ -204,7 +215,7 @@ export default function OperationsBoard({ canManageRespondDevices = false, tvMod
       if (controller.signal.aborted) return;
       if ([dashboard, dutiesResult, fleetResult].some(result => [401, 403, 423].includes(result.status))) {
         confirmedBundle.current = {};
-        setData(null); setCurrentDuty(null); setDailyFleetChecks([]); setLastRefresh(null);
+        setData(null); setCheckSources({daily:false,weekly:false}); setCurrentDuty(null); setDailyFleetChecks([]); setLastRefresh(null);
         setError("Live Operations access could not be confirmed. Rechecking your permissions.");
         void refreshPermissions();
         return;
@@ -221,7 +232,7 @@ export default function OperationsBoard({ canManageRespondDevices = false, tvMod
         const newCalls = result.activeCalls.filter((call) => call.reportNumber && !seenCallIdsRef.current?.has(call.reportNumber));
         if (newCalls.length && alertEnabledRef.current) void playAlert();
         // Offer every new call so an apparatus filter can select its eligible
-        // one. Newest comes last and receives the full 90-second takeover.
+        // one. Newest comes last and receives the full configured takeover.
         for (const newCall of [...newCalls].reverse()) onNewActiveCallRef.current?.(newCall);
         incomingIds.forEach((id) => seenCallIdsRef.current?.add(id));
       } else {
@@ -232,9 +243,10 @@ export default function OperationsBoard({ canManageRespondDevices = false, tvMod
         unit: unit.unitNumber || unit.name,
         status: committed.has(normalizeFleetApparatusName(unit.unitNumber)) ? "Committed to call" : unit.status.toLowerCase().replaceAll(/[\s_-]/g, "") === "inservice" ? "Available" : operationalStatusLabel(unit.status),
       }));
-      setData({ ...result, apparatus: fleetStatuses.length ? fleetStatuses : result.apparatus });
+      setData({ ...result, apparatus: fleetStatuses.length || stationBoard ? fleetStatuses : result.apparatus, fleetConfirmed: fleetResult.ok && Array.isArray(fleetResult.payload?.apparatus) });
       setLastRefresh(new Date());
       setError([dashboard, dutiesResult, fleetResult].every(part => part.ok) ? '' : 'Some board information could not refresh. Retrying the last confirmed information.');
+      setCheckSources({ daily: dutiesResult.ok && dutiesResult.payload?.dailyConfirmed === true, weekly: dutiesResult.ok && dutiesResult.payload?.weeklyConfirmed === true });
       if (dutiesResult.ok && dutiesResult.payload) {
         setCurrentDuty(dutiesResult.payload.currentDuty ?? null);
         setDailyFleetChecks(dutiesResult.payload.dailyFleetChecks ?? []);
@@ -248,7 +260,7 @@ export default function OperationsBoard({ canManageRespondDevices = false, tvMod
       if (loadControllerRef.current === controller) loadControllerRef.current = null;
       if (reloadRequested.current && !controller.signal.aborted) { reloadRequested.current = false; reloadTimer.current = window.setTimeout(() => void loadSnapshot(), 0); }
     }
-  }, [playAlert]);
+  }, [playAlert, stationBoard]);
   const liveConnected = useOperationalUpdates({ scope: 'board', sections: ['dashboard', 'duties', 'fleet'], refresh: load, fallbackMs: 30_000, nextChangeAt, readFailed: Boolean(error) || !data });
   useEffect(() => { onNewActiveCallRef.current = onNewActiveCall; }, [onNewActiveCall]);
   useEffect(() => onOperationalPush(() => void load()), [load]);
@@ -371,9 +383,24 @@ export default function OperationsBoard({ canManageRespondDevices = false, tvMod
     setAlertTone(selected);
     window.localStorage.setItem("stickney-call-alert-tone", selected);
   }
-  return <section className={`operations-board${!data ? " board-loading" : ""}${tvMode ? " tv-display" : ""}${previewConfiguration ? ' board-configuration-preview' : ''}${announcementIsActive(activeConfiguration, clock.getTime()) ? ' has-board-announcement' : ''}`}>
+  return <section className={`operations-board${stationView ? " station-view" : ""}${!data ? " board-loading" : ""}${tvMode ? " tv-display" : ""}${previewConfiguration ? ' board-configuration-preview' : ''}${announcementIsActive(activeConfiguration, clock.getTime()) ? ' has-board-announcement' : ''}`}>
     {tvMode && <button type="button" className={`board-exit-tv${tvExitVisible ? " is-visible" : ""}`} onClick={() => void exitTvMode()} aria-label="Exit full-screen TV mode and return to the portal"><span aria-hidden="true">×</span> Exit full screen</button>}
+    {stationView && <StationBoard
+      readiness={readiness} urgency={dailyChecksNeedAttention ? dailyCheckUrgency === 'overdue' ? 'Overdue' : 'Due now' : ''}
+      data={data} duty={currentDuty} daily={dailyFleetChecks} sources={checkSources}
+      schedule={schedule} bulletins={bulletins} config={activeConfiguration} confirmed={configurationConfirmed || Boolean(previewConfiguration)}
+      weather={weather} news={displayedNews} providers={trainingProviders} memorial={fatalities}
+      weatherLabel={savedFeedLabel(informational.feeds.weather, informational.unconfirmed.weather)}
+      memorialLabel={savedFeedLabel(informational.feeds.usfa, informational.unconfirmed.bulletins)}
+      newsLabel={savedFeedLabel(informational.feeds.close_calls, informational.unconfirmed.bulletins)}
+      clock={clock} today={today} next={next} delayed={feedDegraded} connected={liveConnected} lastRefresh={lastRefresh}
+      retry={() => void load()} error={error} paused={rotationPaused} togglePause={() => setRotationPaused(value => !value)}
+      tv={tvMode} preview={!!previewConfiguration} onDetails={() => setDetails(true)}
+      enter={() => void enterTvMode()} manage={boardLinks.canEdit ? () => setManagerOpen(true) : undefined}
+      sound={() => setAlertPanelOpen(value => !value)} alertEnabled={alertEnabled}
+    />}
     <div className="board-display-controls">
+      {stationBoard && !stationView && <button type="button" onClick={() => { setDetails(false); setAlertPanelOpen(false); setRotationPaused(false); }}>Back to station board</button>}
       {boardLinks.canEdit && !tvMode && <button type="button" className={linkStyles.editButton} onClick={() => setManagerOpen(true)}>Manage Live Ops Board</button>}
       {alertPanelOpen && <div className="call-alert-settings"><strong>New-call sound</strong><label><span>Alert tone</span><select value={alertTone} onChange={(event) => selectAlertTone(event.target.value)}>{alertTones.map((tone) => <option value={tone.id} key={tone.id}>{tone.label}</option>)}</select></label><div><button type="button" onClick={() => void playAlert(alertTone)}>Preview</button><button type="button" className={alertEnabled ? "enabled" : ""} onClick={() => void toggleCallAlerts()}>{alertEnabled ? "Disable alerts" : "Enable call alerts"}</button></div><small>Saved on this TV. Sounds only for newly received call numbers.</small></div>}
       <div className="board-control-buttons"><span className={`board-heartbeat ${feedDegraded?"degraded":""}`}><i/>{feedDegraded?"Feed delayed · reconnecting":liveConnected?'Live · updates on changes':`Backup updates · checked ${lastRefresh?.toLocaleTimeString([],{hour:"numeric",minute:"2-digit",second:"2-digit"})}`}</span><button type="button" onClick={()=>setRotationPaused((current)=>!current)}>{rotationPaused?"Resume rotation":"Pause rotation"}</button><button type="button" onClick={() => setAlertPanelOpen((open) => !open)} aria-expanded={alertPanelOpen}>Call sound: {alertEnabled ? "On" : "Off"}</button>{tvMode
@@ -385,8 +412,8 @@ export default function OperationsBoard({ canManageRespondDevices = false, tvMod
     {Boolean(data?.roadClosures?.length)&&<section className="board-road-closures" aria-label="Active road closures"><header><span>ROAD OUT OF SERVICE</span><strong>{data!.roadClosures.length} active</strong></header><div>{data!.roadClosures.map((closure)=>{const detourUrl=boardDetourUrl(closure);return <article key={closure.id}><div><h2>{closure.roadName}</h2><p>{closure.reason||"Department road closure"}</p><small>Expected clear: {boardClosureTime(closure.expectedClearAt)}</small></div>{detourUrl?<a href={detourUrl} target="_blank" rel="noreferrer">OPEN DETOUR ↗</a>:<small>No bypass provided</small>}</article>;})}</div></section>}
     <div className="board-summary"><article className={data?.staffing.complete ? "clear" : "warning"}><span>Staffing</span><strong>{data?.staffing.filled ?? "—"} / {data?.staffing.required ?? "—"}</strong><small>{!data ? "Staffing not confirmed" : data.staffing.complete ? "Crew and officer sign-in recorded" : data.staffing.filled >= data.staffing.required ? "Officer sign-in not confirmed" : "Crew coverage needs attention"}</small></article><article className={data?.officerInCharge ? "clear" : "warning"}><span>Officer in charge</span><strong>{!data ? "Not confirmed" : data.officerInCharge ? displayName(data.officerInCharge) : "Not signed in"}</strong><small>Current shift command</small></article><BoardActiveCalls calls={data?.activeCalls ?? []} tvMode={tvMode} now={clock.getTime()} confirmed={Boolean(data)} /><article><span>Next shift change</span><strong>{next.label}</strong><small>In {next.remaining}</small></article></div>
     {linkMessage && !tvMode && <p role="status">{linkMessage}</p>}
-    <div className="board-grid redesigned"><ChiefBoardPanel onBoardLinks={receiveBoardLinks} onBoardConfiguration={receiveConfiguration} tvMode={tvMode} manageRequest={manageNotesRequest}/>
-      <StaffingRotation mode="board" onDuty={data?.onDuty ?? []} newMembers={data?.newMembers ?? []} tvMode={tvMode} />
+    <div className="board-grid redesigned"><ChiefBoardPanel onBoardLinks={receiveBoardLinks} onStation={stationBoard ? setBulletins : undefined} welcomeMembers={stationBoard ? data?.newMembers : undefined} onBoardConfiguration={receiveConfiguration} tvMode={tvMode} manageRequest={manageNotesRequest}/>
+      <StaffingRotation onStationSchedule={stationBoard ? setSchedule : undefined} mode="board" onDuty={data?.onDuty ?? []} newMembers={data?.newMembers ?? []} tvMode={tvMode} />
       <section className={`board-panel equipment rotating-panel ${linkStyles.panel} ${rotation}${rotation === "duty" && dailyChecksNeedAttention ? " daily-check-alert" : ""}`} aria-live="polite">
         <header>
           <h2>{rotation === "equipment" ? activeConfiguration.template === "readiness" ? "Operations readiness" : "Equipment issues" : rotation === "duty" ? dailyFleetChecks.length ? "Scheduled apparatus checks" : "Current daily duty" : boardLinks.settings.sections[rotation].title}</h2>
@@ -397,7 +424,7 @@ export default function OperationsBoard({ canManageRespondDevices = false, tvMod
         </header>
         {!tvMode && <label className={linkStyles.picker}>Show section<select value={rotation} onChange={event => { setRotation(event.target.value as Rotation); setRotationPaused(true); }}><option value="equipment">Equipment issues</option><option value="duty">Apparatus checks & daily duty</option>{boardLinkSections.map(section => <option key={section.id} value={section.id}>{boardLinks.settings.sections[section.id].title}</option>)}</select></label>}
         <div className="rotation-content">
-          <div className="rotation-slide" hidden={rotation !== "equipment"}>{activeConfiguration.template === "readiness" ? <StationReadiness issues={data?.equipmentIssues || []} reportsDelayed={feedDegraded} /> : data?.equipmentIssues.length ? data.equipmentIssues.map((issue) => <article key={issue.id || issue.item}><b>{issue.item}</b><strong>{operationalStatusLabel(issue.status)}</strong><p>{issue.detail || "No details entered"}</p></article>) : tvMode || !data ? <BoardEquipmentSummary apparatus={data?.apparatus} confirmedAt={lastRefresh?.toISOString() ?? null} delayed={feedDegraded}/> : <p className="board-empty clear">✓ No equipment issues reported</p>}</div>
+          <div className="rotation-slide" hidden={rotation !== "equipment"}>{activeConfiguration.template === "readiness" ? <StationReadiness onSummary={stationBoard ? setReadiness : undefined} issues={data?.equipmentIssues || []} reportsDelayed={feedDegraded} /> : data?.equipmentIssues.length ? data.equipmentIssues.map((issue) => <article key={issue.id || issue.item}><b>{issue.item}</b><strong>{operationalStatusLabel(issue.status)}</strong><p>{issue.detail || "No details entered"}</p></article>) : tvMode || !data ? <BoardEquipmentSummary apparatus={data?.apparatus} confirmedAt={lastRefresh?.toISOString() ?? null} delayed={feedDegraded}/> : <p className="board-empty clear">✓ No equipment issues reported</p>}</div>
           <div className="rotation-slide" hidden={rotation !== "duty"}>{dailyFleetChecks.length || currentDuty ? <article className={`current-duty-card${dailyChecksNeedAttention ? " daily-check-alert" : ""}`}><span>{dailyFleetChecks.length ? dailyCheckUrgency === "overdue" ? "OVERDUE" : dailyCheckUrgency === "due_soon" ? "DUE NOW" : "SCHEDULED CHECKS" : "NOW"}</span><b>{dailyFleetChecks.length ? "Required apparatus and inventory checks" : `${currentDuty?.shiftKey[0].toUpperCase()}${currentDuty?.shiftKey.slice(1)} duty`}</b>{currentDuty?.duty ? <p>{currentDuty.duty}</p> : dailyFleetChecks.length ? <p>Complete each scheduled check in its administrator-set window. Finished checks clear automatically.</p> : null}{dailyFleetChecks.length ? <div className="board-duty-checks daily">{dailyFleetChecks.map((check) => <a key={`${check.apparatusId}-${check.checkType}`} href={`/inventory?apparatus=${encodeURIComponent(check.apparatusId)}&check=${encodeURIComponent(check.checkType)}`}><b>{check.unit} · {(check.checkType === "drug" ? "drug inventory" : check.checkType.replaceAll("_", " ") )}</b><span>{check.status === "in_progress" ? "↻ Resume check" : "Start check"} · {check.startTime}–{check.endTime}</span></a>)}</div> : null}{weeklyChecksCompleted ? <p className="board-duty-complete">✓ Today&apos;s scheduled checks are completed or not needed.</p> : null}</article> : <p className="board-empty">No duty is entered for the current shift.</p>}</div>
           <div className="rotation-slide" hidden={rotation !== "news"}>{displayedNews.length ? <div className="close-call-list">{displayedNews.map((report) => <a href={report.url} target="_blank" rel="noreferrer" key={report.url} aria-label={`${report.title}. Open the full Firefighter Close Calls report.`}><time><span>Posted</span>{new Date(report.publishedAt).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric" })}</time><div><span className="close-call-kicker">Incident report</span><strong>{report.title}</strong>{report.excerpt && <p>{report.excerpt}</p>}<small>Read the complete report <b aria-hidden="true">↗</b></small></div></a>)}</div> : <p className="board-empty">Latest reports are temporarily unavailable.</p>}</div>
           <div className="rotation-slide" hidden={rotation !== "fatalities"}><BoardFatalities data={fatalities} tvMode={tvMode} active={rotation === "fatalities"} updatedLabel={savedFeedLabel(informational.feeds.usfa, informational.unconfirmed.bulletins)}/></div>
@@ -406,17 +433,17 @@ export default function OperationsBoard({ canManageRespondDevices = false, tvMod
         </div>
       </section></div>
     <section className="board-panel apparatus apparatus-wide"><header><h2>Apparatus status</h2><span className={dailyChecksNeedAttention || Boolean(data?.equipmentIssues.length) ? "board-attention" : ""}>{feedDegraded ? "Last confirmed information · update delayed" : `${data?.equipmentIssues.length ?? 0} equipment issues · ${dailyFleetChecks.length} pending checks${dailyCheckUrgency === "overdue" ? " · OVERDUE" : ""}`}</span></header><div>{data?.apparatus.map((unit) => <article className={unit.status === "Committed to call" ? "committed" : unit.status === "Available" ? "available" : "unknown"} key={unit.unit}><b>Unit {unit.unit}</b><span>{unit.status}</span></article>)}</div><p className="board-source-note">Fleet status with active CAD commitment shown in red.</p></section>
-    {linkEditor && <BoardLinksEditor initialSection={linkEditor} canEdit={boardLinks.canEdit} onClose={() => setLinkEditor(null)} onSaved={(signal, section) => { receiveBoardLinks(signal); setRotation(section); setRotationPaused(true); setLinkMessage('Links saved. This board shows the saved section; other boards receive it on their next board refresh. Select Resume rotation when ready.'); }}/>}
-    {trainingEditor && <TrainingSourceEditor initial={trainingEditor} canEdit={boardLinks.canEdit} onClose={() => setTrainingEditor(null)} onEditLinks={id => { setTrainingEditor(null); setLinkEditor(id); }} onSaved={(signal, id) => { receiveBoardLinks(signal); setRotation(id); setRotationPaused(true); setLinkMessage('Classes saved. Other boards receive the update on their existing refresh. Select Resume rotation when ready.'); }}/>}
+    {linkEditor && <BoardLinksEditor initialSection={linkEditor} canEdit={boardLinks.canEdit} onClose={() => setLinkEditor(null)} onSaved={(signal, section) => { receiveBoardLinks(signal); setDetails(true); setRotation(section); setRotationPaused(true); setLinkMessage('Links saved. This board shows the saved section; other boards receive it on their next board refresh. Select Resume rotation when ready.'); }}/>}
+    {trainingEditor && <TrainingSourceEditor initial={trainingEditor} canEdit={boardLinks.canEdit} onClose={() => setTrainingEditor(null)} onEditLinks={id => { setTrainingEditor(null); setLinkEditor(id); }} onSaved={(signal, id) => { receiveBoardLinks(signal); setDetails(true); setRotation(id); setRotationPaused(true); setLinkMessage('Classes saved. Other boards receive the update on their existing refresh. Select Resume rotation when ready.'); }}/>}
     {announcementIsActive(activeConfiguration, clock.getTime()) && <aside className="board-announcement" aria-label="Department announcement"><strong>{activeConfiguration.announcement.title}</strong><p>{activeConfiguration.announcement.body}</p>{!configurationConfirmed && !previewConfiguration && <small>Last saved announcement · settings update unconfirmed</small>}</aside>}
-    {managerOpen && <BoardManager canManageRespondDevices={canManageRespondDevices}
+    {managerOpen && <BoardManager alertSeconds={stationBoard ? STICKNEY_BOARD_SECONDS : RESPOND_ALERT_DURATION_SECONDS} stationBoard={stationBoard} canManageRespondDevices={canManageRespondDevices}
       previewing={Boolean(previewConfiguration)}
       onPreview={draft => { setPreviewConfiguration(draft); setRotationPaused(false); }}
       onClose={() => setManagerOpen(false)}
       onPublished={saved => { setConfiguration(saved.configuration); setConfigurationConfirmed(true); }}
       onContent={kind => {
         setManagerOpen(false);
-        if (kind === 'notes') setManageNotesRequest(value => value + 1);
+        if (kind === 'notes') { setDetails(true); setManageNotesRequest(value => value + 1); }
         else if (kind === 'classes') setTrainingEditor('romeoville');
         else setLinkEditor('news');
       }}
