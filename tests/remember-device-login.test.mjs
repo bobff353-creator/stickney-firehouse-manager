@@ -16,6 +16,7 @@ function harness({verified=true,rpcError=null,loginAllowed=true}={}) {
     '@supabase/ssr':{createServerClient:(_url,_key,options)=>({auth:{signInWithPassword:async()=>{
       options.cookies.setAll([{name:'auth-session',value:'fixture-session',options:{secure:true}}]);return {data:{user:{id:'fixture-user'}},error:null};
     }},rpc:async(name,args)=>{calls.push({name,args});return {data:[{ok:verified,unlock_token:name==='verify_portal_pin_with_device'?'rd1_'+'c'.repeat(64):'legacy-token',remembered_until:new Date(Date.now()+604800000).toISOString()}],error:rpcError};}})},
+    '../../../account-activity-server':{recordAccountActivity:async()=>{}},
     'next/headers':{cookies:async()=>({getAll:()=>[]})},
     'next/server':{NextResponse:{json:(body,init)=>{const response=Response.json(body,init);response.cookies={set:(...args)=>cookies.push(args)};return response;}}},
     '../../../../db/postgres-adapter':{createPostgresD1Adapter:()=>({prepare:()=>({bind:()=>({first:async()=>({ok:loginAllowed,email:'member@example.test'}),run:async()=>{}})})})},

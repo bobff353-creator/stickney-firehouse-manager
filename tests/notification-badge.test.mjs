@@ -45,7 +45,7 @@ test('new server payloads use the badge even before an older service worker upda
   assert.match(cad, /badge: "\/icons\/notification-badge-v1\.png"/);
   assert.match(cad, /icon: "\/icons\/pwa-192\.png"/);
   const worker = await readFile(new URL('public/sw.js', root), 'utf8');
-  assert.match(worker, /stickney-firehouse-shell-v3/);
+  assert.match(worker, /stickney-firehouse-shell-v5/);
   assert.match(worker, /SAFE_STATIC_ASSETS = \[[\s\S]*?NOTIFICATION_BADGE/);
   const config = await readFile(new URL('next.config.ts', root), 'utf8');
   assert.match(config, /source: "\/sw\.js"[\s\S]*?must-revalidate/);

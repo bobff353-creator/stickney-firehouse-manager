@@ -25,6 +25,7 @@ test('a database verification failure returns 503 without invoking Auth or faile
   '@supabase/ssr':{createServerClient(){throw Error('Must not reach Auth');}},
   'next/headers':{cookies(){throw Error('Must not set cookies');}},
   'next/server':{},
+  '../../../account-activity-server':{recordAccountActivity(){calls.push('Unexpected sign-in activity');throw Error('Must not record a successful login');}},
   '../../../../db/postgres-adapter':{createPostgresD1Adapter(){return{prepare(sql){calls.push(sql);return{bind(){return{first(){throw Error('Invalid portal database credential SECRET');}};}};}};}},
   '../../../lib/portal-pin-password':{},'../../../supabase-config':{},'../../../supabase-system':{},'../../../remember-device':{},
   '../../../login-response':{loginServiceUnavailable},

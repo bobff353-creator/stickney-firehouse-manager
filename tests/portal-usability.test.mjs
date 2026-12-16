@@ -54,7 +54,7 @@ test("inspection attachments preserve checkmarks and navigation protects unsaved
   assert.match(source,/useUnsavedWork\(recordDirty \|\| editorDirty, saving\)/);
   assert.match(source,/savedItemId: item.id/);
   assert.match(source,/savedTemplateId: templateDraft.id/);
-  assert.match(source,/disabled=\{recordDirty \|\| saving\}/);
+  assert.match(source,/disabled=\{recordDirty \|\| saving \|\| Boolean\(readback\)\}/);
   assert.match(source,/if \(confirmLeavingWork\(\)\) void load\(\)/);
 });
 test("navigation and search handle unavailable sources and browser history", () => {
