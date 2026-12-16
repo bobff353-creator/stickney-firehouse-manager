@@ -9,6 +9,7 @@ await mkdir(folder, { recursive: true });
 const vite = await createServer({
   configFile: false,
   root: resolve("tests/fixtures"),
+  publicDir: resolve("public"),
   plugins: [react()],
   cacheDir: resolve("node_modules/.vite-shift-board"),
   server: { host: "127.0.0.1", port: 0, fs: { allow: [process.cwd()] } },
@@ -49,6 +50,10 @@ try {
       const btn = (name) => page.getByRole("button", { name, exact: true });
       await page.goto(url);
       await btn("Plan this month").waitFor();
+      const patch = page.locator(".scheduleApp .brand img");
+      await patch.evaluate((img) => img.decode());
+      const box = await patch.boundingBox();
+      assert.ok(box && box.width === box.height && box.width >= 36);
       await check("dashboard");
       await btn("Plan this month").click();
       await btn("Preview schedule").waitFor();

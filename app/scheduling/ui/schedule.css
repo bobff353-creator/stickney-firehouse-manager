@@ -256,9 +256,14 @@ main {
   letter-spacing: -0.02em;
   font-weight: 750;
 }
-.brand svg {
-  height: 43px;
-  width: 39px;
+.brand img {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid white;
+  border-radius: 50%;
+  background: white;
+  object-fit: contain;
 }
 .brand small {
   color: #cedcee;
@@ -892,9 +897,9 @@ pre {
   .brand small {
     font-size: 0.72rem;
   }
-  .brand svg {
+  .brand img {
+    width: 36px;
     height: 36px;
-    width: 32px;
   }
   .brand,
   .tools {

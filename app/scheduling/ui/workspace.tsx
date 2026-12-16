@@ -1736,13 +1736,13 @@ function Workspace({ initial }: { initial: State }) {
       <header>
         <div className="top">
           <div className="brand">
-            <svg viewBox="0 0 40 44">
-              <path fill="#db443f" d="M20 0 39 7V23Q38 36 20 44 2 36 1 23V7Z" />
-              <path
-                fill="white"
-                d="M9 14 20 9 31 14V19L20 14 9 19ZM9 23 20 18 31 23V28L20 23 9 28Z"
-              />
-            </svg>
+            {/* eslint-disable-next-line @next/next/no-img-element -- Use the same static patch as the portal header. */}
+            <img
+              src="/stickney-fd-patch.png?v=3"
+              alt=""
+              width={44}
+              height={44}
+            />
             <span>
               Stickney<small>FIRE DEPARTMENT</small>
             </span>
