@@ -16,14 +16,17 @@ function privateJson(value: unknown, status = 200) {
 export async function GET(request: Request) {
   const session = await verifyInventoryRequest(request);
   if (!session.ok) return sessionFailureResponse(session);
-  if (new URL(request.url).searchParams.get("scope") === "live-operations" && !session.context.grants.includes("operations_board.view")) {
+  const liveBoard = new URL(request.url).searchParams.get("scope") === "live-operations";
+  if (liveBoard && !session.context.grants.includes("operations_board.view")) {
     return privateJson({ error: "Live Operations access is required." }, 403);
   }
   try {
     const supabase = await createInventorySupabaseClient();
-    const { data, error } = await supabase
-      .from("department_apparatus")
-      .select("id,unit_name,unit_type,call_sign,station,cad_unit_id,status,notes,updated_at")
+    const fleet = supabase.from("department_apparatus");
+    const query = liveBoard
+      ? fleet.select("id,unit_name,unit_type,call_sign,status")
+      : fleet.select("id,unit_name,unit_type,call_sign,station,cad_unit_id,status,notes,updated_at");
+    const { data, error } = await query
       .eq("department_id", session.context.department.id)
       .order("unit_name");
     if (error) throw error;

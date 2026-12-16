@@ -174,9 +174,14 @@ export async function GET(request: Request) {
       ...(saved.revision === new URL(request.url).searchParams.get('configuration-revision') ? {} : { saved: { ...saved, previous: null } }),
       confirmed: true, canEdit,
     })).catch(() => ({ confirmed: false, canEdit: false })) : undefined;
-    const rows = await db.prepare(
-      "SELECT id, item_type AS itemType, title, body, officer_employee_id AS officerId, officer_name AS officerName, event_date AS eventDate, starts_at AS startsAt, ends_at AS endsAt, expires_at AS expiresAt, invite_status AS inviteStatus, created_by AS createdBy, created_at AS createdAt FROM chief_board_items WHERE active = 1 AND (expires_at = '' OR datetime(expires_at) > datetime('now')) AND (item_type <> 'event' OR ends_at = '' OR datetime(ends_at) > datetime('now')) ORDER BY CASE WHEN item_type = 'event' THEN 0 ELSE 1 END, CASE WHEN starts_at = '' THEN event_date ELSE starts_at END, created_at DESC LIMIT 20"
-    ).all<{ id: string }>();
+    // A recurring calendar series can have 52 occurrences. Keep the next
+    // events and current notes independently so it cannot bury a chief memo.
+    const columns = "id, item_type AS itemType, title, body, officer_employee_id AS officerId, officer_name AS officerName, event_date AS eventDate, starts_at AS startsAt, ends_at AS endsAt, expires_at AS expiresAt, invite_status AS inviteStatus, created_by AS createdBy, created_at AS createdAt";
+    const [events, notes] = await Promise.all([
+      db.prepare("SELECT "+columns+" FROM chief_board_items WHERE active = 1 AND item_type = 'event' AND (expires_at = '' OR datetime(expires_at) > datetime('now')) AND (ends_at = '' OR datetime(ends_at) > datetime('now')) ORDER BY CASE WHEN starts_at = '' THEN event_date ELSE starts_at END, created_at DESC LIMIT 20").all<{ id: string }>(),
+      db.prepare("SELECT "+columns+" FROM chief_board_items WHERE active = 1 AND item_type <> 'event' AND (expires_at = '' OR datetime(expires_at) > datetime('now')) ORDER BY created_at DESC LIMIT 20").all<{ id: string }>(),
+    ]);
+    const rows = {results: [...events.results, ...notes.results]};
     const attachments = rows.results.length
       ? await db.prepare(`SELECT id, item_id AS itemId, filename, content_type AS contentType, size_bytes AS sizeBytes FROM chief_board_attachments WHERE item_id IN (${rows.results.map(() => "?").join(",")}) ORDER BY created_at`).bind(...rows.results.map((row) => row.id)).all<{ id: string; itemId: string; filename: string; contentType: string; sizeBytes: number }>()
       : { results: [] };

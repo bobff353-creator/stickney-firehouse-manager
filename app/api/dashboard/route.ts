@@ -61,8 +61,8 @@ export async function GET(request: Request) {
     const [staffing, approvals, log, payrollWaiting, newMembers] = await Promise.all([
       db.prepare("SELECT s.employee_id AS employeeId, s.time_in AS timeIn, s.time_out AS timeOut, s.acting_officer AS actingOfficer, e.name, ps.label AS rank FROM daily_log_staffing s JOIN employees e ON e.id = s.employee_id JOIN pay_scales ps ON ps.id = e.pay_scale_id WHERE s.log_date = ? AND s.shift_key = ? ORDER BY s.sort_order").bind(now.date, currentShift).all<DashboardStaffingRow>(),
       db.prepare("SELECT a.shift_key AS shiftKey, a.sign_in_at AS signInAt, a.sign_out_at AS signOutAt, a.sign_in_equipment AS signInEquipment, a.sign_out_equipment AS signOutEquipment, a.sign_in_note AS signInNote, a.sign_out_note AS signOutNote, e.name AS officerName FROM daily_log_approvals a LEFT JOIN employees e ON e.id = a.sign_in_officer_id WHERE a.log_date = ? AND a.shift_key IN (?, ?)").bind(now.date, currentShift, priorShift).all(),
-      db.prepare("SELECT shift_notes AS shiftNotes, locked, admin_unlocked AS adminUnlocked FROM daily_logs WHERE log_date = ?").bind(now.date).first(),
-      db.prepare("SELECT COUNT(*) AS count FROM pay_periods WHERE status IN ('draft', 'reviewed')").first<{ count: number }>(),
+      liveBoard ? null : db.prepare("SELECT shift_notes AS shiftNotes, locked, admin_unlocked AS adminUnlocked FROM daily_logs WHERE log_date = ?").bind(now.date).first(),
+      liveBoard ? null : db.prepare("SELECT COUNT(*) AS count FROM pay_periods WHERE status IN ('draft', 'reviewed')").first<{ count: number }>(),
       db.prepare("SELECT e.id, e.name, ps.label AS rank, ep.employee_number AS employeeNumber, ep.start_date AS startDate, ep.photo_updated_at AS photoUpdatedAt FROM employees e JOIN pay_scales ps ON ps.id = e.pay_scale_id JOIN employee_profiles ep ON ep.employee_id = e.id WHERE e.active = 1 AND ep.start_date IS NOT NULL AND date(ep.start_date) BETWEEN date(?, '-29 days') AND date(?) ORDER BY ep.start_date DESC, e.name COLLATE NOCASE").bind(now.date, now.date).all(),
     ]);
     let onDuty = staffing.results;
@@ -181,9 +181,11 @@ export async function GET(request: Request) {
       nextShift,
       apparatus,
       roadClosures: roadClosures.results.map((closure) => { let path: Array<{lat:number;lng:number}> = []; try { path = JSON.parse(closure.pathJson); } catch {} return { ...closure, path, pathJson: undefined }; }),
-      newMembers: newMembers.results,
+      newMembers: liveBoard ? newMembers.results.map(({id,name,rank,startDate,photoUpdatedAt})=>({id,name,rank,startDate,photoUpdatedAt})) : newMembers.results,
+      ...(liveBoard ? {} : {
       approvals: { logs: openLogApprovals, payroll: Number(payrollWaiting?.count || 0) },
       previousShift: { officer: priorApproval?.officerName || null, note: priorApproval?.signOutNote || priorApproval?.signInNote || (log as { shiftNotes?: string } | null)?.shiftNotes || "No handoff note was entered.", calls: calls.results },
+      }),
     });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unable to load dashboard briefing" }, { status: 500 }); }
 }

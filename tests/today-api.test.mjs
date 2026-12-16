@@ -75,3 +75,19 @@ test('failed fleet reads are unknown, not an empty operational all-clear',async(
   const fixture=routeFixture(['dashboard.view','inventory.view'],true),data=await (await fixture.GET(request())).json();
   assert.equal(data.fleet,null);assert.equal(data.checksDue,null);assert.equal(data.fleetIssuesAvailable,false);
 });
+
+test('station board uses saved Daily Log staffing and equipment without exporting payroll or handoff notes',async()=>{
+  const fixture=routeFixture(['operations_board.view']);
+  const response=await fixture.GET(new Request('https://portal.test/api/dashboard?scope=live-operations',{headers:request().headers}));
+  const board=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(board.staffingSource,'daily_log');
+  assert.equal(board.onDuty[0].employeeId,'crew');
+  assert.equal(board.officerInCharge,'Test Officer');
+  assert.equal(board.activeCalls[0].reportNumber,'fixture-call');
+  assert.ok(board.equipmentIssues.some(row=>row.item==='Saw'));
+  assert.equal(board.approvals,undefined);
+  assert.equal(board.previousShift,undefined);
+  assert.equal(board.fleetIssuesAvailable,true);
+  assert.deepEqual(fixture.inventoryCalls,[['issues','department_id','department-fixture']]);
+});

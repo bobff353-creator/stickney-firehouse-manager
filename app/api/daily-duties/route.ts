@@ -1,3 +1,4 @@
+import { chicagoOperationalContext } from "../../operational-day";
 import { hasAnyPermission } from "../../server-permissions";
 import { hasPermission } from "../../server-permissions";
 import { ensureDatabase } from "../../../db/bootstrap";
@@ -10,24 +11,17 @@ async function isAdmin(request: Request, db: Awaited<ReturnType<typeof ensureDat
   return hasPermission(request, db, "policies.manage");
 }
 
-function chicagoNow() {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago", weekday: "short", hour: "2-digit", hourCycle: "h23",
-  }).formatToParts(new Date());
-  const weekday = parts.find((part) => part.type === "weekday")?.value ?? "Sun";
-  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
-  const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(weekday);
-  return { day, shift: hour >= 6 && hour < 12 ? "morning" : hour >= 12 && hour < 18 ? "afternoon" : "night" };
-}
-
 export async function GET(request: Request) {
   try {
     const db = await ensureDatabase();
     const liveBoard = new URL(request.url).searchParams.get("scope") === "live-operations";
     if (!await hasAnyPermission(request, db, liveBoard ? ["operations_board.view"] : ["documents.view","policies.manage","daily_log.view","operations_board.view"])) return Response.json({ error: "This account does not have access to this tool." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
-    const canEdit = await isAdmin(request, db);
+    const canEdit = !liveBoard && await isAdmin(request, db);
     const rows = await db.prepare("SELECT id, day_of_week AS dayOfWeek, shift_key AS shiftKey, duty, updated_by AS updatedBy, updated_at AS updatedAt FROM daily_duties ORDER BY CASE day_of_week WHEN 1 THEN 1 WHEN 2 THEN 2 WHEN 3 THEN 3 WHEN 4 THEN 4 WHEN 5 THEN 5 WHEN 6 THEN 6 ELSE 7 END, CASE shift_key WHEN 'morning' THEN 1 WHEN 'afternoon' THEN 2 ELSE 3 END").all();
     const dutyRows = rows.results as Array<{ id: string; dayOfWeek: number; shiftKey: string; duty: string; updatedBy: string; updatedAt: string }>;
+    const { operationalDate, minutes } = chicagoOperationalContext();
+    const day = new Date(operationalDate + 'T12:00Z').getUTCDay();
+    const shift = minutes < 360 || minutes >= 1080 ? 'night' : minutes < 720 ? 'morning' : 'afternoon';
     let weeklyConfirmed = false, dailyConfirmed = false;
     let fleetChecks = new Map<string, FleetDutyCheck[]>();
     let dailyFleetChecks: FleetDailyCheck[] = [];
@@ -36,8 +30,8 @@ export async function GET(request: Request) {
       try {
         const supabase = await createInventorySupabaseClient();
         const [weeklyResult, dailyResult] = await Promise.allSettled([
-          weeklyDutyCheckMap(supabase, departmentId, dutyRows),
-          pendingDailyFleetChecks(supabase, departmentId),
+          weeklyDutyCheckMap(supabase, departmentId, dutyRows, operationalDate),
+          pendingDailyFleetChecks(supabase, departmentId, operationalDate),
         ]);
         weeklyConfirmed = weeklyResult.status === "fulfilled";
         dailyConfirmed = dailyResult.status === "fulfilled";
@@ -53,9 +47,12 @@ export async function GET(request: Request) {
       ...row,
       fleetChecks: fleetChecks.get(row.id) || [],
     }));
-    const current = chicagoNow();
-    const currentDuty = items.find((row) => Number(row.dayOfWeek) === current.day && row.shiftKey === current.shift) ?? null;
-    return Response.json({ items, currentDuty, dailyFleetChecks, canEdit, ...(liveBoard ? { dailyConfirmed, weeklyConfirmed } : {}) });
+    const currentDuty = items.find((row) => Number(row.dayOfWeek) === day && row.shiftKey === shift) ?? null;
+    if (liveBoard) return Response.json({
+      currentDuty: currentDuty && {dayOfWeek: currentDuty.dayOfWeek, shiftKey: currentDuty.shiftKey, duty: currentDuty.duty, fleetChecks: currentDuty.fleetChecks},
+      dailyFleetChecks, dailyConfirmed, weeklyConfirmed, operationalDate },
+      { headers: { "Cache-Control": "private, no-store" } });
+    return Response.json({ items, currentDuty, dailyFleetChecks, canEdit });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Unable to load daily duties" }, { status: 500 });
   }

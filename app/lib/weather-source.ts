@@ -1,7 +1,8 @@
 import 'server-only';
 // Scheduler-only retrieval. The public weather route never imports this file.
 const forecastUrl = new URL("https://api.open-meteo.com/v1/forecast");
-const weatherComUrl = "https://weather.com/us/illinois/city/berwyn/today";
+// Same Stickney overview point as Respond, closures and NWS alert filtering.
+const detailUrl = "https://forecast.weather.gov/MapClick.php?lat=41.8189&lon=-87.7734";
 forecastUrl.search = new URLSearchParams({
   latitude: "41.8189",
   longitude: "-87.7734",
@@ -11,9 +12,18 @@ forecastUrl.search = new URLSearchParams({
   wind_speed_unit: "mph",
   precipitation_unit: "inch",
   timezone: "America/Chicago",
+  timeformat: "unixtime",
   forecast_days: "2",
 }).toString();
 
+function reading(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw Error("Missing weather reading");
+  return value;
+}
+function highest(values: (number | undefined | null)[]) {
+  const available = values.filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  return available.length ? Math.max(...available) : null;
+}
 function condition(code: number) {
   if (code === 0) return "Clear";
   if ([1, 2].includes(code)) return "Partly cloudy";
@@ -28,14 +38,15 @@ function condition(code: number) {
   return "Mixed conditions";
 }
 
-type ForecastDay = { date: string; condition: string; high: number; low: number; precipitationChance: number; windGust: number };
-type ForecastHour = { time: string; condition: string; temperature: number; precipitationChance: number; windSpeed: number };
+type ForecastDay = { date: string; condition: string; high: number | null; low: number | null; precipitationChance: number | null; windGust: number | null };
+type ForecastHour = { time: string; condition: string; temperature: number; precipitationChance: number | null; windSpeed: number | null };
 type ForecastBundle = { days: ForecastDay[]; hours: ForecastHour[] };
 
 function nextFourHours<T extends { time: string }>(periods: T[]) {
   const now = Date.now();
   const future = periods.filter((period) => new Date(period.time).getTime() >= now);
-  return (future.length >= 4 ? future : periods).slice(0, 4);
+  if (future.length < 4) throw Error("Incomplete hourly outlook");
+  return future.slice(0, 4);
 }
 
 async function openMeteoForecast(): Promise<ForecastBundle> {
@@ -45,9 +56,8 @@ async function openMeteoForecast(): Promise<ForecastBundle> {
     });
   if (!response.ok) throw new Error("Open-Meteo unavailable");
   const payload = await response.json() as {
-      utc_offset_seconds?: number;
       daily?: {
-        time?: string[];
+        time?: number[];
         weather_code?: number[];
         temperature_2m_max?: number[];
         temperature_2m_min?: number[];
@@ -55,7 +65,7 @@ async function openMeteoForecast(): Promise<ForecastBundle> {
         wind_gusts_10m_max?: number[];
       };
       hourly?: {
-        time?: string[];
+        time?: number[];
         weather_code?: number[];
         temperature_2m?: number[];
         precipitation_probability?: number[];
@@ -64,30 +74,31 @@ async function openMeteoForecast(): Promise<ForecastBundle> {
     };
   const daily = payload.daily;
   if (!daily?.time || daily.time.length < 2) throw new Error("Incomplete Open-Meteo forecast");
-  const days = daily.time.slice(0, 2).map((date, index) => ({
-      date,
-      condition: condition(Number(daily.weather_code?.[index] ?? -1)),
-      high: Math.round(Number(daily.temperature_2m_max?.[index] ?? 0)),
-      low: Math.round(Number(daily.temperature_2m_min?.[index] ?? 0)),
-      precipitationChance: Math.round(Number(daily.precipitation_probability_max?.[index] ?? 0)),
-      windGust: Math.round(Number(daily.wind_gusts_10m_max?.[index] ?? 0)),
+  // Absolute hours retain the two distinct 1 AM periods when DST ends.
+  const chicago = new Intl.DateTimeFormat("en-CA", { timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit" });
+  const days = daily.time.slice(0, 2).map((day, index) => ({
+      date: chicago.format(new Date(reading(day) * 1000)),
+      condition: condition(reading(daily.weather_code?.[index])),
+      high: Math.round(reading(daily.temperature_2m_max?.[index])),
+      low: Math.round(reading(daily.temperature_2m_min?.[index])),
+      precipitationChance: Math.round(reading(daily.precipitation_probability_max?.[index])),
+      windGust: Math.round(reading(daily.wind_gusts_10m_max?.[index])),
   }));
   const hourly = payload.hourly;
   if (!hourly?.time?.length) throw new Error("Incomplete Open-Meteo hourly forecast");
-  const utcOffsetMilliseconds = Number(payload.utc_offset_seconds ?? 0) * 1000;
   const hours = nextFourHours(hourly.time.map((time, index) => ({
-    time: new Date(new Date(`${time}:00Z`).getTime() - utcOffsetMilliseconds).toISOString(),
-    condition: condition(Number(hourly.weather_code?.[index] ?? -1)),
-    temperature: Math.round(Number(hourly.temperature_2m?.[index] ?? 0)),
-    precipitationChance: Math.round(Number(hourly.precipitation_probability?.[index] ?? 0)),
-    windSpeed: Math.round(Number(hourly.wind_speed_10m?.[index] ?? 0)),
+    time: new Date(reading(time) * 1000).toISOString(),
+    condition: condition(reading(hourly.weather_code?.[index])),
+    temperature: Math.round(reading(hourly.temperature_2m?.[index])),
+    precipitationChance: Math.round(reading(hourly.precipitation_probability?.[index])),
+    windSpeed: Math.round(reading(hourly.wind_speed_10m?.[index])),
   })));
   return { days, hours };
 }
 
 async function nationalWeatherServiceForecast(): Promise<ForecastBundle> {
-  const headers = { "user-agent": "Stickney Fire Department Operations Portal weather@stickneyil.gov", accept: "application/geo+json" };
-  const pointsResponse = await fetch("https://api.weather.gov/points/41.8506,-87.7937", {
+  const headers = { "user-agent": "Stickney Station Display (stickney-firehouse-manager.vercel.app)", accept: "application/geo+json" };
+  const pointsResponse = await fetch("https://api.weather.gov/points/41.8189,-87.7734", {
     headers,
     signal: AbortSignal.timeout(8000),
     cache: 'no-store',
@@ -120,20 +131,21 @@ async function nationalWeatherServiceForecast(): Promise<ForecastBundle> {
   const hourlyForecast = await hourlyResponse.json() as typeof forecast;
   const grouped = new Map<string, NonNullable<NonNullable<typeof forecast.properties>["periods"]>>();
   for (const period of forecast.properties?.periods ?? []) {
+    if (period.temperatureUnit !== 'F' || !Number.isFinite(period.temperature) || !Number.isFinite(Date.parse(period.startTime))) throw Error("Invalid NWS forecast");
     const date = period.startTime.slice(0, 10);
     grouped.set(date, [...(grouped.get(date) ?? []), period]);
   }
   const days = [...grouped.entries()].slice(0, 2).map(([date, periods]) => {
     const daytime = periods.find((period) => period.isDaytime);
     const nighttime = periods.find((period) => !period.isDaytime);
-    const temperatures = periods.map((period) => period.temperature);
-    const precipitationChance = Math.max(...periods.map((period) => Number(period.probabilityOfPrecipitation?.value ?? 0)));
-    const windGust = Math.max(...periods.flatMap((period) => (period.windSpeed ?? "").match(/\d+/g)?.map(Number) ?? [0]));
+
+    const precipitationChance = highest(periods.map(period => period.probabilityOfPrecipitation?.value));
+    const windGust = highest(periods.flatMap(period => period.windSpeed?.match(/\d+/g)?.map(Number) ?? []));
     return {
       date,
       condition: daytime?.shortForecast ?? nighttime?.shortForecast ?? "Forecast available",
-      high: daytime?.temperature ?? Math.max(...temperatures),
-      low: nighttime?.temperature ?? Math.min(...temperatures),
+      high: daytime?.temperature ?? null,
+      low: nighttime?.temperature ?? null,
       precipitationChance,
       windGust,
     };
@@ -142,9 +154,9 @@ async function nationalWeatherServiceForecast(): Promise<ForecastBundle> {
   const hours = nextFourHours((hourlyForecast.properties?.periods ?? []).map((period) => ({
     time: period.startTime,
     condition: period.shortForecast,
-    temperature: period.temperature,
-    precipitationChance: Number(period.probabilityOfPrecipitation?.value ?? 0),
-    windSpeed: Math.max(...((period.windSpeed ?? "").match(/\d+/g)?.map(Number) ?? [0])),
+    temperature: reading(period.temperatureUnit === 'F' ? period.temperature : undefined),
+    precipitationChance: period.probabilityOfPrecipitation?.value ?? null,
+    windSpeed: highest(period.windSpeed?.match(/\d+/g)?.map(Number) ?? []),
   })));
   if (hours.length < 4) throw new Error("Incomplete NWS hourly forecast");
   return { days, hours };
@@ -160,5 +172,5 @@ export async function loadWeather() {
       forecast = await openMeteoForecast();
       source = "Open-Meteo backup";
     }
-    return { location: "Berwyn, IL", ...forecast, source, detailUrl: weatherComUrl };
+    return { location: "Stickney, IL", ...forecast, source, detailUrl };
 }

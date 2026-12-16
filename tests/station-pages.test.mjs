@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classPages, currentStationPage, messagePages, stationSlides } from '../app/station-pages.ts';
+import { eventDay, scheduledRig, classPages, currentStationPage, messagePages, stationSlides } from '../app/station-pages.ts';
 import { defaultBoardConfiguration, recognitionText, validateBoardConfiguration } from '../app/board-configuration.ts';
 
 test('classes drop at Chicago date rollover, refill from later listings and stay in pairs',()=>{
@@ -40,4 +40,17 @@ test('approved birthday requires just month and day and rejects a birth year or 
   const validate=entry=>validateBoardConfiguration({...defaultBoardConfiguration(),recognition:[entry]});
   assert.equal(recognitionText(validate(row).recognition[0],'2028-02-29'),'Happy birthday, Sample!');
   for(const change of [{day:'02-30'},{day:'2000-02-29'},{approved:false},{interval:0}])assert.throws(()=>validate({...row,...change}));
+});
+
+test('Chicago evening events, calendar-only dates and scheduled rig changes stay aligned',()=>{
+  assert.equal(eventDay('2026-12-17T01:15:00.000Z'),'2026-12-16');
+  assert.equal(eventDay('2026-07-12T04:59:00Z'),'2026-07-11');
+  assert.equal(eventDay('2026-07-12'),'2026-07-12');
+  const a={employeeId:'person',status:'assigned',unit:'A',workDate:'2026-12-16',endDate:'2026-12-17',startTime:'18:00',endTime:'06:00'};
+  assert.equal(scheduledRig([a],'person','2026-12-16',1079),'');
+  assert.equal(scheduledRig([a],'person','2026-12-16',1080),'Scheduled A');
+  assert.equal(scheduledRig([a],'person','2026-12-17',359),'Scheduled A');
+  assert.equal(scheduledRig([a],'person','2026-12-17',360),'');
+  assert.equal(scheduledRig([a],'other','2026-12-17',359),'');
+  assert.equal(scheduledRig([a,{...a,unit:'B'}],'person','2026-12-17',359),'Review rig assignments');
 });

@@ -13,7 +13,7 @@ import { operationalStatusLabel } from './workflow-status';
 import { formatEmployeeName } from './employee-names';
 import { groupStaffingAssignments } from './staffing-display';
 import { formatMilitaryTime } from './military-time';
-import { classPages, chunks, currentStationPage, messagePages, stationSlides, type StationSlide } from './station-pages';
+import { classPages, eventDay, scheduledRig, chunks, currentStationPage, messagePages, stationSlides, type StationSlide } from './station-pages';
 import { briefingTime, featured, night, tvConfig, type Program, type Topic } from './tv-model';
 import { Scan, TvMessage, useStationUpdates } from './tv-content';
 import './station-board.css';
@@ -83,7 +83,9 @@ export default function StationBoard(p:Props){
   const tick=Math.floor(indexTime/((screen?.seconds??12)*1000));
   const {memos,alert,unconfirmed,radar,late}=useStationUpdates(p.program,show('radar'),now,bulletins?.items);
   const gaps=chunks(schedule?.openings||[],2);
-  const crew=data?.onDuty||[], calls=data?.activeCalls||[],units=data?.fleetConfirmed?data.apparatus:[];
+  const localMinutes=Number(clock.toLocaleTimeString('en-GB',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}))*60+clock.getUTCMinutes();
+  const crew=(data?.onDuty||[]).map(person=>({...person,rig:scheduledRig(schedule?.items||[],person.employeeId,today,localMinutes)}));
+  const calls=data?.activeCalls||[],units=data?.fleetConfirmed?data.apparatus:[];
   const issues=data?.equipmentIssues||[],roads=data?.roadClosures||[];
   const call=calls[Math.floor(now/10000)%Math.max(1,calls.length)];
   const road=roads[Math.floor(now/10000)%Math.max(1,roads.length)];
@@ -128,7 +130,7 @@ export default function StationBoard(p:Props){
   const weather=p.weather?.days?.find(d=>d.date===today);
   const hour=p.weather?.hours?.find(h=>Date.parse(h.time)>now);
   const stationTime=time(clock);
-  const dark=Number(clock.toLocaleTimeString('en-GB',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}));
+  const dark=Math.floor(localMinutes/60);
   const isDark=screen?night(dark,screen):dark>=18||dark<6;
   const mins=clock.getUTCMinutes();
   const shiftBrief=show('briefing')&&briefingTime(dark,mins)&&clock.getSeconds()<15&&mins%2===0;
@@ -158,7 +160,7 @@ export default function StationBoard(p:Props){
     if(id==='schedule'&&nextShift){
       const s=nextShift.shift;
       return <><div className="st-host"><UsersRound/><div><strong>Upcoming crew</strong><span>{date(s.workDate)} · {clockLabel(s.startTime)} – {clockLabel(s.endTime)}</span></div></div>
-        {nextShift.items.length?nextShift.items.map(r=><div key={r.id}>{card(formatEmployeeName(r.employeeName||'Name unavailable'),[r.roles.join(' / '),r.unit,r.assignmentCount>1?'Review assignments':''].filter(Boolean).join(' · '),clockLabel(r.startTime)+' – '+clockLabel(r.endTime))}</div>):card('No assignments saved','','Schedule')}</>;
+        {nextShift.items.length?nextShift.items.map(r=><div key={r.id}>{card(formatEmployeeName(r.employeeName||'Name unavailable'),[r.roles.join(' / '),r.assignmentCount===1?r.unit:'',r.assignmentCount>1?'Review assignments':''].filter(Boolean).join(' · '),clockLabel(r.startTime)+' – '+clockLabel(r.endTime))}</div>):card('No assignments saved','','Schedule')}</>;
     }
     if(id==='equipment'&&config.template==='readiness'&&page===0){
       const r=p.readiness;
@@ -191,7 +193,7 @@ export default function StationBoard(p:Props){
     <div className="st-mast">
       <div className="st-brand"><div className="st-badge" role="img" aria-label="Stickney Fire Department patch"/>
         <div><small>Stickney Fire Department</small><strong>{screen?.name||'Live Operations'}</strong></div>
-        {show('weather')&&<div className="st-weather"><CloudSun/><div><b>{hour?time(new Date(hour.time))+' · '+hour.temperature+'°F':weather?'High '+weather.high+'° · Low '+weather.low+'°':'Weather pending'}</b><span>{hour?.condition||weather?.condition} · {p.weatherLabel}</span></div></div>}
+        {show('weather')&&<div className="st-weather"><CloudSun/><div><b>{hour?time(new Date(hour.time))+' · '+hour.temperature+'°F':weather?[weather.high!=null?'High '+weather.high+'°':'',weather.low!=null?'Low '+weather.low+'°':''].filter(Boolean).join(' · ')||'Weather pending':'Weather pending'}</b><span>{p.weather?.location?.split(',')[0]} · {hour?.condition||weather?.condition} · {p.weatherLabel}</span></div></div>}
         <div className="st-clock"><strong>{stationTime} <em>CT</em></strong><span>{clock.toLocaleDateString('en-US',{timeZone:tz,weekday:'long',month:'short',day:'numeric'})}</span></div>
       </div>
       <div className="st-rigs">
@@ -226,7 +228,7 @@ export default function StationBoard(p:Props){
     {shiftBrief&&<div className="st-warning"><ClipboardCheck/>Shift briefing · {data?.officerInCharge||'Officer unconfirmed'} · {p.sources.daily&&p.sources.weekly?due.length+' pending checks':'Checks unconfirmed'} · {notices[0]?.title||'Review today’s duties'}</div>}
     <div className={'st-columns lead-'+(screen?.priority||'crew')+(show('events')?'':' st-two')}>
       <Panel icon={<UsersRound/>} title={data?.staffingSource==='department_schedule'?'Scheduled crew':'On duty'} extra={(data?data.staffing.filled+' / '+data.staffing.required:'Pending')+caption(crewPages.length)}>
-        {activeCrew.map((person,i)=><div className="st-line" key={i}><span className="st-initial">{person.name.split(/[ ,]+/).slice(0,2).map(s=>s[0]).join('')}</span><div><b>{formatEmployeeName(person.name)}</b><span>{person.rank}{person.actingOfficer?' · Acting officer':''}</span></div><small>{clockLabel(person.timeIn)}<br/>{clockLabel(person.timeOut)}</small></div>)}
+        {activeCrew.map((person,i)=><div className="st-line" key={i}><span className="st-initial">{person.name.split(/[ ,]+/).slice(0,2).map(s=>s[0]).join('')}</span><div><b>{formatEmployeeName(person.name)}</b><span>{[person.rank,person.actingOfficer?'Acting officer':'',person.rig].filter(Boolean).join(' · ')}</span></div><small>{clockLabel(person.timeIn)}<br/>{clockLabel(person.timeOut)}</small></div>)}
         {!crew.length&&<p>{data?'No current crew entries':'Staffing unconfirmed'}</p>}
         <div className={'st-footnote'+(!data?.staffing.complete?' st-review':'')}>{data?.officerInCharge?'Officer · '+formatEmployeeName(data.officerInCharge):'Officer sign-in unconfirmed'}{data&&!data.staffing.complete?' · Review coverage':''}</div>
       </Panel>
@@ -236,7 +238,7 @@ export default function StationBoard(p:Props){
         <div className="st-footnote">{p.sources.daily&&p.sources.weekly?checkRows.length+' checks listed · '+due.length+' pending':'Check records unconfirmed'}</div>
       </Panel>
       {show('events')&&<Panel icon={<CalendarDays/>} title="Coming up" extra={(bulletins?.confirmed?events.length+' events':'Pending')+caption(eventPages.length)}>
-        {(eventPages[tick%eventPages.length]||[]).map((e,i)=><div key={i} className="st-line"><small>{date(e.stamp)}<br/>{e.stamp?.includes('T')?time(new Date(e.stamp)):''}</small><div><b>{e.title}</b><span>{e.info}</span></div>{e.link&&<Scan href={e.link} label="Event"/>}</div>)}
+        {(eventPages[tick%eventPages.length]||[]).map((e,i)=><div key={i} className="st-line"><small>{date(eventDay(e.stamp))}<br/>{e.stamp?.includes('T')?time(new Date(e.stamp)):''}</small><div><b>{e.title}</b><span>{e.info}</span></div>{e.link&&<Scan href={e.link} label="Event"/>}</div>)}
         {!events.length&&<p>{bulletins?.confirmed?'No upcoming events posted':'Events unconfirmed'}</p>}
         <div className="st-footnote">Shift change in {p.next.remaining}</div>
       </Panel>}

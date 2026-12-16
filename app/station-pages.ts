@@ -1,3 +1,4 @@
+import type { DepartmentScheduleWindowItem } from './department-schedule';
 import type { BoardConfiguration, BoardSlideId } from './board-configuration';
 
 export type StationSlide = { id: BoardSlideId | 'notices' | 'schedule' | 'messages' | 'radar' | 'gaps' | 'briefing'; page: number; pages: number; duration: number };
@@ -53,4 +54,23 @@ export function messagePages(value:string, size=140) {
   }
   if(rest||!pieces.length)pieces.push(rest);
   return pieces;
+}
+
+const chicago = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'});
+export function eventDay(stamp:string) {
+  if (!stamp.includes('T') || !Number.isFinite(Date.parse(stamp))) return stamp;
+  return chicago.format(new Date(stamp));
+}
+
+// The Daily Log owns the roster. A scheduled apparatus is supplemental and
+// only meaningful during a matching assignment, including across midnight.
+export function scheduledRig(items:DepartmentScheduleWindowItem[],employeeId:string,date:string,minutes:number) {
+  if (!employeeId) return '';
+  const now=date+'T'+String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+  const active=items.filter(row=>row.employeeId===employeeId&&row.status==='assigned'&&
+    row.workDate+'T'+row.startTime<=now&&row.endDate+'T'+row.endTime>now);
+  const units=new Set(active.map(row=>row.unit?.trim()||''));
+  if(units.size>1) return 'Review rig assignments';
+  const unit=active[0]?.unit?.trim();
+  return unit?'Scheduled '+unit:'';
 }

@@ -11,15 +11,15 @@ test("weather route requests two Stickney forecast days in Fahrenheit", async ()
   assert.match(source, /forecastHourly/);
   assert.match(source, /nextFourHours/);
   assert.equal(source.includes('latitude: "41.8189"'), true);
-  assert.equal(source.includes("https://api.weather.gov/points/41.8506,-87.7937"), true);
-  assert.equal(source.includes("https://weather.com/us/illinois/city/berwyn/today"), true);
+  assert.equal(source.includes("https://api.weather.gov/points/41.8189,-87.7734"), true);
+  assert.equal(source.includes("https://forecast.weather.gov/MapClick.php?lat=41.8189&lon=-87.7734"), true);
 });
 
 test("operations board cycles title, today, next four hours, and tomorrow", async () => {
   const source = await readFile(new URL("../app/operations-board.tsx", import.meta.url), "utf8");
   assert.equal(source.includes('["title", "today", "hourly", "tomorrow"]'), true);
-  assert.match(source, /Today’s Berwyn weather/);
+  assert.match(source, /Today’s .*forecastPlace.* weather/);
   assert.match(source, /Next 4 hours/);
-  assert.match(source, /Berwyn hourly outlook/);
-  assert.match(source, /Tomorrow’s Berwyn weather/);
+  assert.match(source, /.*forecastPlace.* hourly outlook/);
+  assert.match(source, /Tomorrow’s .*forecastPlace.* weather/);
 });
