@@ -171,6 +171,10 @@
 }
 :is(#portal-workspace .crew-groups, .crew-groups) .cg-card strong {
   font-size: 18px;
+  color: var(--cg-ink);
+}
+:is(#portal-workspace .crew-groups, .crew-groups) .cg-work-card strong {
+  color: var(--cg-ink);
 }
 :is(#portal-workspace .crew-groups, .crew-groups) .cg-card :is(span, b) {
   font-size: 12px;
