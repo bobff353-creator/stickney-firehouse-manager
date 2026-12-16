@@ -8,7 +8,7 @@ import {
   allowedCrewActions,
 } from "./crew-groups-model";
 import type { CrewGroup, CrewWorkspace, CrewWork } from "./crew-groups-model";
-import { useUnsavedWork } from "./use-unsaved-work";
+import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import "./crew-groups.css";
 type Save = (body: object) => Promise<boolean>;
 function Checks({
@@ -70,6 +70,9 @@ export default function CrewGroups({
         body = await r.json();
       if (!r.ok) throw Error(body.error || "Groups could not load.");
       setData(body);
+      setTab((current) =>
+        !body.canManage && current === "groups" ? "work" : current,
+      );
       setStale(false);
       return true;
     } catch (e) {
@@ -152,6 +155,7 @@ export default function CrewGroups({
           className="cg-secondary"
           disabled={busy || loading}
           onClick={() => {
+            if (!confirmLeavingWork()) return;
             setError("");
             void load();
           }}
@@ -187,7 +191,9 @@ export default function CrewGroups({
           <button
             key={id}
             aria-current={tab === id ? "page" : undefined}
-            onClick={() => setTab(id)}
+            onClick={() => {
+              if (id !== tab && confirmLeavingWork()) setTab(id);
+            }}
           >
             {label}
           </button>
