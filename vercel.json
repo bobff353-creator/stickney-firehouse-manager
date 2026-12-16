@@ -10,6 +10,10 @@
   },
   "crons": [
     {
+      "path": "/api/cron/crew-notifications",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/dispatch-recovery",
       "schedule": "*/5 * * * *"
     },

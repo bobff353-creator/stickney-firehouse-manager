@@ -4,6 +4,7 @@ const NOTIFICATION_BADGE = "/icons/notification-badge-v1.png";
 // IDs only, no call details or credentials. Keep across service-worker upgrades.
 const PUSH_RECEIPTS = "stickney-cad-receipts-v1";
 const SCHEDULER_RECEIPTS = "stickney-scheduler-receipts-v1";
+const CREW_RECEIPTS = "stickney-crew-receipts-v1";
 const OFFLINE_URL = "/offline.html";
 const SAFE_STATIC_ASSETS = [
   OFFLINE_URL,
@@ -52,13 +53,13 @@ self.addEventListener("fetch", (event) => {
 let pushSequence = Promise.resolve();
 let schedulerSequence = Promise.resolve();
 async function displayCadPush(payload) {
-  const routine = payload.kind === 'scheduler';
+  const routine = payload.kind === 'scheduler' || payload.kind === 'crew';
   const eventId = typeof payload.eventId === "string" && /^[0-9a-f-]{36}$/i.test(payload.eventId) ? payload.eventId : null;
   const receiptUrl = eventId ? new URL(`/__cad_receipt__/${eventId}`, self.location.origin).href : null;
   let receipts = null;
   try {
     if (receiptUrl) {
-      receipts = await caches.open(routine ? SCHEDULER_RECEIPTS : PUSH_RECEIPTS);
+      receipts = await caches.open(payload.kind === 'crew' ? CREW_RECEIPTS : routine ? SCHEDULER_RECEIPTS : PUSH_RECEIPTS);
       if (await receipts.match(receiptUrl)) return;
     }
   } catch { /* Storage failure must not suppress an emergency notification. */ }
@@ -81,7 +82,7 @@ async function displayCadPush(payload) {
       await Promise.all(keys.slice(0, Math.max(0, keys.length - 200)).map(key => receipts.delete(key)));
     }
     } catch { /* Stable notification tag still avoids replacing alerts noisily. */ }
-    return routine ? 'scheduler' : 'cad';
+    return routine ? payload.kind : 'cad';
   }
   async function wakeOpenScreens(kind) {
     if (!kind) return; // Duplicate delivery did not display a new notification.
@@ -95,7 +96,7 @@ self.addEventListener("push", (event) => {
   try { payload = event.data ? event.data.json() : {}; } catch { payload = {}; }
   // Routine work never queues in front of incoming CAD notifications, and its
   // receipts cannot evict CAD duplicate protection.
-  if (payload.kind === 'scheduler') {
+  if (payload.kind === 'scheduler' || payload.kind === 'crew') {
     schedulerSequence = schedulerSequence.catch(() => {}).then(() => displayCadPush(payload));
       event.waitUntil(schedulerSequence.then(wakeOpenScreens));
   } else {
@@ -108,7 +109,7 @@ self.addEventListener("push", (event) => {
 });
 
 function notificationTarget(data = {}) {
-  const fallback = new URL(data.kind === "scheduler" ? "/?page=scheduling" : "/?page=respond", self.location.origin);
+  const fallback = new URL(data.kind === 'crew' ? '/?page=my-account&crew=work' : data.kind === "scheduler" ? "/?page=scheduling" : "/?page=respond", self.location.origin);
   let target = fallback;
   try {
     const requested = new URL(data.url || fallback.href, self.location.origin);

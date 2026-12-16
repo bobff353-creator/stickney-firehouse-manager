@@ -41,6 +41,7 @@ const BoxCardsPage = dynamic(() => import("./resource-pages").then(module => mod
 const PoliciesPage = dynamic(() => import("./resource-pages").then(module => module.PoliciesPage), { loading: () => <ModuleLoading /> });
 const TodayDashboard = dynamic(() => import("./today-dashboard"), { loading: () => <ModuleLoading /> });
 const MyAccount = dynamic(() => import("./my-account"), { loading: () => <ModuleLoading /> });
+const CrewGroups = dynamic(() => import("./crew-groups"), { loading: () => <ModuleLoading /> });
 import { crewCommands } from "./crew-commands";
 import "./today-dashboard.css";
 import ConfirmDialog from "./confirm-dialog";
@@ -1290,6 +1291,7 @@ export default function PayrollApp({
               <fieldset id="employee-notes" tabIndex={-1}><legend>Administrative notes</legend><label className="notes-field"><span>Internal notes</span><textarea rows={3} placeholder="Restrictions, payroll notes, rehire eligibility, or other important information" value={employeeDraft.notes} onChange={(event) => setEmployeeDraft((current) => ({ ...current, notes: event.target.value }))} /></label></fieldset>
               </fieldset><div className="employee-form-footer"><button type="button" className="quiet-button" disabled={employeeSaving} onClick={closeEmployeeEditor}>Cancel · Back to roster</button><button type="submit" className="primary-action" disabled={employeeSaving}>{employeeSaving ? "Saving…" : "Save employee"}</button></div>
             </form>}
+            <CrewGroups preview={Boolean(testMember)} />
             <EmployeeAccountSetup employees={data.employees} {...employeeAccounts} canLink={access.permissions.includes("permissions.manage")} /><section className="content-card employee-roster-card"><div className="section-header"><div><h2>Employee roster</h2><p>Ended employees remain here for payroll history and can be updated or rehired.</p></div><div className="employee-form-actions"><span className="count-badge">{data.employees.length} records</span><button type="button" className="primary-action compact" disabled={!access.permissions.includes("permissions.manage")} title="Creating an account requires Manage permissions access." onClick={() => editEmployee()}>Add Employee</button></div></div>
               {data.employees.length === 0 && <div className="action-empty-state"><Icon name="users" size={28}/><div><strong>No employees yet</strong><p>Add the first employee to begin staffing, timesheets, and payroll.</p></div><button className="quiet-button" disabled={!access.permissions.includes("permissions.manage")} title="Creating an account requires Manage permissions access." onClick={() => editEmployee()}>Add Employee</button></div>}
               <label className="portal-roster-search"><span>Find an employee</span><input type="search" value={employeeSearch} onChange={event => setEmployeeSearch(event.target.value)} placeholder="Name, employee number, rank, or phone…" /></label>

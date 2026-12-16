@@ -6,8 +6,9 @@ import type { PortalPage } from "./portal-navigation";
 import { readPortalJson } from "./portal-status";
 import { formatEmployeeName } from "./employee-names";
 import "./my-account.css";
+import CrewGroups from './crew-groups';
 
-const sections = ["My Information", "My Records", "Settings & Notifications"] as const;
+const sections = ["My Information", "My Records", "Settings & Notifications", "Groups & work"] as const;
 type AccountSection = typeof sections[number];
 type ProfileState = { kind: "loading" | "unavailable" } | { kind: "ready"; profile: MyAccountProfile | null };
 
@@ -24,7 +25,8 @@ export default function MyAccount({ email, allowedPages, onNavigate, onPushSetti
   onPushSettings: () => void;
   onSignOut: () => void;
 }) {
-  const [section, setSection] = useState<AccountSection>("My Information");
+  const [section, setSection] = useState<AccountSection>('My Information');
+  useEffect(() => { const timer = window.setTimeout(() => { if (new URLSearchParams(window.location.search).get('crew') === 'work') setSection('Groups & work'); }, 0); return () => clearTimeout(timer); }, []);
   const [state, setState] = useState<ProfileState>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -76,12 +78,13 @@ export default function MyAccount({ email, allowedPages, onNavigate, onPushSetti
       </>}
       {section === "Settings & Notifications" && <>
         <h3>Notification delivery</h3>
-        <Fields fields={[["Automatic texts", "Off"], ["Automatic emails", "Off"]]} />
+        <Fields fields={[["Automatic texts", "Off"], ["Group emails", "Choose per group under Groups & work → My notifications"]]} />
         <button type="button" onClick={onPushSettings}>Manage push on this device</button>
         <h3>Sign-in</h3>
         <Fields fields={[["Verified email", email]]} />
         <button type="button" onClick={onSignOut}>Sign out</button>
       </>}
+      {section === 'Groups & work' && <CrewGroups personal />}
     </section>
   </section>;
 }
