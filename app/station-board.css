@@ -95,8 +95,7 @@
 }
 .st-live .st-line>svg{color:var(--nav)}
 .st-live .st-line .st-initial{background:color-mix(in srgb,var(--nav) 10%,var(--card));color:var(--nav);width:2.45em;height:2.45em;display:grid;place-items:center;border-radius:50%;font-size:.8em;font-weight:700}
-.st-live .st-line :is(.st-ok,.st-pending){background:var(--wash);color:var(--warn);border-radius:2em;padding:.35em .65em;max-width:36%;text-align:center}
-.st-live .st-line .st-ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 10%,var(--card))}
+.st-live .st-line .st-pending{background:var(--wash);color:var(--warn);border-radius:2em;padding:.35em .65em;max-width:36%;text-align:center}
 .st-live .st-footnote{padding:.8em 0;color:var(--nav);font-size:.82em;font-weight:650;margin-top:auto}
 .st-live .st-review{color:var(--warn)}
 .st-live .st-strip{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.24fr) minmax(0,1.24fr) auto;align-items:center;gap:.7em;padding:.85em 1em;min-height:6.7em;background:var(--card);border:1px solid var(--line);border-radius:.86em}

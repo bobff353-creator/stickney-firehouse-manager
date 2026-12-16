@@ -9,7 +9,7 @@ import '../../app/portal-usability.css';
 import '../../app/operations-bento.css';
 import '../../app/portal-layout.css';
 import '../../app/readability.css';
-type Audit = { requests: string[]; errors: string[]; unchanged: number; incoming: boolean; alerts: number; holdFeeds: boolean };
+type Audit = { checkState?: 'submitted'|'returned'|'unconfirmed'; requests: string[]; errors: string[]; unchanged: number; incoming: boolean; alerts: number; holdFeeds: boolean };
 declare global { interface Window { boardFeedAudit: Audit } }
 const parameters = new URLSearchParams(location.search);
 const count = parameters.get('count') === '2' ? 2 : 1;
@@ -84,10 +84,20 @@ window.fetch = async (input, init) => {
     Object.assign(payloads['/api/suite-context'] as object,{apparatus:crew.map((x,i)=>({id:x.employeeId,unitNumber:'T'+i,name:'Test',status:'In Service'}))});
     Object.assign(payloads['/api/daily-duties'] as object,{dailyConfirmed:true,weeklyConfirmed:true,currentDuty:{shiftKey:'morning',duty:'Fixture station duty'},dailyFleetChecks:crew.map((x,i)=>({apparatusId:x.employeeId,unit:'Test '+i,checkType:'daily',startTime:'0600',endTime:'0900',status:'pending'}))});
   }
+  if (parameters.has('check-cycle')) {
+    const type=parameters.get('check-cycle');
+    const check={apparatusId:'sample',unit:'Sample',checkType:type,startTime:'0600',endTime:'1200'};
+    const open={...check,status:audit.checkState==='returned'?'pending':'in_progress'};
+    const submitted=audit.checkState==='submitted';
+    const fleetChecks=[submitted?{...check,status:'completed'}:open,{...check,unit:'Exempt',apparatusId:'exempt',checkType:'weekly',status:'not_needed'}];
+    payloads['/api/daily-duties']={dailyConfirmed:true,weeklyConfirmed:audit.checkState!=='unconfirmed',
+      currentDuty:{shiftKey:'morning',duty:'Fixture station duty',fleetChecks},dailyFleetChecks:submitted?[]:[open]};
+    Object.assign(payloads['/api/dashboard'] as object,{equipmentIssues:[{id:'repair',item:'Fixture repair',status:'open',detail:'Test only'}]});
+  }
   if (url.pathname === '/api/live-operations') {
     const result = Object.fromEntries([['dashboard','/api/dashboard'],['duties','/api/daily-duties'],['fleet','/api/suite-context']].map(([key,path]) => [key,{ok:true,status:200,payload:payloads[path]}]));
     // The actual route's hash/delta behavior is covered by live-economy tests.
-    const revision = audit.incoming ? 'fixture-incoming' : 'fixture-idle';
+    const revision = audit.checkState || (audit.incoming ? 'fixture-incoming' : 'fixture-idle');
     if (new Headers(init?.headers).get('x-content-revision') === revision) { audit.unchanged++; return new Response(null,{status:204,headers:{'x-content-revision':revision}}); }
     return Response.json(result,{headers:{'x-content-revision':revision}});
   }

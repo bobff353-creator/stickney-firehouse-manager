@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- private station photos require the current browser session. */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { UsersRound, ClipboardCheck, CalendarDays, Truck, Radio, TrafficCone, Wrench, GraduationCap, Megaphone, Shield, Clock3, ChevronRight, ChevronLeft, Play, Pause, Maximize, Settings2, CloudSun, CircleCheck, CircleDashed, Siren } from 'lucide-react';
+import { UsersRound, ClipboardCheck, CalendarDays, Truck, Radio, TrafficCone, Wrench, GraduationCap, Megaphone, Shield, Clock3, ChevronRight, ChevronLeft, Play, Pause, Maximize, Settings2, CloudSun, CircleDashed, Siren } from 'lucide-react';
 import type { BoardData, CloseCallReport, CurrentDuty, DailyFleetCheck, TrainingProvider, WeatherData } from './operations-board';
 import type { StationBulletins } from './chief-board-panel';
 import type { SchedulePayload } from './staffing-rotation';
@@ -107,12 +107,19 @@ export default function StationBoard(p:Props){
     const rows=groupStaffingAssignments(s.items);
     return (rows.length?chunks(rows,2):[[]]).map(items=>({shift:s,items}));
   });
+  // Daily Duties includes history. Only open work belongs in the station rotation.
   const checkRows=[...p.daily,...(p.duty?.fleetChecks||[]).filter(c=>!p.daily.some(d=>d.apparatusId===c.apparatusId&&d.checkType===c.checkType&&d.startTime===c.startTime&&d.endTime===c.endTime))];
   const due=checkRows.filter(c=>c.status!=='completed'&&c.status!=='not_needed');
-  const tasks=checkRows.map(c=>({title:[c.unit,c.checkType.replaceAll('_',' '),'check'].filter(Boolean).join(' '),status:operationalStatusLabel(c.status),detail:[clockLabel(c.startTime),clockLabel(c.endTime)].filter(Boolean).join(' – '),done:['completed','not_needed'].includes(c.status)}));
-  const dutyText=p.duty?.duty||'';
-  if(dutyText)tasks.unshift(...messagePages(dutyText,66).map(title=>({title,status:'Duty',detail:p.duty?.shiftKey||'',done:false})));
-  const taskPages=chunks(tasks,4);
+  const underway=due.filter(c=>c.status==='in_progress').length;
+  const checksConfirmed=p.sources.daily&&p.sources.weekly;
+  const checkHeading=checksConfirmed?p.urgency||(due.length?due.length+' outstanding':''):'Review';
+  const checkSummary=due.length?(due.length-underway)+' pending · '+underway+' in progress':'No outstanding checks';
+  const tasks=due.map(c=>({title:[c.unit,c.checkType.replaceAll('_',' '),'check'].filter(Boolean).join(' '),status:operationalStatusLabel(c.status),detail:[clockLabel(c.startTime),clockLabel(c.endTime)].filter(Boolean).join(' – ')}));
+  const dutyText=p.duty?.duty?.trim()||'';
+  const housePages=dutyText?messagePages(dutyText,66):[];
+  const taskPages=chunks(tasks,housePages.length?3:4);
+  const visibleTasks=taskPages[tick%Math.max(taskPages.length,1)]||[];
+  const houseDuty=housePages[tick%Math.max(housePages.length,1)];
   const training={romeoville:classPages(p.providers.romeoville.courses,today),nipsta:classPages(p.providers.nipsta.courses,today),ifsi:classPages(p.providers.ifsi.courses,today)};
   const reports=chunks((memorial?.items||[]).filter(item=>!isMarkedUsfaTestRecord(item)),2);
   const articles=chunks(p.news,2);
@@ -148,7 +155,7 @@ export default function StationBoard(p:Props){
       {gaps[page]?.map((r,i)=><div key={i}>{card(r.role||'Open position',clockLabel(r.startTime)+' – '+clockLabel(r.endTime),date(r.workDate))}</div>)??card(schedule?.openings?'No upcoming open regular seats':'Open seats unconfirmed','Review scheduling','Published shifts')}</>;
     if(id==='briefing')return <><div className="st-host"><ClipboardCheck/><strong>Shift briefing</strong></div>
       {card(data?.officerInCharge?formatEmployeeName(data.officerInCharge):'Officer unconfirmed',crew.length+' assigned','Crew')}
-      {card(p.sources.daily&&p.sources.weekly?due.length+' pending checks':'Checks unconfirmed',notices[0]?.title||p.next.label,'Review')}</>;
+      {card(checksConfirmed?due.length+' outstanding checks':'Checks unconfirmed',notices[0]?.title||p.next.label,'Review')}</>;
     if(classKey(id)){
       const provider=p.providers[id],rows=training[id][page];
       return <><div className="st-host"><GraduationCap/><div><small>Hosted by</small><strong>{host[id]}</strong><span>{provider.error}</span></div></div>
@@ -225,7 +232,7 @@ export default function StationBoard(p:Props){
         <p>{radar?'KLOT · Updated '+time(new Date(radar.at))+' CT':'Radar unavailable · Check NWS'}</p>
         <Scan href="https://radar.weather.gov/station/KLOT/standard" label="Open radar"/></div>
     </div>:spotlight?<TvMessage item={spotlight} full/>:<>
-    {shiftBrief&&<div className="st-warning"><ClipboardCheck/>Shift briefing · {data?.officerInCharge||'Officer unconfirmed'} · {p.sources.daily&&p.sources.weekly?due.length+' pending checks':'Checks unconfirmed'} · {notices[0]?.title||'Review today’s duties'}</div>}
+    {shiftBrief&&<div className="st-warning"><ClipboardCheck/>Shift briefing · {data?.officerInCharge||'Officer unconfirmed'} · {checksConfirmed?due.length+' outstanding checks':'Checks unconfirmed'} · {notices[0]?.title||'Review today’s duties'}</div>}
     <div className={'st-columns lead-'+(screen?.priority||'crew')+(show('events')?'':' st-two')+(crew.length>6?' st-wide-crew':'')}>
       <Panel icon={<UsersRound/>} title={data?.staffingSource==='department_schedule'?'Scheduled crew':'On duty'} extra={data?countOf(crew.length,'member')+' · Target '+data.staffing.required:'Pending'}>
         {crew.length>0&&<div className={'st-roster '+crewLayout} role="list" aria-label="Shift crew">
@@ -238,10 +245,11 @@ export default function StationBoard(p:Props){
         {!crew.length&&<p>{data?'No current crew entries':'Staffing unconfirmed'}</p>}
         <div className={'st-footnote'+(!data?.staffing.complete?' st-review':'')}>{data?.officerInCharge?'Officer · '+formatEmployeeName(data.officerInCharge):'Officer sign-in unconfirmed'}{data&&!data.staffing.complete?' · Review coverage':''}</div>
       </Panel>
-      <Panel icon={<ClipboardCheck/>} title="Duties & checks" extra={(p.urgency||(p.sources.daily&&p.sources.weekly?due.length+' pending':'Review'))+caption(taskPages.length)}>
-        {(taskPages[tick%taskPages.length]||[]).map((row,i)=><div className="st-line" key={i}>{row.done?<CircleCheck/>:<CircleDashed/>}<div><b>{row.title}</b><span>{row.detail}</span></div><small className={row.done?'st-ok':'st-pending'}>{row.status}</small></div>)}
-        {!tasks.length&&<p>{p.sources.daily&&p.sources.weekly?'No pending checks or duty listed':'Waiting for confirmed checks'}</p>}
-        <div className="st-footnote">{p.sources.daily&&p.sources.weekly?checkRows.length+' checks listed · '+due.length+' pending':'Check records unconfirmed'}</div>
+      <Panel icon={<ClipboardCheck/>} title="Duties & checks" extra={checkHeading+caption(taskPages.length)}>
+        {houseDuty&&<div className="st-line"><ClipboardCheck/><div><b>{houseDuty}</b><span>House duty{caption(housePages.length)}</span></div></div>}
+        {visibleTasks.map((row,i)=><div className="st-line" key={i}><CircleDashed/><div><b>{row.title}</b><span>{row.detail}</span></div><small className="st-pending">{row.status}</small></div>)}
+        {!houseDuty&&!tasks.length&&<p>{checksConfirmed?'No duty listed':'Waiting for confirmed checks'}</p>}
+        <div className="st-footnote">{checksConfirmed?checkSummary:'Check records unconfirmed'}</div>
       </Panel>
       {show('events')&&<Panel icon={<CalendarDays/>} title="Coming up" extra={(bulletins?.confirmed?events.length+' events':'Pending')+caption(eventPages.length)}>
         {(eventPages[tick%eventPages.length]||[]).map((e,i)=><div key={i} className="st-line"><small>{date(eventDay(e.stamp))}<br/>{e.stamp?.includes('T')?time(new Date(e.stamp)):''}</small><div><b>{e.title}</b><span>{e.info}</span></div>{e.link&&<Scan href={e.link} label="Event"/>}</div>)}
