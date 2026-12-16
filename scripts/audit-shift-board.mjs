@@ -70,6 +70,31 @@ try {
       await btn("Reminders").click();
       await btn("Require push for all members").waitFor();
       await check("pushPolicy");
+      const alerts = page.getByRole("button", { name: /My request alerts/ });
+      const allNew = page.getByRole("checkbox", {
+        name: "All new requests · Push",
+      });
+      const giveaway = page.getByRole("switch", {
+        name: "Shift giveaway · Push",
+      });
+      const urgent = page.getByRole("switch", {
+        name: "Any activity within 12 hours · Text",
+      });
+      await alerts.click();
+      await allNew.click();
+      assert.ok(await giveaway.isChecked());
+      await giveaway.click();
+      await check("requestAlerts");
+      await urgent.click();
+      await check("requestSoon");
+      await btn("Save alerts").click();
+      await page.getByText("Your alert settings were saved.").waitFor();
+      await btn("Done").click();
+      await alerts.click();
+      await urgent.waitFor();
+      assert.ok(await urgent.isChecked());
+      assert.ok(!(await giveaway.isChecked()));
+      await btn("Done").click();
       await btn("Require push for all members").click();
       await btn("Save changes").click();
       await btn("Let members choose").waitFor();
@@ -90,6 +115,7 @@ try {
       await page.goto(url + "?member");
       await btn("Submit availability").waitFor();
       assert.equal(await btn("Plan this month").count(), 0);
+      assert.equal(await alerts.count(), 0);
       await check("member");
       await btn("Trades & giveaways").click();
       const shift = page.getByLabel("Your shift to trade");

@@ -2631,7 +2631,7 @@ export function apply(original: Board, input: Cmd, now: string) {
         (b.requirePush ? "REQUIRED" : p.push ? "ON" : "OFF") +
         " · Email " +
         (p.email ? "ON" : "OFF") +
-        " · In-app only. Nothing will be sent.",
+        " · No message is sent when you save these preferences.",
     );
   }
   if (c.action === "rules") {

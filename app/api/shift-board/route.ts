@@ -20,6 +20,9 @@ import {
   snapshot,
   type Snapshot,
 } from "../../scheduling/store";
+import { requestEvents } from "../../scheduling/request-events";
+import { queueRequestAlerts } from "../../scheduling/request-delivery";
+import { scheduleRequestAlerts } from "../../scheduling/request-worker";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const json = (data: unknown, status = 200) =>
@@ -167,7 +170,11 @@ async function handle(request: Request) {
   ].slice(0, 100);
   const next = { board, version, log, nonce: body.nonce };
   const writes = planWrites(db, view, next, viewer.id || email, cmd.action);
+  const at = Date.now();
+  const events = requestEvents(view.board, board, at);
+  if (events.length) writes.push(queueRequestAlerts(db, events, version, at));
   await db.batch(writes);
+  if (events.length) scheduleRequestAlerts();
   const updated = await loadStore(db);
   if (updated.version !== version)
     return json({

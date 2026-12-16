@@ -1703,6 +1703,20 @@ dialog.wideEditor {
   }
 }
 
+
+.raRow {display:grid;grid-template-columns:minmax(0,1fr) 58px 58px;align-items:center;min-height:49px;gap:4px;border-bottom:1px solid var(--line);padding:3px 5px}
+.raRow > span {font-size:.97rem;line-height:1.25}
+.raRow.raHead {min-height:42px;margin-top:10px;color:var(--quiet);font-size:.88rem}
+.raRow.raHead b:not(:first-child){text-align:center}
+.raRow.raStrong {background:var(--sky);color:var(--ink);border-radius:9px;font-weight:650}
+.raGrid .raRow button.raToggle {display:grid;place-items:center;background:transparent;border:0;box-shadow:none;min-height:44px;padding:0;min-width:0;width:100%}
+.raToggle > span {display:block;border-radius:16px;background:var(--quiet);width:42px;height:24px;padding:3px}
+.raToggle > span:before {content:"";display:block;width:18px;height:18px;background:var(--paper);border-radius:100%}
+.raToggle[aria-checked=true] > span {background:var(--brand)}
+.raToggle[aria-checked=true] > span:before {transform:translateX(18px)}
+.raToggle[aria-checked=mixed] > span:before {height:4px;transform:translate(9px,7px);border-radius:4px}
+.raStatus {padding:12px;background:var(--sub);border-radius:10px;display:grid;gap:5px}
+.raGrid > small {display:block;margin:10px 5px 6px}
 .scheduleApp {min-width:0; isolation:isolate} button{cursor:pointer} .top {flex-wrap:wrap} main {min-width:0} .top nav{min-width:0} .panel{min-width:0}
 }
 .stickney-planner {width:100%;min-width:0; color-scheme:light dark;}

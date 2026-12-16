@@ -66,6 +66,7 @@ import {
   UserRound,
   Menu,
 } from "lucide-react";
+import { RequestAlertEditor } from "./request-alerts";
 import { AlertCenter, AlertEditor, ReminderList } from "./alerts";
 import {
   textOptIn,
@@ -163,6 +164,7 @@ type Editor = {
     | "call"
     | "hours"
     | "revision"
+    | "requestAlerts"
     | "alert"
     | "approvals"
     | "leaveOptions"
@@ -1582,6 +1584,20 @@ function Workspace({ initial }: { initial: State }) {
             </>
           )}
           {section === "Reminders" && (
+            <button
+              className="action"
+              onClick={() => open({ kind: "requestAlerts" })}
+            >
+              <span>
+                My request alerts
+                <small>
+                  Push and text for requests and shifts starting soon
+                </small>
+              </span>
+              <ChevronRight />
+            </button>
+          )}
+          {section === "Reminders" && (
             <AlertCenter
               b={b}
               now={now}
@@ -2248,6 +2264,13 @@ function Workspace({ initial }: { initial: State }) {
             </div>
           </div>
         )}
+        {admin && page === "Requests" && (
+          <div className="row">
+            <button onClick={() => open({ kind: "requestAlerts" })}>
+              My request alerts
+            </button>
+          </div>
+        )}
         {page === "Requests" && requests(false)}
         {page === "Setup" && setup()}
         {page === "My schedule" &&
@@ -2568,6 +2591,7 @@ function Workspace({ initial }: { initial: State }) {
                         : "Request",
                     approvals: "Approval settings",
                     leaveOptions: "Leave options",
+                    requestAlerts: "My request alerts",
                     alert: "Reminder settings",
                     rules: "Scheduling rules",
                     preferences: "My reminders",
@@ -2643,7 +2667,7 @@ function Workspace({ initial }: { initial: State }) {
                 {review.cmd.requireAck
                   ? "Acknowledgment required."
                   : "Acknowledgment optional."}{" "}
-                In-app updates only.
+                Admins can receive alerts for openings filled.
               </p>
             )}
             {review.warnings
@@ -3070,6 +3094,8 @@ function EditorForm({
   const plannerProps = { b, day: date, now, mark, close, stage };
   if (e.kind === "approvals") return <ApprovalEditor {...plannerProps} />;
   if (e.kind === "leaveOptions") return <LeaveOptions {...plannerProps} />;
+  if (e.kind === "requestAlerts")
+    return <RequestAlertEditor mark={mark} close={close} />;
   if (e.kind === "alert") return <AlertEditor {...plannerProps} id={id} />;
   if (e.kind === "month") return <MonthSetup {...plannerProps} />;
   if (e.kind === "plan") return <RuleEditor {...plannerProps} />;

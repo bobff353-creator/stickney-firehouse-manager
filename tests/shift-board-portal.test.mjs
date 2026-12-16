@@ -112,7 +112,10 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
             for (const q of args.p_statements) {
               assert.ok(q.sql.length < 200000);
               const result = await tx.query(q.sql);
-              if (result.affectedRows !== q.requiredChanges)
+              if (
+                q.requiredChanges != null &&
+                result.affectedRows !== q.requiredChanges
+              )
                 throw Error("SAVE_CONFLICT");
             }
           });
@@ -120,7 +123,12 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
         }
         const res = await pg.query(args.p_sql);
         return {
-          data: args.p_mode === "first" ? (res.rows[0] ?? null) : res.rows,
+          data:
+            args.p_mode === "run"
+              ? { success: true, meta: { changes: res.affectedRows } }
+              : args.p_mode === "first"
+                ? (res.rows[0] ?? null)
+                : res.rows,
         };
       },
     };
@@ -131,6 +139,9 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
       grants: ["scheduling.view"],
     };
     const load = trainingModules({
+      [resolve("app/scheduling/request-worker.ts")]: {
+        scheduleRequestAlerts: () => {},
+      },
       [resolve("app/lib/inventory-session.ts")]: {
         verifyPushRequest: async () => ({ ok: true, context: pushSession }),
         sameOriginInventoryRequest: () => true,
@@ -430,7 +441,130 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     assert.equal(member.push, false);
     assert.equal(member.sms, false);
     assert.equal(member.email, true);
+    // Exercise the actual settings route, adapter and outbox with isolated provider fakes.
+    const alerts = load("app/api/shift-board/request-alerts/route.ts");
+    const delivery = load("app/scheduling/request-delivery.ts");
+    const settings = (body) =>
+      alerts[body ? "POST" : "GET"](
+        new Request(origin + "/api/shift-board/request-alerts", {
+          method: body ? "POST" : "GET",
+          headers: { "content-type": "application/json", origin },
+          body: body && JSON.stringify(body),
+        }),
+      );
+    const uid = randomUUID();
+    pushSession.user = { id: uid, email: "a@example.invalid" };
+    const choice = {
+      options: { push: ["Trade", "urgent"], text: ["filled", "urgent"] },
+      version: "",
+    };
+    assert.equal((await settings()).status, 403);
+    pushSession.grants = ["scheduling.manage"];
+    await pg.exec(`alter table push_subscriptions add column p256dh text, add column auth text;
+      create function scheduler_push_permission(text,text) returns boolean language sql as 'select true';
+      create table employee_account_links(employee_id text,user_id uuid);
+      alter table employee_profiles add column email text;
+      update employee_profiles set phone='7085550123',email='a@example.invalid' where employee_id='a'`);
+    await pg.query(
+      "insert into push_subscriptions values ($1,$2,'owned',1,'','',''),($1,'unrelated','other',1,'','','')",
+      [uid, department.id],
+    );
+    assert.equal((await settings({ ...choice, user: uid })).status, 422);
+    assert.equal((await settings(choice)).status, 422);
+    const opt = { ...disable, member: "a", sms: true };
+    assert.equal((await send(await preview(opt))).status, 200);
+    const result = await settings(choice);
+    assert.equal(result.status, 200);
+    const savedAlerts = await result.json();
+    assert.equal(savedAlerts.devices, 1);
+    assert.deepEqual(savedAlerts.options, choice.options);
+    assert.equal((await settings(choice)).status, 409);
+    pushSession.user.id = randomUUID();
+    assert.deepEqual((await (await settings()).json()).options, {
+      push: [],
+      text: [],
+    });
+    pushSession.user.id = uid;
+    const capture = [];
+    const sender = {
+      configured: () => ({ text: true, push: true }),
+      push: async (device, payload) =>
+        capture.push([device.endpoint, payload.kind]),
+      text: async (number) => capture.push([number, "text"]),
+    };
+    const enqueue = (revision) =>
+      db.batch([
+        delivery.queueRequestAlerts(
+          db,
+          [
+            {
+              title: "Trade request",
+              kind: "Trade",
+              soon: true,
+              start: Date.now() + 3600000,
+              when: "18:00 CT",
+            },
+          ],
+          revision,
+          Date.now(),
+        ),
+      ]);
+    const drain = () => delivery.drainRequestAlerts(db, sender);
+    // Saving the actual request queues once, never during preview or on receipt replay.
+    const tradeOffer = await preview({
+      action: "request",
+      kind: "Trade",
+      type: "Trade request",
+      member: "a",
+      seat: "seat",
+      partner: "",
+      other: "",
+      dates: [],
+      note: "private note",
+    });
+    assert.equal(await drain(), 0);
+    assert.equal((await send(tradeOffer)).status, 200);
+    assert.equal((await send(tradeOffer)).status, 200);
+    assert.equal(await drain(), 1);
+    assert.deepEqual(capture, [["owned", "scheduler"]]);
+    capture.length = 0;
+    await enqueue(101);
+    await Promise.all([drain(), drain()]);
+    assert.deepEqual(capture, [
+      ["owned", "scheduler"],
+      ["+17085550123", "text"],
+    ]);
+    await enqueue(102);
+    assert.equal(
+      (await send(await preview({ ...opt, sms: false }))).status,
+      200,
+    );
+    await drain();
+    assert.equal(capture.length, 3);
+    assert.equal(capture[2][0], "owned");
+    await enqueue(103);
+    await pg.exec(
+      "create or replace function scheduler_push_permission(text,text) returns boolean language sql as 'select false'",
+    );
+    await drain();
+    assert.equal(capture.length, 3);
+    await pg.exec(
+      "create or replace function scheduler_push_permission(text,text) returns boolean language sql as 'select true'",
+    );
+    await enqueue(104);
+    assert.equal(
+      (
+        await settings({
+          version: savedAlerts.version,
+          options: { push: [], text: [] },
+        })
+      ).status,
+      200,
+    );
+    await drain();
+    assert.equal(capture.length, 3);
     department.id = "unrelated";
+    assert.equal((await settings()).status, 403);
     assert.equal((await send()).status, 403);
   } finally {
     await pg.close();

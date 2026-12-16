@@ -186,7 +186,7 @@ export function DraftReview({
         </p>
         <p>
           Publish all dates together. Only members whose assignments change get
-          an in-app update. Delivery to phones is off.
+          an in-app update. Admins can receive alerts for openings filled.
         </p>
         <label className="box">
           <input

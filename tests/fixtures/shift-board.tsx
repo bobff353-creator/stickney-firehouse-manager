@@ -82,10 +82,23 @@ board.availability = board.people.map((p) => ({
   note: "",
 }));
 let version = 0;
+let choices = { push: [], text: [] };
 window.fetch = async (url, init) => {
   if (!String(url).startsWith("/api/shift-board"))
     return new Response(null, { status: 404 });
   const data = JSON.parse(String(init?.body || "{}"));
+  if (String(url) === "/api/shift-board/request-alerts") {
+    if (data.options) choices = data.options;
+    return Response.json({
+      options: choices,
+      pushConfigured: true,
+      devices: 1,
+      consent: true,
+      mobile: true,
+      textConfigured: false,
+      version: "",
+    });
+  }
   if (data.cmd) {
     try {
       const result = studioApply(board, data.cmd, now);

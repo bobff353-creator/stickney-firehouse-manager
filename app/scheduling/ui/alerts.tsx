@@ -75,8 +75,8 @@ export function AlertCenter({
         </div>
         <p>
           Choose a category to set the message, timing and delivery options.
-          Times are Central. External delivery is off. Members can see reminders
-          in My schedule.
+          These reminders are previews only. Use My request alerts above for
+          admin notifications. Members can see reminders in My schedule.
         </p>
         <div className="limitRow stack">
           <div className="row between">
@@ -371,7 +371,7 @@ export function AlertEditor({
         Text message · Opted-in members only
       </label>
       <small>
-        External delivery is off. Each member controls their own opt-in.
+        This reminder is a preview. Admin request alerts are separate.
       </small>
       {!everyone && !a.members.length && (
         <small className="alert">Choose at least one member.</small>
