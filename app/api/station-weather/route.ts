@@ -14,10 +14,10 @@ export async function GET(request:Request){
     const dept=await getPortalDepartment();
     if(dept.isolated||!stickneyBoard(dept.id)||!await hasPermission(request,await ensureDatabase(),'operations_board.view'))return new Response(null,{status:403,headers});
     const now=Date.now();
-    const options={headers:agent,cache:'no-store' as const,signal:AbortSignal.timeout(8000)};
+    const options={headers:agent,signal:AbortSignal.timeout(8000)};
     if(new URL(request.url).searchParams.has('radar')){
       if(!radar||now-radar.at>=240000){
-        const r=await fetch('https://radar.weather.gov/ridge/standard/KLOT_loop.gif',options);
+        const r=await fetch('https://radar.weather.gov/ridge/standard/KLOT_loop.gif',{...options,next:{revalidate:300}});
         const updated=Date.parse(r.headers.get('last-modified')||'');
         if(!r.ok||!r.headers.get('content-type')?.startsWith('image/gif')||!Number.isFinite(updated)||now-updated>1200000)throw Error();
         radar={at:now,image:await r.arrayBuffer(),updated};
@@ -26,7 +26,7 @@ export async function GET(request:Request){
     }
     if(!alerts||now-alerts.at>=60000){
       // Same center point as the department Respond and road closure maps.
-      const r=await fetch('https://api.weather.gov/alerts/active?point=41.8189,-87.7734',options);
+      const r=await fetch('https://api.weather.gov/alerts/active?point=41.8189,-87.7734',{...options,next:{revalidate:60}});
       if(!r.ok)throw Error();
       const packet=await r.json();
       if(!Array.isArray(packet.features))throw Error();
@@ -36,7 +36,8 @@ export async function GET(request:Request){
         const ends=Date.parse(p.ends||p.expires);
         if(ends>now&&p.event)items.push({title:String(p.event).slice(0,100),ends});
       }
-      alerts={at:now,items};
+      const observed=Date.parse(r.headers.get('date')||'');
+      alerts={at:Number.isFinite(observed)?Math.min(now,observed):now,items};
     }
     return Response.json(alerts,{headers});
   }catch{return Response.json({error:'NWS update unavailable'},{status:503,headers});}

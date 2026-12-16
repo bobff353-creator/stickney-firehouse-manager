@@ -81,7 +81,7 @@ export default function StationBoard(p:Props){
   const [frozen,setFrozen]=useState<number|null>(null);
   const indexTime=p.paused&&frozen!==null?frozen:now;
   const tick=Math.floor(indexTime/((screen?.seconds??12)*1000));
-  const {memos,alert,unconfirmed,radar,late}=useStationUpdates(p.program,show('radar'),now);
+  const {memos,alert,unconfirmed,radar,late}=useStationUpdates(p.program,show('radar'),now,bulletins?.items);
   const gaps=chunks(schedule?.openings||[],2);
   const crew=data?.onDuty||[], calls=data?.activeCalls||[],units=data?.fleetConfirmed?data.apparatus:[];
   const issues=data?.equipmentIssues||[],roads=data?.roadClosures||[];

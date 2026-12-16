@@ -8,6 +8,7 @@ const dept='14a76771-4c24-481b-8def-e6cce005c17b';
 export function tvHarness(db){
   const files=new Map();
   const api=compile('app/api/station-tv/route.ts',{
+    '../../lib/operational-signals':{readOperationalSignal:async(req,grants)=>grants.includes('operations_board.view')?{verified:true}:null},
     'next/headers':{cookies:async()=>context.getStore().jar},
     '../../../db/bootstrap':{ensureDatabase:async()=>db},
     '../../server-permissions':{permissionsForEmail:async email=>new Set(email==='admin'?['operations_board.view','settings.manage','respond_devices.manage','field_preplans.view']:email==='tv'?['operations_board.view','field_preplans.view']:[])},

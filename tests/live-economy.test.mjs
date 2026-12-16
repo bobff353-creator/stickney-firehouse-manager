@@ -1,3 +1,4 @@
+import { staffingSlot, boardReadDue } from '../app/board-cadence.ts';
 import * as vehicleReadings from '../app/inventory-vehicle-readings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -136,4 +137,48 @@ test('poll safety, provider-cache freshness, and hidden noncritical panels retai
   assert.match(source('app/api/river-gauge/route.ts'),/next: \{ revalidate: 300 \}/);
   assert.doesNotMatch(source('app/api/river-gauge/route.ts'),/cacheEverything/);
   assert.match(source('app/chief-board-panel.tsx'),/fetch\("\/api\/river-gauge", \{ signal \}\)/);
+});
+
+test('Chicago schedule checks six times, including DST switch dates, and uses saved changes between slots',()=>{
+  for(const date of ['2026-03-08','2026-11-01','2026-12-16']){
+    const minutes=[];
+    for(let m=1;m<1440;m++)if(staffingSlot(date,m)!==staffingSlot(date,m-1))minutes.push(m);
+    assert.deepEqual(minutes,[345,600,705,900,1065,1260]);
+  }
+  assert.equal(staffingSlot('2026-12-15',1439),staffingSlot('2026-12-16',0));
+  const due=(key,elapsed,healthy=true,boundary=false,slot=false,deadline=false)=>boardReadDue(key,elapsed,elapsed,elapsed,healthy,false,30000,boundary,slot,deadline);
+  const board='dashboard,duties,fleet';
+  assert.equal(due('chief',86400000),'none');
+  assert.equal(due('chief',600000,false),'full');
+  assert.equal(due('staffing',300000),'none');
+  assert.equal(due('staffing',12000,true,false,true),'full');
+  assert.equal(due('staffing',1000,true,false,false,true),'full');
+  assert.equal(due(board,30000,false),'calls');
+  assert.equal(due(board,300000,true),'calls');
+  assert.equal(due(board,600000,false),'full');
+  assert.equal(boardReadDue(board,40000,40000,600000,false,false,30000,false,false,false,true),'calls');
+  assert.equal(boardReadDue('chief',600000,0,0,false,false,30000,false,false,false,true),'none');
+  assert.equal(due(board,1000,true,true),'full');
+  assert.equal(due('respond',300000,true),'full');
+});
+test('call-only reconciliation uses the manual and CAD projection, skips all schedule and inventory reads, and rechecks access',async()=>{
+  const seen=[];
+  let authorized=true;
+  const db={prepare(query){
+    seen.push(query);
+    const q={bind:()=>q,run:async()=>({}),all:async()=>({results:query.startsWith('SELECT report_number')?[{reportNumber:'manual',timeOut:'1015'},{reportNumber:'closed',timeOut:'0800',timeIn:'0830'}]:query.includes('narrative')?[{reportNumber:'cad'},{reportNumber:'manual'}]:[]})};return q;
+  }};
+  const route=compileRoute('app/api/dashboard/route.ts',{
+    '../../server-permissions':{hasAnyPermission:async()=>authorized},'../../../db/bootstrap':{ensureDatabase:async()=>db},
+    '../../dispatch-daily-log':{},'../../department-schedule':{},'../../lib/fleet-projections':{},'../../lib/supabase-server':{},
+    '../../operational-day':{chicagoOperationalContext:()=>({operationalDate:'2026-12-16',minutes:700})},
+    '../../operational-deadlines':{nextOperationalDeadline:()=>99}
+  });
+  const req=new Request('https://fixture.invalid/api/dashboard?scope=live-operations&calls=1');
+  const data=await (await route.GET(req)).json();
+  assert.deepEqual(data.activeCalls.map(call=>call.reportNumber),['cad','manual']);
+  assert.equal(data.nextChangeAt,99);
+  assert.equal(seen.length,4);
+  assert.doesNotMatch(seen.join(' '),/inventory|station_shift|staffing|pay_periods|employee_profiles/);
+  authorized=false;assert.equal((await route.GET(req)).status,403);assert.equal(seen.length,4);
 });

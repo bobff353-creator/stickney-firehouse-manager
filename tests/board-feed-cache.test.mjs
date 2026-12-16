@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import './helpers/feed-test-loader.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,13 +15,14 @@ test('Chicago 6 AM/6 PM and daily training handle both DST transitions and year 
     ['2026-10-31T12:00:00Z','2026-11-01T12:00:00.000Z'],
     ['2026-12-31T13:00:00Z','2027-01-01T12:00:00.000Z'],
   ]) assert.equal(iso(nextFeedSlot('training_ifsi',Date.parse(at))),expected);
-  assert.equal(iso(nextFeedSlot('usfa',Date.parse('2026-09-12T11:00:00Z'))),'2026-09-12T23:00:00.000Z');
-  assert.equal(iso(nextFeedSlot('usfa',Date.parse('2026-01-12T12:00:00Z'))),'2026-01-13T00:00:00.000Z');
+  assert.equal(iso(nextFeedSlot('usfa',Date.parse('2026-09-12T11:00:00Z'))),'2026-09-12T17:00:00.000Z');
+  assert.equal(iso(nextFeedSlot('usfa',Date.parse('2026-09-12T17:00:00Z'))),'2026-09-12T23:00:00.000Z');
+  assert.equal(iso(nextFeedSlot('usfa',Date.parse('2026-01-12T12:00:00Z'))),'2026-01-12T18:00:00.000Z');
   assert.equal(isFeedDue('training_ifsi',Date.parse('2026-09-12T23:00:00Z')),false);
   assert.equal(isFeedDue('usfa',Date.parse('2026-09-12T11:15:00Z')),false);
   assert.equal(isFeedDue('usfa',Date.parse('2026-09-12T12:00:00Z')),false);
 });
-async function setup(){const pg=new PGlite();await pg.exec('CREATE SCHEMA firehouse; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;');await pg.exec(migration);return pg;}
+async function setup(){const pg=new PGlite();await pg.exec('CREATE SCHEMA firehouse; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;');await pg.exec(migration);const dir=new URL('../supabase/migrations/',import.meta.url);await pg.exec(readFileSync(new URL(readdirSync(dir).find(f=>f.endsWith('_station_usfa_noon.sql')),dir),'utf8'));return pg;}
 const claim=async(pg,source,at)=>(await pg.query('SELECT firehouse.claim_board_feed($1,$2) token',[source,at])).rows[0].token;
 const finish=async(pg,source,token,payload)=>(await pg.query('SELECT firehouse.finish_board_feed($1,$2,$3) saved',[source,token,payload===null?null:Buffer.from(JSON.stringify(payload)).toString('base64')])).rows[0].saved;
 test('real PostgreSQL claims one worker per slot; saves atomically; failures and crashes retain last data',async()=>{
@@ -92,7 +94,7 @@ test('durable claims enforce exact global per-day budgets on normal, 23-hour and
     if(await claim(pg,source,iso(now)))counts[source]++;
     assert.equal(await claim(pg,source,iso(now)),null,'duplicate scheduler delivery');
    }
-   assert.deepEqual(counts,{weather,close_calls:2,usfa:2,training_romeoville:1,training_ifsi:1,training_nipsta:1});
+   assert.deepEqual(counts,{weather,close_calls:2,usfa:3,training_romeoville:1,training_ifsi:1,training_nipsta:1});
   }
  }finally{await pg.close();}
 });

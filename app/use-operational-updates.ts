@@ -4,6 +4,7 @@ import { getSupabaseBrowserClient } from './supabase-browser';
 import { refreshPermissionsAfterCurrent } from './use-permissions';
 import { createOperationalLiveClient, createOperationalRefreshQueue } from './operational-live-client';
 import { listenOperationalSignals, retainOperationalScope, type OperationalScope, type OperationalSection } from './operational-signals';
+import { boardReadDue, staffingSlot } from './board-cadence';
 import { chicagoOperationalContext } from './operational-day';
 let shared: ReturnType<typeof createOperationalLiveClient> | undefined;
 function liveClient() {
@@ -18,7 +19,7 @@ function liveClient() {
   return shared;
 }
 export function useOperationalUpdates({ scope, sections, refresh, fallbackMs, enabled = true, nextChangeAt, nextCalendarChange, readFailed = false }: {
-  scope: OperationalScope; sections: readonly OperationalSection[]; refresh: (sections?: readonly OperationalSection[]) => Promise<unknown>;
+  scope: OperationalScope; sections: readonly OperationalSection[]; refresh: (sections?: readonly OperationalSection[], callsOnly?: boolean) => Promise<unknown>;
   fallbackMs: number; enabled?: boolean; nextChangeAt?: number; nextCalendarChange?: number; readFailed?: boolean;
 }) {
   const [connected, setConnected] = useState(false);
@@ -33,13 +34,17 @@ export function useOperationalUpdates({ scope, sections, refresh, fallbackMs, en
     if (!enabled) return;
     const client = liveClient();
     let alive = true, lastRead = 0, consumedDeadline = 0, consumedCalendar = 0, lastBoundary = '', fullRead = true;
+    let lastCalls = 0, lastFull = 0, lastSlot = 0, lastHealthy = 0;
     const changedSections = new Set<OperationalSection>();
     const updateStatus = () => { if (alive) setConnected(client.healthy(scope)); };
     const queue = createOperationalRefreshQueue(async () => {
       lastRead = Date.now();
       const requested = fullRead ? undefined : [...changedSections];
+      if (!requested) lastFull = lastRead;
+      if (!requested?.length || requested.includes('dashboard')) lastCalls = lastRead;
       fullRead = false; changedSections.clear();
-      await refresh(requested);
+      // An empty list is a clock-driven call check. Queued real changes win.
+      await refresh(requested, requested?.length === 0);
     });
     const changed = (sections?: readonly OperationalSection[]) => {
       if (sections) sections.forEach(section => changedSections.add(section)); else fullRead = true;
@@ -67,7 +72,17 @@ export function useOperationalUpdates({ scope, sections, refresh, fallbackMs, en
       const calendarChanged = calendarDue > 0 && calendarDue !== consumedCalendar && calendarNow >= calendarDue;
       if (calendarChanged) consumedCalendar = calendarDue;
       updateStatus();
-      if (boundaryChanged || timeChanged || calendarChanged || now - lastRead >= (client.healthy(scope) && !failedRead.current ? 300_000 : fallbackMs)) changed();
+      const slot = staffingSlot(context.calendarDate, context.minutes);
+      // A private channel changes topics each minute. A normal handoff
+      // should not restart inventory or notes. Calls keep the strict fallback.
+      const healthy = client.healthy(scope);
+      if (healthy) lastHealthy = now;
+      const dueRead = boardReadDue(key, now - lastRead, now - lastCalls, now - lastFull,
+        healthy, failedRead.current, fallbackMs, boundaryChanged,
+        Boolean(lastSlot && slot !== lastSlot), timeChanged || calendarChanged, now - lastHealthy < 60_000);
+      lastSlot = slot;
+      if (dueRead === 'full') changed();
+      if (dueRead === 'calls') changed([]);
     }, 1000);
     window.addEventListener('online', resume); window.addEventListener('offline', offline); document.addEventListener('visibilitychange', resume);
     return () => { alive = false; queue.dispose(); unsubscribe(); releaseScope(); window.clearTimeout(initial); window.clearInterval(timer); window.removeEventListener('online', resume); window.removeEventListener('offline', offline); document.removeEventListener('visibilitychange', resume); };

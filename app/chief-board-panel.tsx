@@ -86,11 +86,10 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
     try {
       const linksQuery = (linksRevision.current === null ? '' : `&links-revision=${encodeURIComponent(linksRevision.current)}`) + (configurationRevision.current === null ? '' : `&configuration-revision=${encodeURIComponent(configurationRevision.current)}`);
-      const [boardResponse, riverResponse] = await Promise.all([fetch(onBoardLinks ? `/api/chief-board?include-links=1${linksQuery}` : "/api/chief-board", { cache: 'no-store', signal }), fetch("/api/river-gauge", { signal })]);
+      const boardResponse = await fetch(onBoardLinks ? `/api/chief-board?include-links=1${linksQuery}` : "/api/chief-board", { cache: 'no-store', signal });
       const result = await boardResponse.json() as { items?: ChiefItem[]; canEdit?: boolean; officers?: BoardOfficer[]; error?: string; boardLinks?: BoardLinksSignal; boardConfiguration?: BoardConfigurationSignal };
-      const riverResult = await riverResponse.json() as RiverGauge & { error?: string };
       if (controller.signal.aborted) return;
-      setReadFailed(!boardResponse.ok || !riverResponse.ok);
+      setReadFailed(!boardResponse.ok);
       setConfirmed(boardResponse.ok);
       if ([401, 403, 423].includes(boardResponse.status)) { setItems([]); setOfficers([]); setCanEdit(false); }
       if (result.boardLinks?.settings) linksRevision.current = result.boardLinks.settings.revision;
@@ -104,10 +103,6 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
         setCanEdit(Boolean(result.canEdit));
         setOfficers(result.officers ?? []);
       } else setMessage(result.error || "Unable to load Chief Notes and Events.");
-      if (riverResponse.ok) {
-        setRiver(riverResult);
-        setRiverError("");
-      } else setRiverError(riverResult.error || "Live river level is temporarily unavailable.");
     } catch {
       if (!controller.signal.aborted) {
         setConfirmed(false);
@@ -115,7 +110,6 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
         onBoardLinks?.({ canEdit: false, confirmed: false, checkedAt: new Date().toISOString() });
         onBoardConfiguration?.({ canEdit: false, confirmed: false });
         setMessage('Chief Notes could not refresh. Displayed notes may be out of date.');
-        setRiverError('Live river level could not refresh. Displayed information is not verified.');
       }
     } finally {
       if (readRequest.current === controller) readRequest.current = null;
@@ -123,19 +117,33 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
     }
   }, [onBoardLinks, onBoardConfiguration]);
   useEffect(() => { if (manageRequest && manageRequest !== openedManageRequest.current && canEdit) { openedManageRequest.current = manageRequest; setWelcome(false); setDraft({ ...emptyDraft }); setSelectedFiles([]); setMessage(''); } }, [manageRequest, canEdit]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const read = async () => {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+      try {
+        const response = await fetch("/api/river-gauge", { signal });
+        const result = await response.json() as RiverGauge;
+        if (!response.ok) throw Error();
+        if (!controller.signal.aborted) { setRiver(result); setRiverError(""); }
+      } catch {
+        if (!controller.signal.aborted) setRiverError('Live river level could not refresh. Displayed information is not verified.');
+      }
+    };
+    void read();
+    const timer = window.setInterval(read, 900_000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, []);
   useOperationalUpdates({ scope: 'board', sections: ['chief'], refresh: load, fallbackMs: 30_000, nextChangeAt: nextOperationalDeadline(items), readFailed });
   useEffect(() => {
     if (!onBoardLinks) return;
     const changed = () => { readRequest.current?.abort(); readRequest.current = null; void load(); };
-    const resume = () => { if (document.visibilityState !== 'hidden') void load(); };
     const offline = () => onBoardLinks({ canEdit: false, confirmed: false, checkedAt: new Date().toISOString() });
     let channel: BroadcastChannel | null = null;
-    try { channel = new BroadcastChannel('stickney-board-links'); channel.onmessage = changed; } catch { /* Existing 30-second board read is the fallback. */ }
+    try { channel = new BroadcastChannel('stickney-board-links'); channel.onmessage = changed; } catch { /* Server revisions cover other browsers. */ }
     window.addEventListener('firehouse:board-links-changed', changed);
-    window.addEventListener('online', resume);
     window.addEventListener('offline', offline);
-    document.addEventListener('visibilitychange', resume);
-    return () => { channel?.close(); window.removeEventListener('firehouse:board-links-changed', changed); window.removeEventListener('online', resume); window.removeEventListener('offline', offline); document.removeEventListener('visibilitychange', resume); };
+    return () => { channel?.close(); window.removeEventListener('firehouse:board-links-changed', changed); window.removeEventListener('offline', offline); };
   }, [load, onBoardLinks]);
   useEffect(() => {
     return () => { reloadRequested.current = false; if (reloadTimer.current !== null) window.clearTimeout(reloadTimer.current); readRequest.current?.abort(); readRequest.current = null; };

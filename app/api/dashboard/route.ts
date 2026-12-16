@@ -42,12 +42,25 @@ export async function GET(request: Request) {
     for (const incident of unloggedDispatches.results) await projectDispatchIntoDailyLog(db, incident);
     await db.prepare("UPDATE dispatch_incidents SET active = 0, cleared_at = COALESCE(cleared_at, CURRENT_TIMESTAMP) WHERE active = 1 AND EXISTS (SELECT 1 FROM daily_log_calls WHERE trim(daily_log_calls.report_number) = trim(dispatch_incidents.incident_id) AND trim(daily_log_calls.time_in) <> '')").run();
     const now = chicagoParts(), currentShift = shiftFor(now.minutes), priorShift = previousShift(currentShift);
-    await db.prepare("INSERT OR IGNORE INTO daily_logs (log_date) VALUES (?)").bind(now.date).run();
-    const [staffing, approvals, calls, dispatchCalls, log, payrollWaiting, newMembers] = await Promise.all([
-      db.prepare("SELECT s.employee_id AS employeeId, s.time_in AS timeIn, s.time_out AS timeOut, s.acting_officer AS actingOfficer, e.name, ps.label AS rank FROM daily_log_staffing s JOIN employees e ON e.id = s.employee_id JOIN pay_scales ps ON ps.id = e.pay_scale_id WHERE s.log_date = ? AND s.shift_key = ? ORDER BY s.sort_order").bind(now.date, currentShift).all<DashboardStaffingRow>(),
-      db.prepare("SELECT a.shift_key AS shiftKey, a.sign_in_at AS signInAt, a.sign_out_at AS signOutAt, a.sign_in_equipment AS signInEquipment, a.sign_out_equipment AS signOutEquipment, a.sign_in_note AS signInNote, a.sign_out_note AS signOutNote, e.name AS officerName FROM daily_log_approvals a LEFT JOIN employees e ON e.id = a.sign_in_officer_id WHERE a.log_date = ? AND a.shift_key IN (?, ?)").bind(now.date, currentShift, priorShift).all(),
+    // Share the exact manual/CAD projection and clearance rules with the full
+    // board. A background call check needs no inventory, schedule or payroll.
+    const [calls, dispatchCalls] = await Promise.all([
       db.prepare("SELECT report_number AS reportNumber, time_out AS timeOut, time_in AS timeIn, responding_units AS respondingUnits, address, call_type AS callType FROM daily_log_calls WHERE log_date = ? AND NOT EXISTS (SELECT 1 FROM dispatch_incidents WHERE trim(dispatch_incidents.incident_id)=trim(daily_log_calls.report_number)) ORDER BY sort_order DESC").bind(now.date).all(),
       db.prepare("SELECT incident_id AS reportNumber, time_out AS timeOut, '' AS timeIn, responding_units AS respondingUnits, address, call_type AS callType, narrative, source_system AS source, dispatched_at AS dispatchedAt FROM dispatch_incidents WHERE active = 1 AND cleared_at IS NULL AND (source_system='CIS CAD' OR datetime(dispatched_at) >= datetime('now', '-12 hours')) AND NOT EXISTS (SELECT 1 FROM daily_log_calls WHERE trim(daily_log_calls.report_number) = trim(dispatch_incidents.incident_id) AND trim(daily_log_calls.time_in) <> '') ORDER BY datetime(dispatched_at) DESC").all(),
+    ]);
+    const callRows = calls.results as Array<Record<string, unknown>>;
+    const manualActiveCalls = callRows.filter((call) => call.timeOut && !call.timeIn);
+    const localEmailActiveCalls = dispatchCalls.results as Array<Record<string, unknown>>;
+    const manualReportNumbers = new Set(manualActiveCalls.map((call) => String(call.reportNumber || "")));
+    const activeCalls = [...localEmailActiveCalls.filter((call) => !manualReportNumbers.has(String(call.reportNumber || ""))), ...manualActiveCalls];
+    if (liveBoard && new URL(request.url).searchParams.get('calls') === '1') {
+      return Response.json({ activeCalls, nextChangeAt: nextOperationalDeadline(dispatchCalls.results, Date.now(), true) },
+        { headers: { 'Cache-Control': 'private, no-store' } });
+    }
+    await db.prepare("INSERT OR IGNORE INTO daily_logs (log_date) VALUES (?)").bind(now.date).run();
+    const [staffing, approvals, log, payrollWaiting, newMembers] = await Promise.all([
+      db.prepare("SELECT s.employee_id AS employeeId, s.time_in AS timeIn, s.time_out AS timeOut, s.acting_officer AS actingOfficer, e.name, ps.label AS rank FROM daily_log_staffing s JOIN employees e ON e.id = s.employee_id JOIN pay_scales ps ON ps.id = e.pay_scale_id WHERE s.log_date = ? AND s.shift_key = ? ORDER BY s.sort_order").bind(now.date, currentShift).all<DashboardStaffingRow>(),
+      db.prepare("SELECT a.shift_key AS shiftKey, a.sign_in_at AS signInAt, a.sign_out_at AS signOutAt, a.sign_in_equipment AS signInEquipment, a.sign_out_equipment AS signOutEquipment, a.sign_in_note AS signInNote, a.sign_out_note AS signOutNote, e.name AS officerName FROM daily_log_approvals a LEFT JOIN employees e ON e.id = a.sign_in_officer_id WHERE a.log_date = ? AND a.shift_key IN (?, ?)").bind(now.date, currentShift, priorShift).all(),
       db.prepare("SELECT shift_notes AS shiftNotes, locked, admin_unlocked AS adminUnlocked FROM daily_logs WHERE log_date = ?").bind(now.date).first(),
       db.prepare("SELECT COUNT(*) AS count FROM pay_periods WHERE status IN ('draft', 'reviewed')").first<{ count: number }>(),
       db.prepare("SELECT e.id, e.name, ps.label AS rank, ep.employee_number AS employeeNumber, ep.start_date AS startDate, ep.photo_updated_at AS photoUpdatedAt FROM employees e JOIN pay_scales ps ON ps.id = e.pay_scale_id JOIN employee_profiles ep ON ep.employee_id = e.id WHERE e.active = 1 AND ep.start_date IS NOT NULL AND date(ep.start_date) BETWEEN date(?, '-29 days') AND date(?) ORDER BY ep.start_date DESC, e.name COLLATE NOCASE").bind(now.date, now.date).all(),
@@ -122,11 +135,6 @@ export async function GET(request: Request) {
         } catch { fleet = null; }
       }
     }
-    const callRows = calls.results as Array<Record<string, unknown>>;
-    const manualActiveCalls = callRows.filter((call) => call.timeOut && !call.timeIn);
-    const localEmailActiveCalls = dispatchCalls.results as Array<Record<string, unknown>>;
-    const manualReportNumbers = new Set(manualActiveCalls.map((call) => String(call.reportNumber || "")));
-    const activeCalls = [...localEmailActiveCalls.filter((call) => !manualReportNumbers.has(String(call.reportNumber || ""))), ...manualActiveCalls];
     const activeUnitText = activeCalls.map((call) => String(call.respondingUnits || "")).join(",");
     const apparatus = ["1201", "1203", "1204", "1205", "1207"].map((unit) => ({ unit, status: new RegExp(`(^|\\D)${unit}(\\D|$)`).test(activeUnitText) ? "Committed to call" : "Status not reported" }));
     const roadClosures = await db.prepare("SELECT id, road_name roadName, reason, path_json pathJson, detour_latitude detourLatitude, detour_longitude detourLongitude, started_at startedAt, expected_clear_at expectedClearAt FROM road_closures WHERE status='active' ORDER BY datetime(started_at) DESC").all<{ id:string;roadName:string;reason:string;pathJson:string;detourLatitude:number|null;detourLongitude:number|null;startedAt:string;expectedClearAt:string|null }>();

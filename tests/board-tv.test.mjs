@@ -54,13 +54,15 @@ test('real PostgreSQL pairing, role checks, heartbeat, targeting, stale saves, r
   await perform({body:{...pair,profile:preset(rooms[1]),revision:first.revision}},409);
   const second=await perform({body:{...pair,profile:preset(rooms[1]),code:b.code,revision:first.revision}});
   const check=(cookie,extra={})=>perform({role,cookie,body:{action:'check',...extra}});
-  const {screen}=await check(a.cookie);
+  const {screen,revision}=await check(a.cookie);
   assert.equal(screen.name,rooms[0]);assert.equal((await check(b.cookie)).screen.name,rooms[1]);
   assert.equal((await check('malformed')).screen,null);
   const store=tvStore(h.db,dept);
   assert.ok(boundDisplay((await store.load()).raw,a.cookie,'user-tv',dept));
   assert.ok(!boundDisplay((await store.load()).raw,a.cookie,'someone-else',dept));
   await check(a.cookie,{applied:screen.revised,version:'111111111111',delayed:false});
+  const same={applied:screen.revised,heartbeat:false,revision,reload:''};
+  assert.deepEqual(await check(a.cookie,same),{unchanged:true,operational:{verified:true},cookie:a.cookie});
   const list=await perform({});
   assert.equal(pulseStatus(list.health[screen.id],Date.now(),list.version,screen),'Connected');
   assert.equal(JSON.stringify(list).includes(a.cookie),false);
@@ -68,7 +70,7 @@ test('real PostgreSQL pairing, role checks, heartbeat, targeting, stale saves, r
   h.stats.failNext=true;await perform({body:post},503);
   assert.equal((await check(a.cookie)).memos.length,0);
   const saved=await perform({body:post});
-  assert.equal((await check(a.cookie)).memos.length,1);assert.equal((await check(b.cookie)).memos.length,0);
+  assert.equal((await check(a.cookie,same)).memos.length,1);assert.equal((await check(b.cookie)).memos.length,0);
   assert.equal((await perform({role,query:'?view=shared'})).memos.length,0);
   const changed=await perform({body:{action:'reload',id:screen.id,revision:saved.revision}});
   assert.ok((await check(a.cookie)).screen.reload);

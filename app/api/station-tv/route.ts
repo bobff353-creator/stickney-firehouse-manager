@@ -1,3 +1,4 @@
+import { readOperationalSignal } from '../../lib/operational-signals';
 import { cookies } from 'next/headers';
 import { randomBytes } from 'node:crypto';
 import { ensureDatabase } from '../../../db/bootstrap';
@@ -45,7 +46,10 @@ async function serve(request:Request){
       if(!item)return fail('Attachment unavailable.',404);
       return new Response(item.body,{headers:{...headers,'Content-Type':item.httpMetadata.contentType||fileType(m),'Content-Disposition':m.format==='pdf'?'attachment; filename="Station-memo.pdf"':'inline','Content-Security-Policy':"default-src 'none'; sandbox"}});
     }
-    if(url.searchParams.get('view')==='shared'&&!token)return json({screen:null,memos});
+    if(url.searchParams.get('view')==='shared'&&!token){
+      const nextStart=state.memos.filter(m=>!m.targets.length&&m.start>now).sort((a,b)=>a.start-b.start)[0]?.start;
+      return json({screen:null,memos,nextStart});
+    }
     if(!admin)return denied();
     return json({revision:state.revision,screens:state.screens,memos:state.memos.filter(m=>m.end>now),health:await store.health(state.screens),version:version(),canDispatch:grants.has('respond_devices.manage')});
   }
@@ -59,11 +63,18 @@ async function serve(request:Request){
   if(action==='check'||action==='start'){
     if(!grants.has('field_preplans.view'))return fail('This station account needs both Live Operations and Respond access.',403);
     if(screen){
-      if(body.applied===screen.revised){
+      if(body.applied===screen.revised&&body.heartbeat!==false){
         await store.heartbeat(screen.id,{when:now,version:/^[a-f0-9]{12}$/.test(body.version)?body.version:'local',applied:screen.revised,
           reload:uuid(body.reload)?body.reload:'',delayed:body.delayed!==false,sound:body.sound===true});
       }
-      return json({screen,memos,version:version()});
+      // The same verified session renews the private revision lease. Include
+      // visible IDs so scheduled posts appear and expire without early release.
+      const operational=await readOperationalSignal(request,[...grants]);
+      const revision=state.revision+':'+memos.map(m=>m.id).join(',');
+      if(body.revision===revision&&body.applied===screen.revised&&body.reload===screen.reload){
+        return json({unchanged:true,operational});
+      }
+      return json({screen,memos,version:version(),revision,operational});
     }
     if(action==='check')return json({screen:null});
     const secret=randomBytes(32).toString('hex');

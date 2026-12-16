@@ -1,6 +1,8 @@
 # Live Operations Board: shared scheduled feeds
 
-## Scope and release status
+> **Historical release notes.** For the December station TV schedule and setup, see [Stickney station displays](station-screens.md). The December release adds the noon USFA slot, for three bulletin reads plus startup and 96 forecast reads on a normal day in the isolated test. The project references, traffic estimates and release status below describe the earlier implementation.
+
+## Original scope and release status
 
 Implemented locally for the verified Stickney portal. **Not pushed, not deployed, and the production cache migration has not been applied.** No operational records or the user's open inspection were changed. Deployment requires approval.
 

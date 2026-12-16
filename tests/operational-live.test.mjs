@@ -97,6 +97,28 @@ test('database signals: committed revisions, safe failure, exact source scope an
       assert.equal((await pg.query('SELECT firehouse.claim_operational_cad_recovery($1) ok',[dept])).rows[0].ok,true);
       assert.equal((await pg.query('SELECT firehouse.claim_operational_cad_recovery($1) ok',[dept])).rows[0].ok,false);
     });
+    await t.test('TV check-ins and item edits stay quiet, posted notes and check status changes still notify',async()=>{
+      const dir=new URL('../supabase/migrations/',import.meta.url);
+      await pg.exec(fs.readFileSync(new URL(fs.readdirSync(dir).find(f=>f.endsWith('_station_change_budget.sql')),dir),'utf8'));
+      await pg.exec('ALTER TABLE firehouse.system_meta ADD COLUMN key text; ALTER TABLE public.inventory_checks ADD COLUMN draft text');
+      const before=await versions();
+      await pg.query("INSERT INTO firehouse.system_meta VALUES('pulse',$1,'ok',$2)",[dept,'station-tv:v1:'+dept+':pulse:screen']);
+      await pg.exec("UPDATE firehouse.system_meta SET status='again' WHERE id='pulse'");
+      await pg.query("INSERT INTO public.inventory_check_items VALUES('item',$1,'ok')",[dept]);
+      await pg.exec("UPDATE public.inventory_checks SET draft='draft' WHERE id='check'");
+      await pg.query("INSERT INTO firehouse.system_meta VALUES('unrelated',$1,'saved','other-setting')",[dept]);
+      assert.deepEqual(await versions(),before);
+      await pg.query("INSERT INTO firehouse.system_meta VALUES('rig',$1,'saved',$2)",[dept,'station-rig:'+dept+':slot']);
+      await pg.query("INSERT INTO firehouse.system_meta VALUES('links',$1,'saved','board-links:stickney:v1')",[dept]);
+      await pg.query("INSERT INTO firehouse.system_meta VALUES('board',$1,'saved',$2)",[dept,'station-tv:v1:'+dept]);
+      await pg.query("INSERT INTO public.inventory_checks VALUES('new',$1,'in_progress',null)",[dept]);
+      await pg.exec("UPDATE public.inventory_checks SET status='completed' WHERE id='new'");
+      const after=await versions();
+      for(const section of ['chief','dashboard','duties','staffing']){
+        const get=rows=>Number(rows.find(row=>row.section===section).revision);
+        assert.equal(get(after)-get(before),section==='staffing'?1:2);
+      }
+    });
   } finally { await pg.close(); }
 });
 

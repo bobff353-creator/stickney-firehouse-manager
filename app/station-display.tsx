@@ -1,5 +1,6 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
+import { operationalQuery, publishOperationalSignal, type OperationalSignal } from './operational-signals';
 import OperationsBoard from './operations-board';
 import Respond from './respond';
 import type {Program} from './tv-model';
@@ -8,7 +9,7 @@ import './tv-studio.css';
 
 const build=process.env.APP_BUILD_SHA?.slice(0,12)||'local';
 type Props={signOut:()=>Promise<void>};
-type Packet=Program & {code?:string;expires?:number;error?:string};
+type Packet=Program & {revision?:string;unchanged?:boolean;operational?:OperationalSignal;code?:string;expires?:number;error?:string};
 
 export default function StationDisplay({signOut}:Props){
   const [program,setProgram]=useState<Program|null>(null);
@@ -20,19 +21,29 @@ export default function StationDisplay({signOut}:Props){
   const [busy,setBusy]=useState(false);
   const last=useRef(0), pending=useRef(false), active=useRef(false);
   const paired=useRef(false);
+  const revision=useRef(''),pulse=useRef({at:0,state:''});
   const health=useRef({delayed:true,sound:false,applied:'',reload:''});
   const check=useCallback(async(start=false)=>{
     if(pending.current)return;
     pending.current=true;setBusy(true);
     try{
-      const response=await fetch('/api/station-tv',{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},
-        body:JSON.stringify({action:start?'start':'check',version:build,...health.current}),signal:AbortSignal.timeout(10000)});
+      const sentAt=Date.now(),state=JSON.stringify(health.current);
+      const heartbeat=sentAt-pulse.current.at>=58000||state!==pulse.current.state;
+      const response=await fetch('/api/station-tv?live='+encodeURIComponent(operationalQuery()||'board'),{method:'POST',cache:'no-store',headers:{'content-type':'application/json'},
+        body:JSON.stringify({action:start?'start':'check',version:build,heartbeat,revision:last.current?revision.current:'',...health.current}),signal:AbortSignal.timeout(10000)});
       const data=await response.json() as Packet;
       if(!response.ok){
         if([401,403,423,428].includes(response.status)){setProgram(null);setCall(null);setCode('');last.current=0;}
         throw Error(data.error||'Unable to verify access.');
       }
+      publishOperationalSignal(data.operational??null);
+      if(heartbeat&&health.current.applied)pulse.current={at:sentAt,state};
+      if(data.unchanged){
+        if(last.current){last.current=Date.now();setMessage('');}
+        return;
+      }
       if(data.screen){
+        revision.current=data.revision||'';
         const s=data.screen;
         last.current=Date.now();
         const reloadKey='station-reload-'+s.id;
@@ -56,7 +67,7 @@ export default function StationDisplay({signOut}:Props){
       if(last.current&&t-last.current>90000){setProgram(null);setCall(null);last.current=0;setMessage('TV access check overdue. Reconnecting…');}
     },1000);
     const initial=window.setTimeout(()=>void check(),0);
-    const poll=window.setInterval(()=>void check(),code?5000:15000);
+    const poll=window.setInterval(()=>void check(),code?5000:20000);
     const online=()=>void check();
     window.addEventListener('online',online);
     return ()=>{window.clearInterval(tick);window.clearInterval(poll);window.clearTimeout(initial);window.removeEventListener('online',online);};

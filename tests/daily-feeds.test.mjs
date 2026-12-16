@@ -9,7 +9,10 @@ test("all public feed routes read saved data only; imports require cron or an ex
   assert.doesNotMatch(source,/fetch\(|external-feeds|weather-source|usfa-source|unstable_cache/);
  }
  const board=await read("app/operations-board.tsx");
- assert.match(board,/useBoardFeeds\(tvMode, true\)/);
+ assert.match(board,/useBoardFeeds\(tvMode\)/);
+ const scheduler=await read('app/use-board-feeds.ts');
+ assert.doesNotMatch(scheduler,/useOperationalUpdates|\.invalidate\(\)/);
+ assert.match(scheduler,/invalidateBulletins\(\)/);
  assert.doesNotMatch(board,/\/api\/(weather|usfa-fatalities|close-call-news|training-sites)/);
  assert.match(board,/fallbackMs: 30_000/);
 });

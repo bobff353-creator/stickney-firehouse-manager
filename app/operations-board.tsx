@@ -131,7 +131,7 @@ export default function OperationsBoard({ device, deviceWarning, onScreenHealth,
       settings: signal.settings ?? current.settings, canEdit: signal.canEdit && signal.confirmed, confirmed: signal.confirmed,
     });
   }, []);
-  const informational = useBoardFeeds(tvMode, true);
+  const informational = useBoardFeeds(tvMode);
   const news = (informational.feeds.close_calls?.data?.items as CloseCallReport[] | undefined) ?? [];
   const displayedNews = tvMode ? news.slice(0, activeConfiguration.closeCalls === '3' ? 3 : 4) : news;
   const fatalities = informational.feeds.usfa?.data as UsfaData | null | undefined;
@@ -203,7 +203,7 @@ export default function OperationsBoard({ device, deviceWarning, onScreenHealth,
       segmentStart += segment.duration;
     });
   }, []);
-  const load = useCallback(async function loadSnapshot(sections?: readonly OperationalSection[]): Promise<void> {
+  const load = useCallback(async function loadSnapshot(sections?: readonly OperationalSection[], callsOnly = false): Promise<void> {
     if (loadInProgressRef.current) { reloadRequested.current = true; return; }
     loadInProgressRef.current = true;
     const controller = new AbortController();
@@ -211,9 +211,16 @@ export default function OperationsBoard({ device, deviceWarning, onScreenHealth,
     const timeout = window.setTimeout(() => controller.abort(), 15000);
     try {
       const parts = sections?.filter(section => ['dashboard', 'duties', 'fleet'].includes(section));
-      const query = parts?.length && confirmedBundle.current.dashboard?.ok ? `?parts=${parts.toSorted().join(',')}` : '';
+      const narrow = callsOnly && confirmedBundle.current.dashboard?.ok;
+      const query = narrow ? "?parts=dashboard&calls=1" : parts?.length && confirmedBundle.current.dashboard?.ok ? `?parts=${parts.toSorted().join(',')}` : '';
       const response = await packetReader.current.read(`/api/live-operations${query}`, { signal: controller.signal });
       const received = await response.json() as BoardBundle;
+      if (narrow && received.dashboard?.ok) {
+        const patch = received.dashboard.payload;
+        const current = confirmedBundle.current.dashboard?.payload;
+        if (!current || !Array.isArray(patch?.activeCalls)) throw Error('Call status unavailable');
+        received.dashboard = { ...received.dashboard, payload: { ...current, activeCalls: patch.activeCalls, nextChangeAt: patch.nextChangeAt } };
+      }
       const bundle = response.ok ? { ...confirmedBundle.current, ...received } : received;
       const failed = { ok: false, status: response.status, payload: null };
       const dashboard = bundle.dashboard ?? { ...failed, payload: { error: bundle.error } as BoardData };
@@ -270,7 +277,7 @@ export default function OperationsBoard({ device, deviceWarning, onScreenHealth,
   }, [playAlert, stationBoard, tvUnit]);
   const liveConnected = useOperationalUpdates({ scope: 'board', sections: ['dashboard', 'duties', 'fleet'], refresh: load, fallbackMs: 30_000, nextChangeAt, readFailed: Boolean(error) || !data });
   useEffect(() => { onNewActiveCallRef.current = onNewActiveCall; }, [onNewActiveCall]);
-  useEffect(() => onOperationalPush(() => void load()), [load]);
+  useEffect(() => onOperationalPush(() => void load(['dashboard'])), [load]);
   useEffect(() => { const timer = window.setTimeout(() => { if(tvTone){alertEnabledRef.current=tvTone!=='silent';if(tvTone!=='silent')alertToneRef.current=tvTone;setAlertEnabled(alertEnabledRef.current);return;} const storedTone = window.localStorage.getItem("stickney-call-alert-tone") || ""; const selectedTone = alertToneIds.has(storedTone) ? storedTone as AlertTone : "minitor-two-tone"; const enabled = window.localStorage.getItem("stickney-call-alert-enabled") === "true"; setAlertTone(selectedTone); setAlertEnabled(enabled); alertToneRef.current = selectedTone; alertEnabledRef.current = enabled; }, 0); return () => window.clearTimeout(timer); }, [tvTone]);
   useEffect(() => {
     const ticker = window.setInterval(() => setClock(new Date()), 1000);

@@ -23,12 +23,12 @@ test('multiple mounted boards share two initial cached reads and one scheduler; 
  const remount=createBoardFeedClient(h.env),stop=remount.subscribe(()=>{},true);await h.advance(0);
  assert.equal(h.requests.length,2,'navigation/page refresh reused saved results');assert.ok(remount.snapshot().feeds.weather.data);stop();
 });
-test('steady informational request cadence is about 98 reads/day, not 8,928',async()=>{
+test('steady informational request cadence is 100 first-day reads across both groups',async()=>{
  const h=harness(),client=createBoardFeedClient(h.env),stop=client.subscribe(()=>{},true);
  await h.advance(86_400_000-1);
  assert.equal(h.requests.filter(r=>r.group==='weather').length,96);
- assert.equal(h.requests.filter(r=>r.group==='bulletins').length,3,'initial load plus two scheduled reads');
- assert.equal(h.requests.length,99);stop();
+ assert.equal(h.requests.filter(r=>r.group==='bulletins').length,4,'initial load plus three scheduled reads');
+ assert.equal(h.requests.length,100);stop();
 });
 test('hidden ordinary tabs pause, TV boards continue, and reconnect does not duplicate reads',async()=>{
  const h=harness(),client=createBoardFeedClient(h.env);h.setHidden(true);

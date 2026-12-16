@@ -48,7 +48,7 @@ export function createBoardFeedClient(env: Environment) {
     if (validBoardFeeds(saved) && Date.parse(saved.readAt) <= env.now() + 60_000) {
       merge(group, saved);
       // Don't trust unbounded/future browser storage to suppress updates.
-      next[group] = Math.min(Date.parse(saved.nextCheckAt), nextFeedSlot(feedGroups[group][0], env.now()) + 60_000);
+      next[group] = Math.min(Date.parse(saved.nextCheckAt), Math.min(...feedGroups[group].map(source => nextFeedSlot(source, env.now()))) + 60_000);
       const reports = saved.feeds.usfa?.data?.items;
       if (group === 'bulletins' && Array.isArray(reports) && reports.some(isMarkedUsfaTestRecord)) next[group] = 0;
     }
@@ -69,7 +69,7 @@ export function createBoardFeedClient(env: Environment) {
       const value = await env.request(group, controller.signal);
       if (controller.signal.aborted || !validBoardFeeds(value)) throw new Error('Invalid saved feed response');
       merge(group, value);
-      const nextSlot = nextFeedSlot(feedGroups[group][0], env.now()) + 60_000;
+      const nextSlot = Math.min(...feedGroups[group].map(source => nextFeedSlot(source, env.now()))) + 60_000;
       // An already-expired CDN response is checked once more after a short delay,
       // never spun in a tight loop and never marked newly confirmed.
       next[group] = Math.max(env.now() + 30_000, Math.min(Date.parse(value.nextCheckAt), nextSlot));

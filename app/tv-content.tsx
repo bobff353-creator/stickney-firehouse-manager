@@ -4,7 +4,7 @@ import {useEffect,useState,useMemo} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import type {AlertInfo,Memo,Program} from './tv-model';
 
-export function useStationUpdates(program:Program|undefined,radar:boolean,now:number){
+export function useStationUpdates(program:Program|undefined,radar:boolean,now:number,notes?:readonly unknown[]){
   const [shared,setShared]=useState<Memo[]>([]);
   const [late,setLate]=useState(false);
   const [forecast,setForecast]=useState<{at:number;items:AlertInfo[]}>();
@@ -12,19 +12,22 @@ export function useStationUpdates(program:Program|undefined,radar:boolean,now:nu
   const paired=Boolean(program);
   useEffect(()=>{
     if(paired)return;
-    let stopped=false;
+    let stopped=false,timer:ReturnType<typeof setTimeout>|undefined;
     async function read(){
       try{
         const r=await fetch('/api/station-tv?view=shared',{cache:'no-store',signal:AbortSignal.timeout(9000)});
         if(!r.ok){if(!stopped&&[401,403,423].includes(r.status))setShared([]);throw Error();}
         const data=await r.json();
         if(!Array.isArray(data.memos))throw Error();
-        if(!stopped){setShared(data.memos);setLate(false);}
-      }catch{if(!stopped)setLate(true);}
+        if(!stopped){
+          setShared(data.memos);setLate(false);
+          if(data.nextStart)timer=setTimeout(read,Math.min(2_147_000_000,Math.max(5000,data.nextStart-Date.now()+500)));
+        }
+      }catch{if(!stopped){setLate(true);timer=setTimeout(read,120000);}}
     }
-    void read();const timer=setInterval(read,30000);
-    return ()=>{stopped=true;clearInterval(timer);};
-  },[paired]);
+    void read();
+    return ()=>{stopped=true;clearTimeout(timer);};
+  },[paired,notes]);
   useEffect(()=>{
     let stopped=false;
     async function read(){
@@ -35,9 +38,10 @@ export function useStationUpdates(program:Program|undefined,radar:boolean,now:nu
         if(!stopped&&Array.isArray(data.items))setForecast(data);
       }catch{/* The timestamp expires independently. */}
     }
-    void read();const timer=setInterval(read,60000);
+    void read();const timer=setInterval(read,120000);
     return ()=>{stopped=true;clearInterval(timer);};
   },[]);
+  const severe=forecast?.items.some(item=>item.ends>now)??false;
   useEffect(()=>{
     if(!radar)return;
     let stopped=false,src='';
@@ -52,9 +56,9 @@ export function useStationUpdates(program:Program|undefined,radar:boolean,now:nu
         setImage({src,at:Date.parse(r.headers.get('last-modified')||'')});
       }catch{/* Expired radar is never displayed. */}
     }
-    void read();const timer=setInterval(read,300000);
+    void read();const timer=setInterval(read,severe?300000:600000);
     return ()=>{stopped=true;clearInterval(timer);if(src)URL.revokeObjectURL(src);};
-  },[radar]);
+  },[radar,severe]);
   const [received,setReceived]=useState<Record<string,number>>({});
   const items=program?.memos??shared;
   // Give a newly delivered priority memo its first full display window, even on a slow TV.
@@ -68,7 +72,7 @@ export function useStationUpdates(program:Program|undefined,radar:boolean,now:nu
   const timed=useMemo(()=>items.map(m=>({...m,start:received[m.id]??m.start})),[items,received]);
   const alerts=forecast?.items.filter(item=>item.ends>now)||[];
   return {memos:timed.filter(m=>m.start<=now&&m.end>now),late:!paired&&late,
-    unconfirmed:!forecast||now-forecast.at>180000,alert:alerts[Math.floor(now/10000)%Math.max(alerts.length,1)],
+    unconfirmed:!forecast||now-forecast.at>240000,alert:alerts[Math.floor(now/10000)%Math.max(alerts.length,1)],
     radar:image&&now-image.at<1200000?image:null};
 }
 

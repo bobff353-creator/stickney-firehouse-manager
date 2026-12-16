@@ -13,7 +13,8 @@ export async function GET(request: Request) {
     return { ok: response.ok, status: response.status, payload: await response.json().catch(() => null) };
   };
   try {
-    const sources = { dashboard: [dashboard, '/api/dashboard?scope=live-operations'], duties: [duties, '/api/daily-duties?scope=live-operations'], fleet: [fleet, '/api/suite-context?scope=live-operations'] } as const;
+    const callsOnly = new URL(request.url).searchParams.get('parts') === 'dashboard' && new URL(request.url).searchParams.get('calls') === '1';
+    const sources = { dashboard: [dashboard, '/api/dashboard?scope=live-operations' + (callsOnly ? '&calls=1' : '')], duties: [duties, '/api/daily-duties?scope=live-operations'], fleet: [fleet, '/api/suite-context?scope=live-operations'] } as const;
     const requested = new Set(new URL(request.url).searchParams.get('parts')?.split(',') ?? Object.keys(sources));
     const names = (Object.keys(sources) as Array<keyof typeof sources>).filter(name => requested.has(name));
     if (!names.length) return Response.json({ error: 'Select a valid board section.' }, { status: 400, headers: { 'Cache-Control': 'private, no-store' } });

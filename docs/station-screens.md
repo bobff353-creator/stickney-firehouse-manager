@@ -22,3 +22,11 @@
 The duty, staffing, schedule, call, fleet, message, class and memorial sources are the existing Stickney services. The open seat view checks published regular positions beginning in the next 24 hours. NWS alerts use the same Stickney center point as Respond. Only actual severe or extreme alerts interrupt the layout. The Chicago radar image is withheld if the source timestamp is over 20 minutes old. Weather and network failures are shown separately from confirmed operational data.
 
 Screen profiles, approval bindings, message metadata and check-ins use the existing department settings store. Media uses private portal storage. No new database schema or notification delivery setting is required.
+
+## What refreshes on each TV
+
+- Chicago time governs the shared imports. Romeoville, IFSI and NIPSTA each run once at 6 AM. USFA runs at 6 AM, noon and 6 PM. Additional screens reuse the saved results. A missed or failed import waits for the next scheduled slot.
+- The schedule checks at 5:45 AM, 10 AM, 11:45 AM, 3 PM, 5:45 PM and 9 PM. Saved changes, shifts and the rolling 24-hour window also update the display.
+- Notes, published settings and check status changes use the existing private change signals. A check start, completion or review can update a TV. Individual item edits and TV check-ins do not. Reconnecting, crossing a shift or recovering from a missed update can require additional reads. The optional readiness summary checks stock and repairs every 30 minutes and refreshes after duty or fleet revisions.
+- The shared forecast refreshes every 15 minutes. River readings refresh separately every 15 minutes. TVs check NWS warnings every two minutes and request radar only when configured, every ten minutes in quiet conditions and every five while a severe or extreme warning is active.
+- The TV verifies access and screen changes every 20 seconds. Pairing codes check more often. A healthy connection receives dispatch changes immediately and rechecks calls every five minutes. If the connection is unhealthy the board checks calls every 30 seconds. Respond retains its own recovery timing. Access checks and call checks continue outside business hours.
