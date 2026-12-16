@@ -1,0 +1,36 @@
+.tv-setup{display:grid;min-height:100dvh;place-items:center;background:#0d2037;color:white;font-family:system-ui,sans-serif;padding:4vw;text-align:center}
+.tv-setup section{max-width:44em}.tv-setup h1{color:white;font-size:clamp(2rem,4vw,4.6rem);margin:.4em 0}.tv-setup small{color:#95c6ff;letter-spacing:.15em;font-weight:700}.tv-setup p{font-size:clamp(1rem,2vw,1.5rem);line-height:1.45;color:#d1dfee}
+.tv-code{display:block;font:700 clamp(2rem,10vw,7rem)/1.3 monospace;letter-spacing:.06em;background:#1f405e;padding:.14em .4em;border-radius:.2em}
+.tv-setup button,.tv-device-button{border-radius:.6em;border:1px solid #728aa5;background:#163d65;color:white;font:600 1rem system-ui;padding:.8em 1.1em;margin:.4em;cursor:pointer}
+.tv-device-button{position:fixed;right:1em;bottom:3em;z-index:55}
+.tv-admin{color:#16364a;font-size:16px}
+.tv-admin .tv-row,.tv-admin .tv-pair,.tv-admin .tv-presets,.tv-admin button{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.tv-admin .tv-row{margin:6px 0}.tv-admin .tv-row>:is(h2,h3,strong):first-child{margin-right:auto}
+.tv-admin .tv-row h3,.tv-admin .tv-row h2{margin-block:6px;overflow-wrap:anywhere}
+.tv-admin .tv-primary,.tv-admin .tv-presets button[aria-pressed=true]{background:#133f68;border-color:#133f68;color:white}
+.tv-admin svg{width:1.18em;height:1.18em;flex:none}
+.tv-admin .tv-pair{background:#e5f0fa;border-radius:12px;padding:16px;margin:12px 0;gap:16px}
+.tv-admin .tv-pair>div{min-width:0;flex:1;overflow-wrap:anywhere}
+.tv-admin .tv-pair svg{width:2.1em;height:2.1em}
+.tv-admin .tv-box{background:white;border:1px solid #c2d2df;border-radius:12px;padding:14px 18px;margin:12px 0;overflow-wrap:anywhere}
+.tv-admin :is(.tv-pair,.tv-box) p{margin:4px 0 10px;color:#445f75}
+.tv-admin .tv-row button,.tv-admin .tv-presets button{flex-shrink:1}
+.tv-admin .tv-presets button{flex:1;min-width:125px;justify-content:center;flex-direction:column;padding:15px 10px}
+.tv-admin .tv-presets b{text-transform:capitalize}
+.tv-admin .tv-presets small{font-weight:500;color:inherit}
+.tv-admin summary{cursor:pointer;font-weight:700;padding:5px 0}
+.tv-admin .tv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:6px}
+.tv-admin .tv-grid label{margin:0;background:white;border:1px solid #d6e0eb;border-radius:8px;padding:9px;font-weight:600;cursor:pointer}
+.tv-admin label{min-width:0}.tv-admin label input:not([type=checkbox]){flex:1;min-width:0}
+.tv-admin [role=alert]{color:#912813;background:#fff0dc;padding:12px}
+.tv-admin [role=status]{color:#095439;background:#e1f6ec;padding:12px}
+.tv-admin .tv-sample{display:flex;align-items:center;gap:16px;background:#142e49;color:white;overflow-wrap:anywhere;border-radius:12px;padding:20px;margin:14px 0}
+.tv-admin .tv-sample span{display:block;flex:none;width:25%;height:8em;background:center/contain no-repeat}
+.tv-admin .tv-sample h2{color:white}
+.tv-admin .tv-row label{max-width:100%}
+@media(max-width:600px){.tv-admin .tv-box{padding:10px}.tv-admin .tv-row button{flex-grow:1;justify-content:center}.tv-admin .tv-row label{flex:1 1 100%}}
+
+.tv-shell.tv-paired{position:fixed;inset:0;width:100vw;height:100dvh;z-index:2000;overflow:hidden}
+
+.tv-kiosk-tools{position:fixed;top:12px;right:16px;display:flex;gap:.4em;z-index:51;background:#0c2039;padding:5px;border-radius:10px}
+.tv-kiosk-tools button{background:white;color:#122d50;font-weight:650;padding:10px 15px;border:none;border-radius:6px;cursor:pointer}

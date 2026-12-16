@@ -2,6 +2,8 @@
 import { operationalStatusLabel } from "./workflow-status";
 import './board-configuration.css';
 import type { OperationsReadiness } from './operations-readiness';
+import { respondingUnitsIncludeUnit } from './respond-device';
+import type { Program } from './tv-model';
 import StationBoard from './station-board';
 import type { StationBulletins } from './chief-board-panel';
 import type { SchedulePayload } from './staffing-rotation';
@@ -90,8 +92,12 @@ function TrainingCourses({ provider, today }: { provider: TrainingProvider; toda
   </div>;
 }
 
-export default function OperationsBoard({ stationBoard = false, canManageRespondDevices = false, tvMode: stationTvMode = false, onTvModeChange, onNewActiveCall }: { stationBoard?: boolean; canManageRespondDevices?: boolean; tvMode?: boolean; onTvModeChange?: (enabled: boolean) => void; onNewActiveCall?: (call: BoardData["activeCalls"][number]) => void }) {
+export default function OperationsBoard({ device, deviceWarning, onScreenHealth, stationBoard = false, canManageRespondDevices = false, tvMode: stationTvMode = false, onTvModeChange, onNewActiveCall }: { device?:Program; deviceWarning?:string; onScreenHealth?:(delayed:boolean,sound:boolean)=>void; stationBoard?: boolean; canManageRespondDevices?: boolean; tvMode?: boolean; onTvModeChange?: (enabled: boolean) => void; onNewActiveCall?: (call: BoardData["activeCalls"][number]) => void }) {
   const [details, setDetails] = useState(false);
+  const [tvPreview,setTvPreview]=useState<Program|null>(null);
+  const [audioReady,setAudioReady]=useState(false);
+  const tvUnit=device?.screen?.unit||'';
+  const tvTone=device?.screen?.tone;
   const [bulletins, setBulletins] = useState<StationBulletins | null>(null);
   const [schedule, setSchedule] = useState<SchedulePayload | null>(null);
   const [readiness, setReadiness] = useState<OperationsReadiness|null>(null);
@@ -106,8 +112,8 @@ export default function OperationsBoard({ stationBoard = false, canManageRespond
   const stationView = stationBoard && (tvMode || !details);
   const receiveConfiguration = useCallback((signal: BoardConfigurationSignal) => {
     setConfigurationConfirmed(signal.confirmed);
-    if (signal.confirmed && !signal.canEdit) { setManagerOpen(false); setPreviewConfiguration(null); }
-    if (signal.denied) { setConfiguration(defaultBoardConfiguration()); setManagerOpen(false); setPreviewConfiguration(null); }
+    if (signal.confirmed && !signal.canEdit) { setTvPreview(null); setManagerOpen(false); setPreviewConfiguration(null); }
+    if (signal.denied) { setConfiguration(defaultBoardConfiguration()); setTvPreview(null); setManagerOpen(false); setPreviewConfiguration(null); }
     else if (signal.saved) setConfiguration(signal.saved.configuration);
   }, []);
   const packetReader = useRef(createConditionalJsonReader());
@@ -169,6 +175,7 @@ export default function OperationsBoard({ stationBoard = false, canManageRespond
     const context = audioContextRef.current ?? new AudioContextClass();
     audioContextRef.current = context;
     if (context.state === "suspended") await context.resume();
+    setAudioReady(context.state==='running');
     const tone = alertTones.find((item) => item.id === toneId) ?? alertTones[0];
     let segmentStart = context.currentTime + .04;
     tone.segments.forEach((segment: AlertSegment) => {
@@ -230,7 +237,7 @@ export default function OperationsBoard({ stationBoard = false, canManageRespond
       const incomingIds = new Set(result.activeCalls.map((call) => call.reportNumber).filter(Boolean));
       if (seenCallIdsRef.current) {
         const newCalls = result.activeCalls.filter((call) => call.reportNumber && !seenCallIdsRef.current?.has(call.reportNumber));
-        if (newCalls.length && alertEnabledRef.current) void playAlert();
+        if (newCalls.some(c=>respondingUnitsIncludeUnit(c.respondingUnits,tvUnit)) && alertEnabledRef.current) void playAlert().catch(()=>setAudioReady(false));
         // Offer every new call so an apparatus filter can select its eligible
         // one. Newest comes last and receives the full configured takeover.
         for (const newCall of [...newCalls].reverse()) onNewActiveCallRef.current?.(newCall);
@@ -260,11 +267,11 @@ export default function OperationsBoard({ stationBoard = false, canManageRespond
       if (loadControllerRef.current === controller) loadControllerRef.current = null;
       if (reloadRequested.current && !controller.signal.aborted) { reloadRequested.current = false; reloadTimer.current = window.setTimeout(() => void loadSnapshot(), 0); }
     }
-  }, [playAlert, stationBoard]);
+  }, [playAlert, stationBoard, tvUnit]);
   const liveConnected = useOperationalUpdates({ scope: 'board', sections: ['dashboard', 'duties', 'fleet'], refresh: load, fallbackMs: 30_000, nextChangeAt, readFailed: Boolean(error) || !data });
   useEffect(() => { onNewActiveCallRef.current = onNewActiveCall; }, [onNewActiveCall]);
   useEffect(() => onOperationalPush(() => void load()), [load]);
-  useEffect(() => { const timer = window.setTimeout(() => { const storedTone = window.localStorage.getItem("stickney-call-alert-tone") || ""; const selectedTone = alertToneIds.has(storedTone) ? storedTone as AlertTone : "minitor-two-tone"; const enabled = window.localStorage.getItem("stickney-call-alert-enabled") === "true"; setAlertTone(selectedTone); setAlertEnabled(enabled); alertToneRef.current = selectedTone; alertEnabledRef.current = enabled; }, 0); return () => window.clearTimeout(timer); }, []);
+  useEffect(() => { const timer = window.setTimeout(() => { if(tvTone){alertEnabledRef.current=tvTone!=='silent';if(tvTone!=='silent')alertToneRef.current=tvTone;setAlertEnabled(alertEnabledRef.current);return;} const storedTone = window.localStorage.getItem("stickney-call-alert-tone") || ""; const selectedTone = alertToneIds.has(storedTone) ? storedTone as AlertTone : "minitor-two-tone"; const enabled = window.localStorage.getItem("stickney-call-alert-enabled") === "true"; setAlertTone(selectedTone); setAlertEnabled(enabled); alertToneRef.current = selectedTone; alertEnabledRef.current = enabled; }, 0); return () => window.clearTimeout(timer); }, [tvTone]);
   useEffect(() => {
     const ticker = window.setInterval(() => setClock(new Date()), 1000);
     return () => { window.clearInterval(ticker); reloadRequested.current = false; if (reloadTimer.current !== null) window.clearTimeout(reloadTimer.current); loadControllerRef.current?.abort(); };
@@ -350,6 +357,7 @@ export default function OperationsBoard({ stationBoard = false, canManageRespond
   const scheduledWeeklyChecks = currentDuty?.fleetChecks ?? [];
   const weeklyChecksCompleted = scheduledWeeklyChecks.length > 0 && scheduledWeeklyChecks.every((check) => ["completed", "not_needed"].includes(check.status));
   const feedDegraded=Boolean(error)||!lastRefresh||(!liveConnected&&clock.getTime()-lastRefresh.getTime()>75000);
+  useEffect(()=>{onScreenHealth?.(feedDegraded||!checkSources.daily||!checkSources.weekly||!bulletins?.confirmed,audioReady&&alertEnabled);},[onScreenHealth,feedDegraded,checkSources,bulletins,audioReady,alertEnabled]);
   async function enterTvMode() {
     onTvModeChange?.(true);
     try {
@@ -384,8 +392,10 @@ export default function OperationsBoard({ stationBoard = false, canManageRespond
     window.localStorage.setItem("stickney-call-alert-tone", selected);
   }
   return <section className={`operations-board${stationView ? " station-view" : ""}${!data ? " board-loading" : ""}${tvMode ? " tv-display" : ""}${previewConfiguration ? ' board-configuration-preview' : ''}${announcementIsActive(activeConfiguration, clock.getTime()) ? ' has-board-announcement' : ''}`}>
-    {tvMode && <button type="button" className={`board-exit-tv${tvExitVisible ? " is-visible" : ""}`} onClick={() => void exitTvMode()} aria-label="Exit full-screen TV mode and return to the portal"><span aria-hidden="true">×</span> Exit full screen</button>}
-    {stationView && <StationBoard
+    {device&&tvExitVisible&&<div className="tv-kiosk-tools"><button onClick={()=>{if(document.fullscreenElement)void document.exitFullscreen();else void document.documentElement.requestFullscreen?.().catch(()=>{});}}>Toggle full screen</button><button onClick={()=>onTvModeChange?.(false)}>Sign out</button></div>}
+    {device&&alertEnabled&&!audioReady&&<button className="tv-device-button" onClick={async()=>{const audio=audioContextRef.current??new AudioContext();audioContextRef.current=audio;try{await audio.resume();setAudioReady(audio.state==='running');}catch{setAudioReady(false);}}}>Enable sound</button>}
+    {tvMode && !device && <button type="button" className={`board-exit-tv${tvExitVisible ? " is-visible" : ""}`} onClick={() => void exitTvMode()} aria-label="Exit full-screen TV mode and return to the portal"><span aria-hidden="true">×</span> Exit full screen</button>}
+    {stationView && <StationBoard program={tvPreview??device} deviceWarning={deviceWarning}
       readiness={readiness} urgency={dailyChecksNeedAttention ? dailyCheckUrgency === 'overdue' ? 'Overdue' : 'Due now' : ''}
       data={data} duty={currentDuty} daily={dailyFleetChecks} sources={checkSources}
       schedule={schedule} bulletins={bulletins} config={activeConfiguration} confirmed={configurationConfirmed || Boolean(previewConfiguration)}
@@ -436,7 +446,14 @@ export default function OperationsBoard({ stationBoard = false, canManageRespond
     {linkEditor && <BoardLinksEditor initialSection={linkEditor} canEdit={boardLinks.canEdit} onClose={() => setLinkEditor(null)} onSaved={(signal, section) => { receiveBoardLinks(signal); setDetails(true); setRotation(section); setRotationPaused(true); setLinkMessage('Links saved. This board shows the saved section; other boards receive it on their next board refresh. Select Resume rotation when ready.'); }}/>}
     {trainingEditor && <TrainingSourceEditor initial={trainingEditor} canEdit={boardLinks.canEdit} onClose={() => setTrainingEditor(null)} onEditLinks={id => { setTrainingEditor(null); setLinkEditor(id); }} onSaved={(signal, id) => { receiveBoardLinks(signal); setDetails(true); setRotation(id); setRotationPaused(true); setLinkMessage('Classes saved. Other boards receive the update on their existing refresh. Select Resume rotation when ready.'); }}/>}
     {announcementIsActive(activeConfiguration, clock.getTime()) && <aside className="board-announcement" aria-label="Department announcement"><strong>{activeConfiguration.announcement.title}</strong><p>{activeConfiguration.announcement.body}</p>{!configurationConfirmed && !previewConfiguration && <small>Last saved announcement · settings update unconfirmed</small>}</aside>}
-    {managerOpen && <BoardManager alertSeconds={stationBoard ? STICKNEY_BOARD_SECONDS : RESPOND_ALERT_DURATION_SECONDS} stationBoard={stationBoard} canManageRespondDevices={canManageRespondDevices}
+    {managerOpen && <BoardManager onTvPreview={setTvPreview} units={data?.fleetConfirmed?data.apparatus.map(u=>normalizeFleetApparatusName(u.unit)):[]} sources={[
+      ...Object.values(trainingProviders).map(p=>p.shortName+' · '+p.courses.filter(c=>c.startDate>today).length+' future classes · '+p.error),
+      'USFA · '+(fatalities?.total??'—')+' · '+savedFeedLabel(informational.feeds.usfa,informational.unconfirmed.bulletins),
+      'Forecast · '+savedFeedLabel(informational.feeds.weather,informational.unconfirmed.weather),
+      'Close Calls · '+savedFeedLabel(informational.feeds.close_calls,informational.unconfirmed.bulletins),
+      'Live Operations · '+(feedDegraded?'Update delayed':lastRefresh?.toLocaleTimeString()),
+      'Station messages · '+(bulletins?.confirmed?'Connected':'Unconfirmed')
+    ]} alertSeconds={stationBoard ? STICKNEY_BOARD_SECONDS : RESPOND_ALERT_DURATION_SECONDS} stationBoard={stationBoard} canManageRespondDevices={canManageRespondDevices}
       previewing={Boolean(previewConfiguration)}
       onPreview={draft => { setPreviewConfiguration(draft); setRotationPaused(false); }}
       onClose={() => setManagerOpen(false)}

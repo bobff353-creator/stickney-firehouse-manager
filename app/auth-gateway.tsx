@@ -2,6 +2,7 @@
 
 import type { User } from "@supabase/supabase-js";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import StationDisplay from './station-display';
 import PayrollApp from "./payroll-app";
 import { boundedAuthRead, definitiveAuthFailure } from "./auth-failure-policy";
 import { pinLoginError } from "./login-response";
@@ -21,8 +22,10 @@ function clearAccessCache() {
 
 export default function AuthGateway({
   initialPage,
+  station = false,
   department,
 }: {
+  station?: boolean;
   initialPage?: "Dashboard" | "Inventory";
   department?: PortalDepartment;
 }) {
@@ -352,12 +355,12 @@ export default function AuthGateway({
   if (mode === "authorized") {
     return (
       <SessionIdleLock onSignOut={signOut}>
-        <PayrollApp
+        {station ? <StationDisplay signOut={signOut}/> : <PayrollApp
           department={department}
           accountEmail={user?.email || ""}
           onSignOut={signOut}
           initialPage={initialPage}
-        />
+        />}
       </SessionIdleLock>
     );
   }

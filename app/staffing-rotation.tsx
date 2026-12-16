@@ -14,6 +14,7 @@ export type StaffingPerson = { employeeId: string; name: string; rank: string; t
 export type NewMember = { id: string; name: string; rank: string; employeeNumber: string | null; startDate: string; photoUpdatedAt: string | null };
 type ScheduleItem = DepartmentScheduleWindowItem;
 export type SchedulePayload = {
+  openings?: Array<{role:string;workDate:string;startTime:string;endTime:string}>|null;
   nextCalendarChange?: number;
   source?: "department_schedule";
   asOf?: string;
@@ -75,7 +76,7 @@ export default function StaffingRotation({
       const controller = new AbortController(); readRequest.current = controller;
       const requestSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000), ...(signal ? [signal] : [])]);
       try {
-        const response = await fetch("/api/department-schedule", { cache: 'no-store', signal: requestSignal });
+        const response = await fetch(onStationSchedule?"/api/department-schedule?board=1":"/api/department-schedule", { cache: 'no-store', signal: requestSignal });
         const payload = await response.json() as SchedulePayload;
         if (requestSignal.aborted) return;
         setSchedule(response.ok ? payload : { error: payload.error || "The department schedule is temporarily unavailable.", items: [] });
@@ -83,7 +84,7 @@ export default function StaffingRotation({
         if (controller.signal.aborted || signal?.aborted) return;
         setSchedule({ error: "The department schedule is temporarily unavailable.", items: [] });
       }
-    }, []);
+    }, [onStationSchedule]);
   const loadBoard = useCallback(() => load(), [load]);
   useOperationalUpdates({ scope: 'board', sections: ['staffing'], refresh: loadBoard, fallbackMs: 60_000, enabled: mode === 'board', nextCalendarChange: schedule?.nextCalendarChange, readFailed: !schedule || Boolean(schedule.error) });
   useEffect(() => {

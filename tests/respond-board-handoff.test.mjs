@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
-import { defaultRespondDeviceSettings, RESPOND_ALERT_DURATION_SECONDS, STICKNEY_BOARD_SECONDS, stickneyBoard, shouldOpenBoardRespondAlert } from '../app/respond-device.ts';
+import { respondingUnitsIncludeUnit, defaultRespondDeviceSettings, RESPOND_ALERT_DURATION_SECONDS, STICKNEY_BOARD_SECONDS, stickneyBoard, shouldOpenBoardRespondAlert } from '../app/respond-device.ts';
 
 const read = path => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
 const board = read('app/operations-board.tsx');
@@ -44,8 +44,17 @@ test('assigned apparatus handoffs preserve exact CAD unit matching', () => {
 // and deduplication. No live incident, database write, or push notification.
 const detection = board.slice(board.indexOf('      const incomingIds ='), board.indexOf('      const committed =', board.indexOf('      const incomingIds =')));
 assert.ok(detection.includes('seenCallIdsRef.current = incomingIds;'));
-const detect = new Function('result', 'seenCallIdsRef', 'alertEnabledRef', 'onNewActiveCallRef', 'playAlert',
+const detectWithUnit = new Function('respondingUnitsIncludeUnit','tvUnit','setAudioReady','result', 'seenCallIdsRef', 'alertEnabledRef', 'onNewActiveCallRef', 'playAlert',
   ts.transpileModule(detection, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText);
+
+const detect=detectWithUnit.bind(null,respondingUnitsIncludeUnit,'',()=>{});
+test('station sound follows the selected apparatus without suppressing report detection',()=>{
+  let sounds=0;
+  const seen={current:new Set()};
+  const load=units=>detectWithUnit(respondingUnitsIncludeUnit,'1204',()=>{}, {activeCalls:[call(units,units)]},seen,{current:true},{current:()=>{}},async()=>{sounds++;});
+  load('12040');load('1205');assert.equal(sounds,0);
+  load('1204');assert.equal(sounds,1);
+});
 
 test('initial active calls and ordinary CAD edits never trigger or repeat the takeover', () => {
   const seen = { current: null }, sound = { current: false }, received = [];
@@ -69,7 +78,7 @@ test('a batch offers all new reports and leaves the newest eligible apparatus ca
     received.push(item.reportNumber);
     if (shouldOpenBoardRespondAlert('Operations Board', visiblePages, settings, item)) selected = item.reportNumber;
   } };
-  detect({ activeCalls: [call('OTHER-RIG', '1205'), call('NEW-ELIGIBLE'), call('OLDER-ELIGIBLE')] }, { current: new Set() }, { current: true }, callback, () => { sounds++; });
+  detect({ activeCalls: [call('OTHER-RIG', '1205'), call('NEW-ELIGIBLE'), call('OLDER-ELIGIBLE')] }, { current: new Set() }, { current: true }, callback, async () => { sounds++; });
   assert.deepEqual(received, ['OLDER-ELIGIBLE', 'NEW-ELIGIBLE', 'OTHER-RIG']);
   assert.equal(selected, 'NEW-ELIGIBLE');
   assert.equal(sounds, 1);

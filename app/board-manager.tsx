@@ -1,4 +1,6 @@
 'use client';
+import TvStudio from './tv-studio';
+import type { Program } from './tv-model';
 import Link from "next/link";
 import { useEffect, useRef, useState } from 'react';
 import { boardSlides, validateBoardConfiguration, type Recognition, type BoardConfiguration, type SavedBoardConfiguration } from './board-configuration';
@@ -10,7 +12,8 @@ function localInput(value: string) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 function isoInput(value: string) { return value ? new Date(value).toISOString() : ''; }
-export default function BoardManager({ alertSeconds, stationBoard, onClose, onPreview, previewing, onPublished, onContent, canManageRespondDevices = false }: {
+export default function BoardManager({ onTvPreview, units, sources, alertSeconds, stationBoard, onClose, onPreview, previewing, onPublished, onContent, canManageRespondDevices = false }: {
+  onTvPreview:(p:Program|null)=>void; units:string[]; sources:string[];
   alertSeconds: number; stationBoard: boolean;
   canManageRespondDevices?: boolean;
   onClose: () => void; onPreview: (config: BoardConfiguration | null) => void; previewing: boolean;
@@ -24,6 +27,7 @@ export default function BoardManager({ alertSeconds, stationBoard, onClose, onPr
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [reviewed, setReviewed] = useState(false);
+  const [editing,setEditing]=useState(false);
   const dirty = Boolean(saved && draft && JSON.stringify(saved.configuration) !== JSON.stringify(draft));
   useEffect(() => { if (previewing) dialog.current?.close(); else dialog.current?.showModal(); }, [previewing]);
   useEffect(() => {
@@ -36,13 +40,13 @@ export default function BoardManager({ alertSeconds, stationBoard, onClose, onPr
     return () => controller.abort();
   }, []);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty&&!editing) return;
     const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); };
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
-  }, [dirty]);
+  }, [dirty,editing]);
   function change(value: BoardConfiguration) { setDraft(value); setReviewed(false); setMessage('Unsaved changes — preview, then publish to all Live Ops boards.'); }
-  function close() { if (busy || (dirty && !window.confirm('Discard these unpublished board changes?'))) return; onPreview(null); onClose(); }
+  function close() { if (busy || ((dirty||editing) && !window.confirm('Discard these unpublished board changes?'))) return; onTvPreview(null); onPreview(null); onClose(); }
   async function reload() {
     if (dirty && !window.confirm('Replace your unpublished draft with the saved settings?')) return;
     setBusy(true);
@@ -79,12 +83,13 @@ export default function BoardManager({ alertSeconds, stationBoard, onClose, onPr
     const slides = [...draft.slides]; [slides[index], slides[index + direction]] = [slides[index + direction], slides[index]]; change({ ...draft, slides });
   }
   return <>
-    {previewing && <aside className={styles.previewBar}><strong>Unpublished preview · this screen only</strong><span>Scheduled announcements appear only during their display window.</span><button onClick={() => onPreview(null)}>Back to board setup</button></aside>}
+    {previewing && <aside className={styles.previewBar}><strong>Unpublished preview · this screen only</strong><span>Scheduled announcements appear only during their display window.</span><button onClick={() => {onTvPreview(null);onPreview(null);}}>Back to board setup</button></aside>}
     <dialog ref={dialog} className={styles.manager} aria-labelledby="board-manager-title" onCancel={event => { event.preventDefault(); close(); }}>
-      <header><div><small>ADMINISTRATOR · LIVE OPERATIONS</small><h1 id="board-manager-title">Manage Live Ops Board</h1><p>One shared setup for your station TVs. No changes to Respond apparatus filters.</p></div><button aria-label="Close board setup" disabled={busy} onClick={close}>×</button></header>
-      <nav aria-label="Board setup"><button aria-pressed={tab === 'layout'} onClick={() => setTab('layout')}>1. Layout & rotation</button><button aria-pressed={tab === 'announcement'} onClick={() => setTab('announcement')}>2. Announcement</button>{stationBoard && <button aria-pressed={tab === 'recognition'} onClick={() => setTab('recognition')}>Recognition</button>}<button aria-pressed={tab === 'content'} onClick={() => setTab('content')}>Content & device setup</button></nav>
+      <header><div><small>ADMINISTRATOR · LIVE OPERATIONS</small><h1 id="board-manager-title">Manage Live Ops Board</h1><p>{stationBoard?'Pair a TV in Screens. Layout & rotation sets the shared board defaults.':'One shared setup for your station TVs.'}</p></div><button aria-label="Close board setup" disabled={busy} onClick={close}>×</button></header>
+      <nav aria-label="Board setup">{stationBoard&&<button aria-pressed={tab==='screens'} disabled={dirty||busy} onClick={()=>setTab('screens')}>Screens</button>}<button disabled={editing} aria-pressed={tab === 'layout'} onClick={() => setTab('layout')}>1. Layout & rotation</button><button disabled={editing} aria-pressed={tab === 'announcement'} onClick={() => setTab('announcement')}>2. Announcement</button>{stationBoard && <button disabled={editing} aria-pressed={tab === 'recognition'} onClick={() => setTab('recognition')}>Recognition</button>}<button disabled={editing} aria-pressed={tab === 'content'} onClick={() => setTab('content')}>Content & device setup</button></nav>
       <div className={styles.body}>
-        <p className={styles.protected}>Always protected: active calls, staffing, officer in charge, apparatus status, road closures and delayed-data warnings. Eligible new calls open Respond for {alertSeconds} seconds.</p>
+        {tab==='screens'&&<TvStudio preview={p=>{onTvPreview(p);onPreview(saved?.configuration??draft);}} editing={setEditing} units={units} sources={sources}/>}
+        {tab!=='screens'&&<p className={styles.protected}>Always protected: active calls, staffing, officer in charge, apparatus status, road closures and delayed-data warnings. Shared boards open Respond for {alertSeconds} seconds. Paired TVs use their own timing.</p>}
         {draft && <fieldset disabled={busy}>
           {tab === 'layout' && <section><label>Station display template<select value={draft.template || 'standard'} onChange={event => change({ ...draft, template: event.target.value as 'standard' | 'readiness' })}><option value='standard'>Station briefing</option><option value='readiness'>Operations readiness</option></select></label><p>Operations readiness replaces the equipment rotation with saved asset, work-order and stock attention counts. Active call alerts and required checks stay visible.</p>{stationBoard && <p>The station strip shows up to six upcoming classes per school, two per page. Seconds apply to each page. Crew, duties, notices and scheduled events stay on the board. Access requires the individual View Live Operations Board permission. Respond access is separate.</p>}<h2>What plays on the information panel?</h2><p>Move sections up or down, choose their display time, or turn off optional rotations. All TVs use the same clock; changing slides does not download the data again.</p>
             <ol className={styles.slides}>{draft.slides.map((slide, index) => { const label = boardSlides.find(item => item.id === slide.id)!.label; return <li key={slide.id}>
@@ -123,11 +128,11 @@ export default function BoardManager({ alertSeconds, stationBoard, onClose, onPr
             <button disabled={greetings.length>=48} onClick={()=>change({...draft,recognition:[...greetings,{kind:'birthday',name:'',day:'',interval:1,approved:false}]})}>+ Add greeting</button>
           </section>}
           {tab === 'content' && <section><h2>Posts, classes & feeds</h2><p>{stationBoard && 'For a welcome photo, open Officer notes & events and choose New member. Romeoville, NIPSTA and IFSI refresh daily. The USFA total and recent reports refresh twice daily. '}These open the existing editors. Each has its own save action; they are separate from the layout draft.</p><div className={styles.tools}>{(['notes','classes','links'] as const).map(kind => <button key={kind} onClick={() => { if (!dirty || window.confirm('Leave setup and discard unpublished layout changes?')) { onPreview(null); onContent(kind); } }}>{kind === 'notes' ? 'Officer notes & events' : kind === 'classes' ? 'Manage training classes' : 'News & training links'}</button>)}</div>
-            <h2>Set up each TV or apparatus browser</h2>{canManageRespondDevices ? <><p>Open <strong>Respond Device Modes</strong> on that device. Choose its name and apparatus filter there. Then open Live Operations and select TV full screen. Call sound must be enabled on each TV.</p><Link href="/?page=respond-device-modes&display=portal" onClick={event => { if (dirty && !window.confirm('Leave setup and discard unpublished layout changes?')) event.preventDefault(); }}>Set up this browser →</Link></> : <p>Ask an administrator with device settings access to configure this browser.</p>}<p>Remote device health and remote reload are not connected. This screen cannot confirm that a physical TV is powered on.</p>
+            <h2>Set up each TV or apparatus browser</h2>{canManageRespondDevices ? <><p>Open <strong>Respond Device Modes</strong> on that device. Choose its name and apparatus filter there. Then open Live Operations and select TV full screen. Call sound must be enabled on each TV.</p><Link href="/?page=respond-device-modes&display=portal" onClick={event => { if (dirty && !window.confirm('Leave setup and discard unpublished layout changes?')) event.preventDefault(); }}>Set up this browser →</Link></> : <p>Ask an administrator with device settings access to configure this browser.</p>}<p>{stationBoard?'For a dedicated TV, use Screens to pair, view check-ins, request a reload or revoke access.':'Remote health is unavailable.'}</p>
           </section>}
         </fieldset>}
       </div>
-      <footer><div role="status" aria-live="polite">{message}</div><div><button disabled={busy} onClick={() => void reload()}>Reload saved settings</button><button disabled={!draft || busy} onClick={preview}>Preview on this screen</button><button className={styles.primary} disabled={!dirty || !reviewed || busy || conflict} onClick={() => void publish()}>{busy ? 'Please wait…' : 'Publish to all boards'}</button></div></footer>
+      {tab!=='screens'&&<footer><div role="status" aria-live="polite">{message}</div><div><button disabled={busy} onClick={() => void reload()}>Reload saved settings</button><button disabled={!draft || busy} onClick={preview}>Preview on this screen</button><button className={styles.primary} disabled={!dirty || !reviewed || busy || conflict} onClick={() => void publish()}>{busy ? 'Please wait…' : 'Publish to all boards'}</button></div></footer>}
     </dialog>
   </>;
 }

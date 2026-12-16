@@ -1,0 +1,24 @@
+# Stickney station displays
+
+## Pair one TV
+
+1. On a separate computer, open [Live Operations](https://stickney-firehouse-manager.vercel.app/?display=portal&page=operations-board) and select **Board Studio → Screens**. Screen management requires Live Operations and Manage department settings. Changing the call tone, apparatus filter or duration also requires Manage Respond Device Modes.
+2. On a dedicated station browser, visit [the TV setup page](https://stickney-firehouse-manager.vercel.app/station). Use a verified station sign-in with the individual **View Live Operations Board** grant and **View Field preplans** for Respond. Complete the department PIN and any required confirmation first. Keep the TV browser separate from the administrator’s session.
+3. Select **Show pairing code**. In Board Studio, select **Pair TV**, enter the six digits within ten minutes, choose the room and give it a unique name.
+4. Select **Preview TV** to review, then **Back to board setup → Approve & pair**. Wait for the TV to check in. A screen appearing in the list alone does not confirm connection.
+5. If sound is selected, tap **Enable sound** on the TV when prompted. Check speaker volume on site. Use the temporary controls at the top to enter full screen if the browser did not allow it at setup.
+
+## Edit and recover
+
+- Choose **Edit** next to a screen. Room presets change what is shown. Adjust the lead panel, rotation, night hours and dispatch options before saving. The shared board and existing individual permissions continue to work independently.
+- A new eligible call opens Respond for 45 seconds by default. Options are 30, 45, 60 or 90 seconds. Selecting a unit limits sound and takeover to exact unit matches. Calls already present at startup do not replay.
+- **New message** supports a regular bulletin, important or urgent full-screen message, or station-wide override. Choose a screen or all screens and check the target summary. Times in this editor use the administrator’s device zone. Every message requires an end time. Overrides last up to one hour. **End message** removes a message before expiry.
+- Screen targeting controls where a message appears. Use only crew-approved content. PDFs use a QR link and require a signed-in board viewer. Other QR links must use HTTPS. A room selection does not create a private personnel file.
+- **Reload TV** requests a browser refresh. Requests wait while Respond is open. An overdue check-in means the browser has not reported recently. Check power, connectivity and the sign-in on site. **Revoke** ends the pairing and removes messages targeting only that screen. A newly authorized display needs a new code.
+- A TV check-in cannot verify a physical screen, speaker or CAD delivery. A preview uses the admin browser and its current data. It is not a screenshot of the TV. Night mode dims the board image. It does not change the hardware.
+
+## Data sources
+
+The duty, staffing, schedule, call, fleet, message, class and memorial sources are the existing Stickney services. The open seat view checks published regular positions beginning in the next 24 hours. NWS alerts use the same Stickney center point as Respond. Only actual severe or extreme alerts interrupt the layout. The Chicago radar image is withheld if the source timestamp is over 20 minutes old. Weather and network failures are shown separately from confirmed operational data.
+
+Screen profiles, approval bindings, message metadata and check-ins use the existing department settings store. Media uses private portal storage. No new database schema or notification delivery setting is required.

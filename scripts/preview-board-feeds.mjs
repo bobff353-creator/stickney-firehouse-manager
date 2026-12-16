@@ -6,7 +6,9 @@ import react from '@vitejs/plugin-react';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { boardLinksHarness, compile, store as linkStore } from '../tests/helpers/board-links-harness.mjs';
+import { tvHarness } from '../tests/helpers/tv-harness.mjs';
 const links = await boardLinksHarness();
+const tvApi=tvHarness(links.db);
 const configModel = compile('app/board-configuration.ts', {});
 const configStore = compile('app/board-configuration-store.ts', { './board-configuration': configModel });
 const configApi = compile('app/api/board-configuration/route.ts', {
@@ -37,6 +39,13 @@ let databaseReads=0;
 const read=createFeedReader(async sources=>{databaseReads++;return (await pg.query('SELECT * FROM firehouse.board_feed_cache WHERE source=ANY($1)',[sources])).rows;});
 const server=await createServer({configFile:false,root:process.cwd(),plugins:[react(),{name:'isolated-board-cache',configureServer(server){server.middlewares.use(async(req,res,next)=>{
  const url=new URL(req.url,'http://localhost');
+ if(url.pathname==='/api/station-tv'){
+  const chunks=[];for await(const chunk of req)chunks.push(chunk);
+  const cookie=req.headers.cookie?.match(/(?:^|; )fixtureScreen=([a-f0-9]+)/)?.[1]||'';
+  const {response,cookie:nextCookie}=await tvApi({role:cookie||req.headers.referer?.includes('paired')?'tv':'admin',cookie,query:url.search,mime:req.headers['content-type'],body:chunks.length?Buffer.concat(chunks):undefined});
+  if(nextCookie&&nextCookie!==cookie)res.setHeader('Set-Cookie','fixtureScreen='+nextCookie+'; Path=/; HttpOnly; SameSite=Lax');
+  res.statusCode=response.status;response.headers.forEach((v,k)=>res.setHeader(k,v));return res.end(Buffer.from(await response.arrayBuffer()));
+ }
  if(url.pathname==='/api/board-configuration') {
   let raw='';for await(const chunk of req) raw+=chunk;
   const handler=configApi[req.method]; if(!handler){res.statusCode=405;return res.end();}

@@ -5,6 +5,10 @@ import { confirmationExemptRequest } from "./app/required-confirmation-policy";
 import { definitiveAuthFailure } from "./app/auth-failure-policy";
 import { resolvePortalDepartment } from './app/department-portal';
 
+import { tvCookie, tvRoute, boundDisplay } from './app/tv-gate';
+import { portalServerHeaders } from './app/portal-server-headers';
+import { stickneyBoard } from './app/respond-device';
+
 const publicApiPaths = new Set([
   "/api/health",
   "/api/close-call-news",
@@ -81,7 +85,11 @@ export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.delete('x-portal-confirmation');
+  const stationToken = request.cookies.get(tvCookie)?.value;
+  const stationRoute = stationToken ? tvRoute(request.nextUrl, request.method) : null;
+  if (stationRoute === 'blocked') return jsonError('This browser is paired for station display only.',403);
   const client = createServerClient(url, key, {
+    ...(stationRoute==='display' ? {global:{headers:portalServerHeaders()}} : {}),
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -158,6 +166,17 @@ export async function proxy(request: NextRequest) {
     return jsonError("Enter your portal PIN to unlock department records.", 423);
   }
 
+  if (stationRoute==='display' && stationToken) {
+    if (!stickneyBoard(departmentId) || department.isolated) return jsonError('Invalid station display.',403);
+    try {
+      // Fixed Stickney key, matching the signed portal adapter. No client input enters SQL.
+      const { data, error } = await client.rpc('firehouse_sql',{
+        p_sql:"SELECT value FROM system_meta WHERE key='station-tv:v1:14a76771-4c24-481b-8def-e6cce005c17b' LIMIT 1",p_mode:'first',p_secret:null
+      });
+      if (error) return jsonError('Unable to confirm the TV right now.',503);
+      if (!data?.value || !boundDisplay(data.value,stationToken,user.id,departmentId)) return jsonError('Pair this TV to continue.',403);
+    } catch { return jsonError('Unable to confirm the TV right now.',503); }
+  }
   const confirmationExempt = confirmationExemptRequest(request.nextUrl,request.method);
   const viewerCheck = pathname === '/api/permissions' && request.nextUrl.searchParams.get('scope') === 'viewer';
   if (pinConfigured && pinUnlocked && (!confirmationExempt || viewerCheck)) {

@@ -121,3 +121,41 @@ dialog.station-takeover>.respond-page.monitor-view{position:relative!important;i
  .st-live:not(.st-tv) .st-controls button{min-height:44px}
  .st-live:not(.st-tv) .st-panel{padding:0 .66em}
 }
+
+.st-live .st-columns.lead-checks>:nth-child(2),.st-live .st-columns.lead-calendar>:nth-child(3){order:-1}
+.st-live .st-two{grid-template-columns:1fr 1fr}
+.st-live .st-qr{display:grid;gap:.12em;justify-items:center;flex:none;text-align:center}
+.st-live .st-qr svg{width:5em;height:5em;border-radius:.25em}
+.st-live .st-qr small{font-size:.7em;color:inherit}
+.st-live .st-line .st-qr{flex:none}
+.st-live .st-line .st-qr svg{width:3.2em;height:3.2em}
+.st-live .st-course{display:flex;align-items:center;gap:.5em}
+.st-live .st-course .st-card{min-width:0;padding-right:.1em}
+.st-live .st-map{height:6em;width:100%;object-fit:contain}
+.st-live .st-message,.st-live .st-radar{display:flex;align-items:center;gap:1.35em;min-width:0;justify-content:center}
+.st-live .st-message>div:not(.st-qr){min-width:0;flex:1}
+.st-live .st-message strong,.st-live .st-radar strong{display:block;line-height:1.13;margin:.18em 0;font-size:1.2em}
+.st-live .st-message>div>small,.st-live .st-radar>div>small{font-weight:750;text-transform:uppercase;letter-spacing:.09em}
+.st-live .st-strip .st-message{grid-column:1 / -2}
+.st-live .st-message img{width:5.8em;height:5.8em;object-fit:contain}
+.st-live .st-full,.st-live .st-radar{flex:1 0 auto;padding:2em 3em;border-radius:1em;background:#132e50;color:white}
+.st-live .st-full:is(.urgent,.override){background:#782d16}
+.st-live .st-full strong,.st-live .st-radar strong{font-size:2.75em;letter-spacing:-.03em}
+.st-live .st-full p,.st-live .st-radar p{font-size:1.65em}
+.st-live .st-full img{width:22%;height:13em}
+.st-live .st-full .st-qr svg,.st-live .st-radar .st-qr svg{width:9em;height:9em}
+.st-live .st-radar{padding:1em}
+.st-live .st-radar>img{width:60%;height:16em;object-fit:contain}
+.st-live .st-radar>div{display:grid;gap:.5em;min-width:0}
+.st-live .st-radar .st-qr{justify-self:start}
+.st-live .st-controls>div:first-of-type{flex-wrap:wrap;justify-content:center}
+.st-live .st-controls>div:last-child{flex:none}
+.st-live.st-tv .st-controls button{padding:.3em .33em}
+@container stationlayout (max-width:850px){
+.st-live:not(.st-tv) .st-message{flex-wrap:wrap}
+.st-live:not(.st-tv) .st-message>div:not(.st-qr){min-width:min(100%,13em)}
+.st-live:not(.st-tv) .st-strip .st-message{grid-column:1/-1}
+.st-live:not(.st-tv) .st-controls{gap:.35em}
+}
+
+.st-live .st-message img.st-seal{aspect-ratio:1;height:auto;border-radius:50%}

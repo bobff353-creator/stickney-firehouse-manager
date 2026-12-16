@@ -14,10 +14,13 @@ import { formatEmployeeName } from './employee-names';
 import { groupStaffingAssignments } from './staffing-display';
 import { formatMilitaryTime } from './military-time';
 import { classPages, chunks, currentStationPage, messagePages, stationSlides, type StationSlide } from './station-pages';
+import { briefingTime, featured, night, tvConfig, type Program, type Topic } from './tv-model';
+import { Scan, TvMessage, useStationUpdates } from './tv-content';
 import './station-board.css';
 
 type School = 'romeoville'|'nipsta'|'ifsi';
 type Props = {
+  program?:Program; deviceWarning?:string;
   urgency:string; readiness:OperationsReadiness|null;
   data:BoardData|null; duty:CurrentDuty|null; daily:DailyFleetCheck[]; sources:{daily:boolean;weekly:boolean};
   schedule:SchedulePayload|null; bulletins:StationBulletins|null; config:BoardConfiguration; confirmed:boolean;
@@ -32,7 +35,7 @@ const time=(d:Date)=>d.toLocaleTimeString('en-US',{timeZone:tz,hour:'numeric',mi
 const date=(day:string)=>day && Number.isFinite(Date.parse(day)) ? new Date(day.slice(0,10)+'T12:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}):'Date unavailable';
 const clockLabel=(v:string)=>v?formatMilitaryTime(v.replace(/^(\d{1,2}:\d\d):\d\d$/, '$1')):'';
 const host={romeoville:'Romeoville Fire Academy',ifsi:'IFSI',nipsta:'NIPSTA'};
-const tabs={notices:'Notices',schedule:'Next crew',news:'Close Calls',equipment:'Equipment',duty:'Shift brief',fatalities:'In memory',romeoville:'Classes',nipsta:'Classes',ifsi:'Classes'};
+const tabs={radar:'Radar',messages:'Messages',briefing:'Briefing',gaps:'Open seats',notices:'Notices',schedule:'Next crew',news:'Close Calls',equipment:'Equipment',duty:'Shift brief',fatalities:'In memory',romeoville:'Classes',nipsta:'Classes',ifsi:'Classes'};
 const classKey=(id:StationSlide['id']):id is School=>id==='ifsi'||id==='nipsta'||id==='romeoville';
 function Panel({icon,title,extra,children}:{icon:ReactNode;title:string;extra:string;children:ReactNode}) {
   return <section className="st-panel"><div className="st-heading">{icon}<strong>{title}</strong><span>{extra}</span></div>{children}</section>;
@@ -68,28 +71,33 @@ function useStationFit(tv:boolean){
   return ref;
 }
 export default function StationBoard(p:Props){
-  const {clock,today,config,bulletins,schedule,memorial,tv}=p;
+  const {clock,today,bulletins,schedule,memorial,tv}=p;
+  const screen=p.program?.screen;
+  const show=(key:Topic)=>screen?screen.features.includes(key):key!=='gaps';
+  const config=screen?tvConfig(p.config,screen):p.config;
   const ref=useStationFit(tv);
   const now=clock.getTime(),data=p.data;
   const [manual,setManual]=useState<{index:number;until:number}|null>(null);
   const [frozen,setFrozen]=useState<number|null>(null);
   const indexTime=p.paused&&frozen!==null?frozen:now;
-  const tick=Math.floor(indexTime/12000);
+  const tick=Math.floor(indexTime/((screen?.seconds??12)*1000));
+  const {memos,alert,unconfirmed,radar,late}=useStationUpdates(p.program,show('radar'),now);
+  const gaps=chunks(schedule?.openings||[],2);
   const crew=data?.onDuty||[], calls=data?.activeCalls||[],units=data?.fleetConfirmed?data.apparatus:[];
   const issues=data?.equipmentIssues||[],roads=data?.roadClosures||[];
   const call=calls[Math.floor(now/10000)%Math.max(1,calls.length)];
   const road=roads[Math.floor(now/10000)%Math.max(1,roads.length)];
   const rigPages=chunks(units,6), crewPages=chunks(crew,4);
-  const notices=(bulletins?.items||[]).filter(i=>i.itemType==='note'&&(!i.expiresAt||Date.parse(i.expiresAt)>now))
+  const notices=(show('notes')?bulletins?.items||[]:[]).filter(i=>i.itemType==='note'&&(!i.expiresAt||Date.parse(i.expiresAt)>now))
     .flatMap(n=>messagePages(n.body).map(body=>({title:n.title,body,author:n.officerName||'Chief’s message',photo:n.attachments?.find(file=>file.contentType.startsWith('image/'))?.url})));
   if (announcementIsActive(config,now)) notices.unshift(...messagePages(config.announcement.body).map(body=>({title:config.announcement.title,body,author:'Department announcement',photo:undefined})));
-  for(const entry of config.recognition||[]){
+  for(const entry of show('recognition')?config.recognition||[]:[]){
     const title=recognitionText(entry,today);
     if(title) notices.unshift({title,body:entry.kind==='birthday'?'Best wishes from the crew!':'Thank you for your service!',author:entry.kind==='birthday'?'Birthday':'Service anniversary',photo:undefined});
   }
-  const newMembers=data?.newMembers||[];
+  const newMembers=show('members')?data?.newMembers||[]:[];
   const events=(bulletins?.items||[]).filter(i=>i.itemType==='event'&&(!i.endsAt||Date.parse(i.endsAt)>now))
-    .map(i=>({stamp:i.startsAt||i.eventDate,title:i.title,info:i.body}));
+    .map(i=>({stamp:i.startsAt||i.eventDate,title:i.title,link:i.body?.match(/https:\/\/[^\s]+/)?.[0],info:i.body?.replace(/https:\/\/[^\s]+/,'')}));
   const eventRows=events.sort((a,b)=>a.stamp.localeCompare(b.stamp)).flatMap(e=>messagePages(e.info,65).map(info=>({...e,info})));
   const eventPages=chunks(eventRows,3);
   const shiftPages=(schedule?.upcomingShifts||[]).flatMap(s=>{
@@ -107,10 +115,11 @@ export default function StationBoard(p:Props){
   const articles=chunks(p.news,2);
   const repairs=chunks(issues.flatMap(i=>messagePages(i.detail||'',96).map(detail=>({...i,detail}))),2);
   const slides=stationSlides(config,{
-    notices:Math.max(notices.length,newMembers.length,1),schedule:shiftPages.length,
+    notices:Math.max(notices.length,newMembers.length,show('notes')?1:0),schedule:show('schedule')?shiftPages.length:0,
+    radar:show('radar')?1:0,gaps:show('gaps')?Math.max(gaps.length,1):0,messages:memos.length,briefing:show('briefing')?1:0,
     fatalities:reports.length,news:articles.length,equipment:repairs.length+(config.template==='readiness'?1:0),
     romeoville:training.romeoville.length,nipsta:training.nipsta.length,ifsi:training.ifsi.length,
-  });
+  },screen?.seconds);
   const index=manual&&(p.paused||manual.until>now)?manual.index%slides.length:currentStationPage(slides,indexTime);
   const {id,page,pages}=slides[index];
   const go=(i:number)=>{const at=(i+slides.length)%slides.length;setManual({index:at,until:now+slides[at].duration});};
@@ -120,12 +129,27 @@ export default function StationBoard(p:Props){
   const hour=p.weather?.hours?.find(h=>Date.parse(h.time)>now);
   const stationTime=time(clock);
   const dark=Number(clock.toLocaleTimeString('en-GB',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}));
+  const isDark=screen?night(dark,screen):dark>=18||dark<6;
+  const mins=clock.getUTCMinutes();
+  const shiftBrief=show('briefing')&&briefingTime(dark,mins)&&clock.getSeconds()<15&&mins%2===0;
+  const spotlight=tv&&!calls.length?featured(memos,now):undefined;
+  const interrupt=tv&&alert&&!calls.length&&(clock.getSeconds()<15||id==='radar');
+  const radarView=tv&&((id==='radar'&&radar&&!calls.length&&!spotlight)||interrupt);
   const noIssues=data?.fleetIssuesAvailable?'No equipment issues reported':'Fleet issues unconfirmed';
   function showStrip(){
+    if(id==='messages'&&memos[page])return <TvMessage item={memos[page]}/>;
+    if(id==='radar')return <><div className="st-host"><CloudSun/><strong>Chicago radar</strong></div>
+      {radar?<img className="st-map" src={radar.src} alt="NWS Chicago radar"/>:card('Radar unavailable','Check NWS','KLOT')}
+      {card(alert?.title||'National Weather Service',radar?'Updated '+time(new Date(radar.at)):'','Chicago')}</>;
+    if(id==='gaps')return <><div className="st-host"><UsersRound/><div><strong>Open seats</strong><span>Next 24 hours</span></div></div>
+      {gaps[page]?.map((r,i)=><div key={i}>{card(r.role||'Open position',clockLabel(r.startTime)+' – '+clockLabel(r.endTime),date(r.workDate))}</div>)??card(schedule?.openings?'No upcoming open regular seats':'Open seats unconfirmed','Review scheduling','Published shifts')}</>;
+    if(id==='briefing')return <><div className="st-host"><ClipboardCheck/><strong>Shift briefing</strong></div>
+      {card(data?.officerInCharge?formatEmployeeName(data.officerInCharge):'Officer unconfirmed',crew.length+' assigned','Crew')}
+      {card(p.sources.daily&&p.sources.weekly?due.length+' pending checks':'Checks unconfirmed',notices[0]?.title||p.next.label,'Review')}</>;
     if(classKey(id)){
       const provider=p.providers[id],rows=training[id][page];
       return <><div className="st-host"><GraduationCap/><div><small>Hosted by</small><strong>{host[id]}</strong><span>{provider.error}</span></div></div>
-        {rows?.map((r,i)=><div key={i}>{card(r.title,r.location?.includes('see official class')?'Check location with provider':r.location||'Location unlisted',date(r.startDate)+(r.endDate&&r.endDate!==r.startDate?' – '+date(r.endDate):'')+' · '+(r.endDate||r.startDate).slice(0,4),r.url)}</div>)??card(provider.checked?'No upcoming classes in saved schedule':'Waiting for schedule','Check dates and availability with the provider','Training',provider.sourceUrl)}</>;
+        {rows?.map((r,i)=><div key={i} className="st-course"><Scan href={r.url||provider.sourceUrl} label="Class"/>{card(r.title,r.location?.includes('see official class')?'Check location with provider':r.location||'Location unlisted',date(r.startDate)+(r.endDate&&r.endDate!==r.startDate?' – '+date(r.endDate):'')+' · '+(r.endDate||r.startDate).slice(0,4),r.url)}</div>)??card(provider.checked?'No upcoming classes in saved schedule':'Waiting for schedule','Check dates and availability with the provider','Training',provider.sourceUrl)}</>;
     }
     if(id==='fatalities')return <><div className="st-host"><strong className="st-count">{memorial?.total??'—'}</strong><div><b>{memorial?.year} U.S. on-duty firefighter deaths</b><span>USFA · {p.memorialLabel} · Provisional</span></div></div>
       {reports[page]?.map(r=><div key={r.id}>{card(r.name||'Name unavailable',[r.department,r.location].filter(Boolean).join(' · '),date(r.deathDate),r.url)}</div>)??card('Recent reports unavailable','','In memory','https://apps.usfa.fema.gov/firefighter-fatalities/')}</>;
@@ -157,7 +181,7 @@ export default function StationBoard(p:Props){
   const caption=(n:number)=>n>1?' · '+(tick%n+1)+'/'+n:'';
   const activeCrew=crewPages[tick%crewPages.length]||[];
   const countOf=(n:number,label:string)=>n?n+' '+label+(n===1?'':'s'):'No '+label+'s';
-  return <div ref={ref} className={'st-live'+(tv?' st-tv':'')+(dark>=18||dark<6?' st-night':'')}>
+  return <div ref={ref} className={'st-live'+(tv?' st-tv':'')+(isDark?' st-night':'')} style={isDark&&screen?{filter:'brightness('+screen.brightness+'%)'}:undefined}>
     {!tv&&<div className="st-actions">
       <button onClick={p.onDetails}>Details &amp; links</button>
       <button onClick={p.sound}>Call sound · {p.alertEnabled?'On':'Off'}</button>
@@ -166,8 +190,8 @@ export default function StationBoard(p:Props){
     </div>}
     <div className="st-mast">
       <div className="st-brand"><div className="st-badge" role="img" aria-label="Stickney Fire Department patch"/>
-        <div><small>Stickney Fire Department</small><strong>Live Operations</strong></div>
-        <div className="st-weather"><CloudSun/><div><b>{hour?time(new Date(hour.time))+' · '+hour.temperature+'°F':weather?'High '+weather.high+'° · Low '+weather.low+'°':'Weather pending'}</b><span>{hour?.condition||weather?.condition} · {p.weatherLabel}</span></div></div>
+        <div><small>Stickney Fire Department</small><strong>{screen?.name||'Live Operations'}</strong></div>
+        {show('weather')&&<div className="st-weather"><CloudSun/><div><b>{hour?time(new Date(hour.time))+' · '+hour.temperature+'°F':weather?'High '+weather.high+'° · Low '+weather.low+'°':'Weather pending'}</b><span>{hour?.condition||weather?.condition} · {p.weatherLabel}</span></div></div>}
         <div className="st-clock"><strong>{stationTime} <em>CT</em></strong><span>{clock.toLocaleDateString('en-US',{timeZone:tz,weekday:'long',month:'short',day:'numeric'})}</span></div>
       </div>
       <div className="st-rigs">
@@ -188,10 +212,19 @@ export default function StationBoard(p:Props){
       {(!p.sources.daily||!p.sources.weekly)&&<span>{[!p.sources.daily?'Daily':'',!p.sources.weekly?'Weekly':''].filter(Boolean).join(' & ')} checks unconfirmed</span>}
       {schedule?.error&&<span>Schedule unavailable</span>}
     </div>}
+    {(p.deviceWarning||late||unconfirmed)&&<div className="st-warning" role="status">{p.deviceWarning&&<span>TV check-in delayed</span>}{late&&<span>Screen messages unconfirmed</span>}{unconfirmed&&<span>NWS alerts unconfirmed</span>}</div>}
+    {alert&&<div className="st-call"><CloudSun/><b>NWS · {alert.title}</b><span>Until {time(new Date(alert.ends))} CT</span></div>}
     {call&&<div className="st-call"><Siren/><b>{calls.length>1?(calls.indexOf(call)+1)+'/'+calls.length+' · ':''}{call.callType||'Open call'} · {call.address||'Address pending'}</b><span>{call.respondingUnits||'Units pending'} · {clockLabel(call.timeOut)} · #{call.reportNumber}</span></div>}
     {road&&<div className="st-warning"><TrafficCone/><b>{roads.length>1?(roads.indexOf(road)+1)+'/'+roads.length+' · ':''}{road.roadName}</b><span>{road.reason} · {road.expectedClearAt?'Expected clear '+date(road.expectedClearAt)+' '+time(new Date(road.expectedClearAt)):'Until reopened'}</span></div>}
     {announcementIsActive(config,now)&&<div className="st-warning"><Megaphone/><b>{config.announcement.title}</b><span>{config.announcement.body}</span></div>}
-    <div className="st-columns">
+    {radarView?<div className="st-radar">
+      {radar&&<img src={radar.src} alt="Chicago KLOT radar"/>}
+      <div><small>NATIONAL WEATHER SERVICE · CHICAGO</small><strong>{alert?.title||'Chicago radar'}</strong>
+        <p>{radar?'KLOT · Updated '+time(new Date(radar.at))+' CT':'Radar unavailable · Check NWS'}</p>
+        <Scan href="https://radar.weather.gov/station/KLOT/standard" label="Open radar"/></div>
+    </div>:spotlight?<TvMessage item={spotlight} full/>:<>
+    {shiftBrief&&<div className="st-warning"><ClipboardCheck/>Shift briefing · {data?.officerInCharge||'Officer unconfirmed'} · {p.sources.daily&&p.sources.weekly?due.length+' pending checks':'Checks unconfirmed'} · {notices[0]?.title||'Review today’s duties'}</div>}
+    <div className={'st-columns lead-'+(screen?.priority||'crew')+(show('events')?'':' st-two')}>
       <Panel icon={<UsersRound/>} title={data?.staffingSource==='department_schedule'?'Scheduled crew':'On duty'} extra={(data?data.staffing.filled+' / '+data.staffing.required:'Pending')+caption(crewPages.length)}>
         {activeCrew.map((person,i)=><div className="st-line" key={i}><span className="st-initial">{person.name.split(/[ ,]+/).slice(0,2).map(s=>s[0]).join('')}</span><div><b>{formatEmployeeName(person.name)}</b><span>{person.rank}{person.actingOfficer?' · Acting officer':''}</span></div><small>{clockLabel(person.timeIn)}<br/>{clockLabel(person.timeOut)}</small></div>)}
         {!crew.length&&<p>{data?'No current crew entries':'Staffing unconfirmed'}</p>}
@@ -202,15 +235,15 @@ export default function StationBoard(p:Props){
         {!tasks.length&&<p>{p.sources.daily&&p.sources.weekly?'No pending checks or duty listed':'Waiting for confirmed checks'}</p>}
         <div className="st-footnote">{p.sources.daily&&p.sources.weekly?checkRows.length+' checks listed · '+due.length+' pending':'Check records unconfirmed'}</div>
       </Panel>
-      <Panel icon={<CalendarDays/>} title="Coming up" extra={(bulletins?.confirmed?events.length+' events':'Pending')+caption(eventPages.length)}>
-        {(eventPages[tick%eventPages.length]||[]).map((e,i)=><div key={i} className="st-line"><small>{date(e.stamp)}<br/>{e.stamp?.includes('T')?time(new Date(e.stamp)):''}</small><div><b>{e.title}</b><span>{e.info}</span></div></div>)}
+      {show('events')&&<Panel icon={<CalendarDays/>} title="Coming up" extra={(bulletins?.confirmed?events.length+' events':'Pending')+caption(eventPages.length)}>
+        {(eventPages[tick%eventPages.length]||[]).map((e,i)=><div key={i} className="st-line"><small>{date(e.stamp)}<br/>{e.stamp?.includes('T')?time(new Date(e.stamp)):''}</small><div><b>{e.title}</b><span>{e.info}</span></div>{e.link&&<Scan href={e.link} label="Event"/>}</div>)}
         {!events.length&&<p>{bulletins?.confirmed?'No upcoming events posted':'Events unconfirmed'}</p>}
         <div className="st-footnote">Shift change in {p.next.remaining}</div>
-      </Panel>
+      </Panel>}
     </div>
     <section className={'st-strip st-'+id} aria-label={tabs[id]}>{showStrip()}
       <button aria-label="Next bulletin" onClick={()=>go(index+1)}><ChevronRight/>{pages>1&&<span>{page+1} / {pages}</span>}</button>
-    </section>
+    </section></>}
     <div className="st-controls"><span>{p.delayed?'Feed delayed':p.connected?'Live updates':'Backup updates'} · {p.lastRefresh?time(p.lastRefresh):'Waiting'}</span>
       <div>{Array.from(new Set(tabList)).map(label=><button key={label} aria-pressed={label===tabs[id]} onClick={()=>go(tabList.indexOf(label))}>{label}</button>)}</div>
       <div><button aria-label="Previous bulletin" onClick={()=>go(index-1)}><ChevronLeft/></button>

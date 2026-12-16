@@ -185,6 +185,7 @@ export async function DELETE() {
   }
   // Always clear this browser's cookie. Signing out also removes its Auth session.
   const response = NextResponse.json(forgotten ? { ok: true } : { error: "Device revocation could not be confirmed. Sign out to end this session." }, { status: forgotten ? 200 : 503 });
+  response.cookies.set('__Host-station-tv','',{httpOnly:true,secure:true,sameSite:'lax',path:'/',maxAge:0});
   response.cookies.set(pinCookie, "", {
     httpOnly: true,
     secure: true,
