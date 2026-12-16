@@ -28,6 +28,7 @@ const events = z
   .array(z.enum(["deficiency", "overdue", "repair", "check", "inventory"]))
   .max(5);
 export const crewCommand = z.discriminatedUnion("action", [
+  z.object({action:z.literal('verify_email')}),
   z.object({
     action: z.literal("group"),
     id: id.nullable(),
@@ -139,7 +140,7 @@ export type CrewWorkspace = {
   }[];
   canManage: boolean;
   employeeId: string | null;
-  delivery: { push: boolean; email: boolean };
+  delivery: { push: boolean; email: boolean; emailState?: string };
   canManageWork: boolean;
   canSetupInventory: boolean;
 };

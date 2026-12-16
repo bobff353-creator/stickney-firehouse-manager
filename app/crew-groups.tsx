@@ -103,7 +103,7 @@ export default function CrewGroups({
         result = await r.json();
       if (!r.ok || !result.saved)
         throw Error(result.error || "Save could not be confirmed.");
-      setNotice("Saved to Firehouse Manager.");
+      setNotice(typeof result.notice==='string'?result.notice:"Saved to Firehouse Manager.");
       if (!(await load()))
         setError(
           "Saved, but the refreshed records could not load. Refresh before making another change.",
@@ -202,6 +202,7 @@ export default function CrewGroups({
       </nav>
       {tab === "groups" && data.canManage && (
         <>
+          {data.delivery.emailState==='unverified' && <p className="cg-callout">Email is waiting for department sender verification. Member choices are saved. <button disabled={disabled} onClick={()=>void save({action:'verify_email'})}>Check email setup</button></p>}
           <div className="cg-row">
             <p>
               Choose members, what reaches the group, and what its members can
@@ -314,6 +315,8 @@ export default function CrewGroups({
             . Email delivery:{" "}
             {data.delivery.email
               ? "configured"
+              : data.delivery.emailState==='unverified' ? 'waiting for department sender verification; your choices are saved'
+              : data.delivery.emailState==='unavailable' ? 'provider check unavailable; saved emails stay queued for retry'
               : "not set up yet; saved email choices take effect when delivery is enabled"}
             .
           </p>

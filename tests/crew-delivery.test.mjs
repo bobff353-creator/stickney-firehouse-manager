@@ -42,13 +42,19 @@ function mailFixture({
   env = mailEnv,
   jobs = [],
   fetch = async () => Response.json({ id: "fixture-receipt" }),
+  domainFetch = async () =>
+    Response.json({ data: [{ name: "fixture.invalid", status: "verified" }] }),
 } = {}) {
   let finished = [];
   const db = {
     prepare: (sql) => ({
       first: async () => ({ count: 0 }),
       bind: (...args) => ({
-        all: async () => ({ results: jobs.map((job) => ({ job })) }),
+        all: async () => ({
+          results: jobs
+            .filter((job) => job.channel !== "email" || args[0])
+            .map((job) => ({ job })),
+        }),
         first: async () => {
           if (sql.includes("crew_finish"))
             finished = JSON.parse(Buffer.from(args[0], "base64").toString());
@@ -68,7 +74,11 @@ function mailFixture({
         deliverSchedulerPush: async () => {},
       },
     },
-    { process: { env }, fetch },
+    {
+      process: { env },
+      fetch: (url, init) =>
+        url.includes("/domains") ? domainFetch(url, init) : fetch(url, init),
+    },
   );
   return { worker, finished: () => finished };
 }
@@ -92,7 +102,7 @@ test("group email uses the saved department sender, supports display names, and 
 });
 test("read-only provider check verifies the exact sender domain without leaking credentials", async () => {
   const { worker } = mailFixture({
-    fetch: async (url, init) => {
+    domainFetch: async (url, init) => {
       assert.equal(url, "https://api.resend.com/domains");
       assert.equal(init.redirect, "error");
       return Response.json({
@@ -121,7 +131,8 @@ test("read-only provider check verifies the exact sender domain without leaking 
     ],
   ])
     assert.equal(
-      (await mailFixture({ fetch }).worker.inspectCrewEmail()).provider,
+      (await mailFixture({ domainFetch: fetch }).worker.inspectCrewEmail())
+        .provider,
       expected,
     );
 });
@@ -267,4 +278,46 @@ test("personal group push tests use only the signed-in owned device and the grou
   allowed = false;
   assert.equal((await api.POST(request())).status, 403);
   assert.equal(delivered.length, 1);
+});
+
+test("unverified sender holds email without attempting delivery; admin verification targets only its configured domain", async () => {
+  let sent = 0;
+  const held = mailFixture({
+    jobs: [{ channel: "email" }],
+    domainFetch: async () =>
+      Response.json({
+        data: [{ name: "fixture.invalid", status: "not_started" }],
+      }),
+    fetch: async () => {
+      sent++;
+      throw Error("Must not send");
+    },
+  });
+  const result = await held.worker.runCrewNotifications();
+  assert.equal(result.emailConfigured, false);
+  assert.equal(sent, 0);
+  const domainId = crypto.randomUUID(),
+    requests = [];
+  const f = mailFixture({
+    domainFetch: async (url, init) => {
+      requests.push({ url, method: init.method });
+      return url.endsWith("/verify")
+        ? Response.json({ object: "domain" })
+        : Response.json({
+            data: [
+              { id: crypto.randomUUID(), name: "unrelated.invalid" },
+              { id: domainId, name: "fixture.invalid", status: "verified" },
+            ],
+          });
+    },
+  });
+  assert.equal(
+    (await f.worker.requestCrewEmailVerification()).provider,
+    "verified",
+  );
+  assert.equal(requests.filter((r) => r.method === "POST").length, 1);
+  assert.equal(
+    requests.find((r) => r.method === "POST").url,
+    `https://api.resend.com/domains/${domainId}/verify`,
+  );
 });

@@ -10,6 +10,7 @@ import {
   crewDeliveryConfig,
   wakeCrewNotifications,
   inspectCrewEmail,
+  requestCrewEmailVerification,
 } from "../../crew-notifications";
 const json = (value: unknown, status = 200) =>
   Response.json(value, {
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
   if (!session.ok) return sessionFailureResponse(session);
   if(new URL(request.url).searchParams.get('delivery')==='check') {
     if(!session.context.grants.includes('employees.manage')) return json({error:'Employee management access is required.'},403);
-    return json({email:await inspectCrewEmail(),push:{configured:crewDeliveryConfig().push}});
+    return json({email:await inspectCrewEmail(true),push:{configured:crewDeliveryConfig().push}});
   }
   try {
     const { department, user, grants } = session.context,
@@ -43,13 +44,14 @@ export async function GET(request: Request) {
       .first<{ payload: object }>();
     if (!row?.payload) throw Error("Missing workspace");
     const config = crewDeliveryConfig();
+    const emailState=config.email?(await inspectCrewEmail()).provider:'disabled';
     return json({
       ...row.payload,
       canManage: manage,
       employeeId: employee,
       canManageWork: grants.includes("inventory.repairs.manage"),
       canSetupInventory: grants.includes("inventory.setup.manage"),
-      delivery: { push: config.push, email: config.email },
+      delivery: { push: config.push, email: config.email && emailState==='verified', emailState },
     });
   } catch {
     return json(
@@ -77,7 +79,7 @@ export async function POST(request: Request) {
   const body = parsed.data,
     { department, user, grants } = session.context,
     manage = grants.includes("employees.manage");
-  if (body.action === "group" && !manage)
+  if ((body.action === "group" || body.action==='verify_email') && !manage)
     return json(
       { error: "Employee management access is required to edit groups." },
       403,
@@ -93,6 +95,12 @@ export async function POST(request: Request) {
       400,
     );
   try {
+    if(body.action==='verify_email') {
+      try {
+        const status=await requestCrewEmailVerification();
+        return json({saved:true,notice:status.provider==='verified'?'Department email sender verified. Members can choose email notifications.':'Sender verification requested. Email stays paused until DNS verification completes.'});
+      } catch {return json({error:'Sender verification could not be confirmed. Check the department DNS records in Cloudflare, then retry Check email setup. No group choices were changed.'},503);}
+    }
     const employee = await identity(user.email);
     if (!employee && body.action !== "group")
       return json(

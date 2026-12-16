@@ -51,12 +51,19 @@ policy is preserved. Email and group push remain separate saved preferences.
 An administrator can inspect email domain verification through the authenticated
 read-only groups API with delivery=check. This returns readiness only; no sender,
 credential, endpoint or recipient information is exposed and no message is sent.
+DNS records returned by this administrator check are limited to the configured
+department sender domain. Check email setup requests verification for that exact
+saved domain. The queue and interface both hold email until the provider confirms
+verification, even when the environment delivery flag is enabled. No unrelated
+provider domains are exposed. Once DNS is verified, opted-in group email activates
+without changing employee preferences or issuing a new deployment.
 The follow-up's 96 targeted notification/access tests passed, including email-only
 opt-in, withdrawal before delivery, exact sender-domain verification, provider
 receipt handling, owned-device testing and group notification links. Isolated React
 forms covered Android setup, iPhone installation guidance, expired-device recovery,
 email-only saving and test acknowledgement, plus light/dark responsive layouts.
-Real physical-device receipt and mailbox delivery require the receiving member's
+The follow-up additionally tests holding unverified email and restricting provider
+verification to the configured sender. Real physical-device receipt and mailbox delivery require the receiving member's
 verification; fixture acceptance does not establish either.
 
 ## Permissions and persistence
