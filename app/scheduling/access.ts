@@ -2,6 +2,7 @@ import {
   canSeeTrade,
   future,
   tradeRecipients,
+  directRecipients,
   type Board,
   type Ticket,
   type Seat,
@@ -153,6 +154,7 @@ export function project(b: Board, user: Viewer, now: string): Board {
           canSeeTrade(b, t, id, now),
       );
   const eligible: Record<string, string[]> = {};
+  const cleared: Record<string, string[]> = {};
   if (!locked) {
     const days = new Map<string, Board>();
     for (const s of b.seats)
@@ -178,11 +180,13 @@ export function project(b: Board, user: Viewer, now: string): Board {
           days.set(s.date, local);
         }
         eligible[s.id] = tradeRecipients(local, s).map((p) => p.id);
+        cleared[s.id] = directRecipients(local, s).map((p) => p.id);
       }
   }
   return {
     counter: 0,
     eligible,
+    cleared,
     notice: { ...b.notice, confirmed: { [id]: b.notice.confirmed[id] } },
     rules: b.rules,
     people: locked

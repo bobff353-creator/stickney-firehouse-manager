@@ -356,6 +356,7 @@ export type Ticket = {
   dates: string[];
   state:
     | "Offered"
+    | "Awaiting return shift"
     | "Return proposed"
     | "Pending"
     | "Approved"
@@ -367,6 +368,7 @@ export type Ticket = {
   created: string;
   decided?: string;
   by?: string;
+  direct?: boolean;
   accepted?: { id: string; at: string }[];
   reviewNote?: string;
   approval?: { mode: "automatic" | "manual"; reviewer: string; at: string };
@@ -374,6 +376,7 @@ export type Ticket = {
 export type Board = {
   // Server-computed choices for a member without exposing anyone else’s availability.
   eligible?: Record<string, string[]>;
+  cleared?: Record<string, string[]>;
   duty?: Record<string, { off: boolean; last: string; consecutive: number }>;
   draft?: {
     rows: {
@@ -441,7 +444,9 @@ export const shift = (s: Seat) =>
   "–" +
   s.endTime;
 export const pending = (t: Ticket) =>
-  ["Offered", "Return proposed", "Pending"].includes(t.state);
+  ["Offered", "Awaiting return shift", "Return proposed", "Pending"].includes(
+    t.state,
+  );
 export const future = (s: Seat, now: string) =>
   s.date + "T" + s.startTime > now;
 export const span = (s: Pick<Seat, "date" | "startTime" | "endTime">) =>
@@ -533,15 +538,41 @@ export function reason(
     return "Needs full availability";
   return checkChange(b.seats, b.plan?.limits, p.id, s, ignore);
 }
+// Named invitations check service and role only. Acceptance is consent for
+// these exact terms, never a change to the member's submitted availability.
+export function clearedFor(p: Person, s: Seat) {
+  return (
+    p.active &&
+    p.start <= s.date &&
+    (!p.lastDay || p.lastDay >= s.date) &&
+    qualified(p, s.role)
+  );
+}
+export function directRecipients(b: Board, s: Seat) {
+  return b.people
+    .filter(
+      (p) =>
+        p.id !== s.member &&
+        (b.cleared ? b.cleared[s.id]?.includes(p.id) : clearedFor(p, s)),
+    )
+    .sort((a, c) => a.name.localeCompare(c.name));
+}
 export function returnOptions(
   b: Board,
   offered: Seat,
   partner: string,
   now: string,
+  direct = false,
 ) {
   const p = b.people.find((p) => p.id === offered.member);
   const other = b.people.find((p) => p.id === partner);
   if (!p || !other || p.id === other.id) return [];
+  if (direct)
+    return b.seats
+      .filter((u) => u.member === partner && future(u, now) && clearedFor(p, u))
+      .sort((x, y) =>
+        (x.date + x.startTime).localeCompare(y.date + y.startTime),
+      );
   return b.seats
     .filter(
       (u) =>
@@ -580,7 +611,7 @@ export function canSeeTrade(b: Board, t: Ticket, id: string, now: string) {
     p &&
     s.member === t.member &&
     future(s, now) &&
-    !reason(b, p, s, true, [t.other])
+    (t.direct ? clearedFor(p, s) : !reason(b, p, s, true, [t.other]))
   );
 }
 export function flags(b: Board, from: string, to: string) {
@@ -2084,7 +2115,13 @@ export function apply(original: Board, input: Cmd, now: string) {
         warnings.push("Existing assignment needs review · " + shift(s));
   }
 
-  function trade(s: Seat, member: string, partner: string, other: string) {
+  function trade(
+    s: Seat,
+    member: string,
+    partner: string,
+    other: string,
+    direct = false,
+  ) {
     check(
       s.member === member && member !== partner && future(s, now),
       "Choose a future shift you still hold.",
@@ -2095,26 +2132,66 @@ export function apply(original: Board, input: Cmd, now: string) {
         partner && u.member === partner && future(u, now),
         "Check the return shift.",
       );
-      eligible(u, member, false, [s.id]);
+      if (direct)
+        check(
+          clearedFor(get(member), u),
+          "You must be cleared for the return position.",
+        );
+      else eligible(u, member, false, [s.id]);
     }
-    if (partner) eligible(s, partner, true, [other]);
+    if (partner) {
+      if (direct)
+        check(
+          clearedFor(get(partner), s),
+          "Choose a member cleared for this position.",
+        );
+      else eligible(s, partner, true, [other]);
+    }
+  }
+  // Evaluate both incoming shifts after removing only the exchanged assignments.
+  function directBlock(t: Ticket, s: Seat) {
+    const issues = [
+      reason(b, get(t.partner), s, false, [t.other]),
+      t.other && reason(b, get(t.member), find(t.other), false, [s.id]),
+    ].filter(Boolean);
+    return issues.length
+      ? "Schedule unchanged. Resolve before approval · " + issues.join(" · ")
+      : "";
   }
   function finishOffer(t: Ticket, s: Seat, automatic: boolean, actor: string) {
     check(
       isOffer(t.kind) && t.partner && t.member !== t.partner,
       "Both members must agree.",
     );
-    trade(s, t.member, t.partner, t.other);
+    trade(s, t.member, t.partner, t.other, t.direct);
     const other = t.other ? find(t.other) : undefined;
     const checks: string[] = [];
     const sender = get(t.member);
+    if (t.direct) {
+      check(
+        t.accepted?.some((a) => a.id === t.partner),
+        "Wait for the member to say yes.",
+      );
+      check(t.kind !== "Trade" || other, "A trade requires a return shift.");
+      check(
+        t.description === shift(s) + (other ? " for " + shift(other) : ""),
+        "The shift changed. Withdraw this request and review the new hours.",
+      );
+      const note = directBlock(t, s);
+      if (note) {
+        if (!automatic) throw Error(note);
+        t.reviewNote = note;
+        warnings.push(note);
+        return;
+      }
+    }
     if (automatic) {
       if (sender.start > s.date || !qualified(sender, s.role))
         checks.push("Original member’s clearance or service needs review.");
       if (t.kind === "Trade" && !other)
         checks.push("No confirmed return shift.");
       if (other) {
-        const issue = reason(b, sender, other, true, [s.id]);
+        const issue = reason(b, sender, other, !t.direct, [s.id]);
         if (issue)
           checks.push(sender.name + " · " + issue + " for the return shift.");
       }
@@ -2257,11 +2334,14 @@ export function apply(original: Board, input: Cmd, now: string) {
           c.kind !== "Giveaway" || !c.other,
           "A giveaway cannot include a return shift.",
         );
-        check(
-          c.kind !== "Trade" || !c.partner || !!c.other,
-          "Select a return shift or choose Shift giveaway.",
-        );
-        trade(s, p.id, c.partner, c.other);
+        t.direct = !!c.partner;
+        trade(s, p.id, c.partner, c.other, t.direct);
+        if (t.direct)
+          changes.push(
+            "Ask " +
+              label(b, c.partner) +
+              " in Requests. No assignment changes until both members agree and the schedule checks pass.",
+          );
         if (!c.partner && !tradeRecipients(b, s).length)
           warnings.push(
             "No one currently qualifies. The offer will appear when a cleared member has full availability and meets the schedule rules.",
@@ -2349,13 +2429,31 @@ export function apply(original: Board, input: Cmd, now: string) {
         "Only the person who offered the shift can review the return.",
       );
       if (c.decision === "Accept") {
-        trade(s, t.member, t.partner, t.other);
+        trade(s, t.member, t.partner, t.other, t.direct);
         t.state = "Pending";
       } else t.state = "Declined";
+    } else if (
+      t.direct &&
+      t.kind === "Trade" &&
+      !t.other &&
+      !c.returnSeat &&
+      c.decision === "Accept"
+    ) {
+      check(
+        t.state === "Offered" && s && c.as === t.partner,
+        "Only the invited member can respond.",
+      );
+      trade(s, t.member, t.partner, "", true);
+      t.state = "Awaiting return shift";
+      changes.push(
+        "Yes · Propose a return shift before this trade can be approved. Both assignments stay unchanged.",
+      );
     } else if (c.decision === "Accept" || c.decision === "Pass") {
       let proposed = false;
       check(
-        t.state === "Offered" && s && future(s, now),
+        (t.state === "Offered" || t.state === "Awaiting return shift") &&
+          s &&
+          future(s, now),
         "This offer is no longer available.",
       );
       if (isOffer(t.kind)) {
@@ -2366,7 +2464,7 @@ export function apply(original: Board, input: Cmd, now: string) {
         if (c.decision === "Pass")
           check(t.partner, "Only direct offers can be declined.");
         else {
-          if (t.kind === "Trade" && !t.partner && !t.other) {
+          if (t.kind === "Trade" && !t.other) {
             check(c.returnSeat, "Select a return shift.");
             t.other = c.returnSeat;
             proposed = true;
@@ -2376,7 +2474,7 @@ export function apply(original: Board, input: Cmd, now: string) {
               !c.returnSeat,
               "The terms of an existing offer cannot be changed.",
             );
-          trade(s, t.member, c.as, t.other);
+          trade(s, t.member, c.as, t.other, t.direct);
           t.partner = c.as;
         }
       } else {
@@ -2455,10 +2553,22 @@ export function apply(original: Board, input: Cmd, now: string) {
         }
       }
     }
-    if (isOffer(t.kind) && c.decision === "Accept" && s) {
+    if (
+      isOffer(t.kind) &&
+      c.decision === "Accept" &&
+      s &&
+      t.state !== "Awaiting return shift"
+    ) {
       t.accepted = [...(t.accepted || []), { id: c.as, at: now }];
       if (t.state === "Pending") {
         if (groupFor(b, t.kind).automatic) finishOffer(t, s, true, "automatic");
+        else if (t.direct) {
+          const note = directBlock(t, s);
+          if (note) {
+            t.reviewNote = note;
+            warnings.push(note);
+          }
+        }
         if (!t.approval) {
           changes.push("Send for review · " + approvalNames(b, t.kind, t));
           if (!reviewersFor(b, t.kind, t).length)

@@ -331,3 +331,179 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     await pg.close();
   }
 });
+
+const overnight = {
+  id: "engine",
+  role: "Engine Driver",
+  date: day,
+  member: "a",
+  startTime: "18:00",
+  endTime: "06:00",
+  rig: "Engine",
+  extra: false,
+  pattern: "",
+  note: "",
+};
+const otherSeat = {
+  ...overnight,
+  id: "ambulance",
+  member: "b",
+  rig: "Ambulance",
+  role: "Ambulance Driver",
+};
+const roster = {
+  ...fixture,
+  people: [
+    ...fixture.people,
+    {
+      ...person,
+      id: "c",
+      name: "Ambulance",
+      rank: "Firefighter",
+      driverStatus: "Ambulance only",
+    },
+    { ...person, id: "d", name: "Former", active: false },
+    { ...person, id: "e", name: "Future", start: plus(day, 1) },
+  ],
+  seats: [overnight],
+  approvals: {
+    Trade: { admin: true, automatic: true, reviewers: [] },
+    Giveaway: { admin: true, automatic: true, reviewers: [] },
+  },
+};
+const invite = (b, kind = "Giveaway", partner = "b", other = "") =>
+  evaluate(
+    b,
+    {
+      action: "request",
+      member: "a",
+      kind,
+      partner,
+      seat: "engine",
+      other,
+      dates: [],
+      note: "",
+      type: kind,
+    },
+    viewer,
+    now,
+  ).board;
+const answer = (b, decision = "Accept", as = "b", returnSeat) =>
+  evaluate(
+    b,
+    {
+      action: "respond",
+      id: b.tickets.at(-1).id,
+      as,
+      decision,
+      returnSeat,
+    },
+    as === "admin"
+      ? { ...viewer, id: "independent", admin: true }
+      : { ...viewer, id: as },
+    now,
+  ).board;
+test("direct invitations use clearance only and keep open offers restricted", () => {
+  const b = { ...roster, seats: [overnight, otherSeat] };
+  const mine = project(b, viewer, now);
+  assert.deepEqual(mine.cleared.engine, ["b"]);
+  assert.deepEqual(mine.eligible.engine, []);
+  for (const person of ["a", "c", "d", "e"])
+    assert.throws(() => invite(b, "Giveaway", person));
+  const sent = invite(b);
+  assert.equal(sent.seats[0].member, "a");
+  assert.equal(project(sent, { ...viewer, id: "c" }, now).tickets.length, 0);
+  assert.equal(project(sent, { ...viewer, id: "b" }, now).tickets.length, 1);
+  assert.throws(() => answer(sent, "Accept", "c"));
+  assert.equal(answer(sent, "Pass").tickets[0].state, "Declined");
+  const open = invite(roster, "Giveaway", "");
+  assert.equal(project(open, { ...viewer, id: "b" }, now).tickets.length, 0);
+  assert.throws(() => answer(open), /availability/);
+});
+test("a direct yes covers one shift without creating availability and still needs configured approval", () => {
+  const auto = answer(invite(roster));
+  assert.equal(auto.tickets[0].state, "Approved");
+  assert.equal(auto.seats[0].member, "b");
+  assert.equal(auto.availability.length, 0);
+  const manual = answer(invite({ ...roster, approvals: undefined }));
+  assert.equal(manual.tickets[0].state, "Pending");
+  assert.equal(manual.seats[0].member, "a");
+  assert.equal(answer(manual, "Approve", "admin").seats[0].member, "b");
+  const changed = structuredClone(manual);
+  changed.people[1].rank = "Firefighter";
+  changed.people[1].driverStatus = "Ambulance only";
+  assert.throws(() => answer(changed, "Approve", "admin"), /cleared/);
+  const retimed = structuredClone(manual);
+  retimed.seats[0].startTime = "19:00";
+  assert.throws(() => answer(retimed, "Approve", "admin"), /changed/);
+});
+test("a busy person can say yes but overlapping work, blocks and caps cannot be approved", () => {
+  for (const overrides of [
+    { seats: [overnight, otherSeat] },
+    {
+      seats: [
+        overnight,
+        {
+          ...otherSeat,
+          date: plus(day, 1),
+          startTime: "05:00",
+          endTime: "12:00",
+        },
+      ],
+    },
+    {
+      availability: [
+        {
+          employeeId: "b",
+          availabilityDate: day,
+          status: "unavailable",
+          allDay: 1,
+          startTime: "00:00",
+          endTime: "00:00",
+        },
+      ],
+    },
+    {
+      plan: {
+        ...defaultPlan,
+        limits: [{ from: day, to: plus(day, 1), hours: 6 }],
+      },
+    },
+  ]) {
+    const accepted = answer(invite({ ...roster, ...overrides }));
+    assert.equal(accepted.tickets[0].state, "Pending");
+    assert.match(accepted.tickets[0].reviewNote, /Resolve before approval/);
+    assert.equal(accepted.seats[0].member, "a");
+    assert.throws(
+      () => answer(accepted, "Approve", "admin"),
+      /Resolve before approval/,
+    );
+  }
+});
+test("two cleared people can swap rigs at the same time, including a later proposal, only with mutual agreement", () => {
+  const both = { ...roster, seats: [overnight, otherSeat] };
+  const named = answer(invite(both, "Trade", "b", "ambulance"));
+  assert.deepEqual(
+    named.seats.map((s) => s.member),
+    ["b", "a"],
+  );
+  const invited = invite(both, "Trade");
+  const yes = answer(invited);
+  assert.equal(yes.tickets[0].state, "Awaiting return shift");
+  assert.throws(() => answer(yes, "Approve", "admin"));
+  assert.equal(answer(yes, "Pass").tickets[0].state, "Declined");
+  const manual = answer(invite({ ...both, approvals: undefined }));
+  assert.match(manual.tickets[0].reviewNote, /Already scheduled/);
+  assert.throws(() => answer(manual, "Approve", "admin"), /Already scheduled/);
+  const proposal = answer(yes, "Accept", "b", "ambulance");
+  assert.equal(proposal.tickets[0].state, "Return proposed");
+  assert.deepEqual(
+    proposal.seats.map((s) => s.member),
+    ["a", "b"],
+  );
+  const done = answer(proposal, "Accept", "a");
+  assert.deepEqual(
+    done.seats.map((s) => s.member),
+    ["b", "a"],
+  );
+});

@@ -70,6 +70,7 @@ import { AlertCenter, AlertEditor, ReminderList } from "./alerts";
 import {
   textOptIn,
   tradeRecipients,
+  directRecipients,
   canSeeTrade,
   isOffer,
   returnOptions,
@@ -982,11 +983,10 @@ function Workspace({ initial }: { initial: State }) {
             });
           }
           const current = b.seats.find((x) => x.id === t.seat);
-          const propose =
-            t.kind === "Trade" && !t.partner && !t.other && current;
+          const propose = t.kind === "Trade" && !t.other && current;
           const possible =
             propose && personal && mine !== t.member
-              ? returnOptions(b, propose, mine, now)
+              ? returnOptions(b, propose, mine, now, t.direct)
               : [];
           const canApprove =
             !personal && mine && [t.member, t.partner].includes(mine)
@@ -1023,6 +1023,19 @@ function Workspace({ initial }: { initial: State }) {
               {t.approval?.mode === "automatic" && (
                 <strong>Auto-approved after both members agreed</strong>
               )}
+              {t.state === "Awaiting return shift" && (
+                <small>
+                  Yes received. {label(b, t.partner)} still needs to propose a
+                  return shift.
+                </small>
+              )}
+              {t.direct && t.state === "Offered" && (
+                <small>
+                  {t.partner === mine
+                    ? "You were asked directly. Yes applies only to this request. Your availability stays the same."
+                    : "Waiting for " + label(b, t.partner) + " to respond."}
+                </small>
+              )}
               {isOffer(t.kind) && !t.partner && t.state === "Offered" && (
                 <small>Open to anyone available and cleared</small>
               )}
@@ -1054,7 +1067,8 @@ function Workspace({ initial }: { initial: State }) {
                       </>
                     )}
                   {personal &&
-                    t.state === "Offered" &&
+                    (t.state === "Offered" ||
+                      t.state === "Awaiting return shift") &&
                     mine !== t.member &&
                     propose &&
                     (possible.length ? (
@@ -1084,12 +1098,29 @@ function Workspace({ initial }: { initial: State }) {
                           </select>
                         </Field>
                         <button className="primary" type="submit">
-                          Propose return shift
+                          {t.direct && t.state === "Offered"
+                            ? "Yes, propose return shift"
+                            : "Propose return shift"}
                         </button>
                       </form>
                     ) : (
                       <p>No matching return shifts available.</p>
                     ))}
+                  {personal &&
+                    propose &&
+                    t.direct &&
+                    t.partner === mine &&
+                    (t.state === "Offered" ||
+                      t.state === "Awaiting return shift") && (
+                      <>
+                        {t.state === "Offered" && (
+                          <button onClick={() => respond("Accept")}>
+                            Yes, propose later
+                          </button>
+                        )}
+                        <button onClick={() => respond("Pass")}>No</button>
+                      </>
+                    )}
                   {personal &&
                     !propose &&
                     t.state === "Offered" &&
@@ -1101,10 +1132,12 @@ function Workspace({ initial }: { initial: State }) {
                           className="primary"
                           onClick={() => respond("Accept")}
                         >
-                          Accept
+                          {t.direct ? "Yes" : "Accept"}
                         </button>
                         {(t.partner || t.kind === "Call") && (
-                          <button onClick={() => respond("Pass")}>Pass</button>
+                          <button onClick={() => respond("Pass")}>
+                            {t.direct ? "No" : "Pass"}
+                          </button>
                         )}
                       </>
                     )}
@@ -2395,6 +2428,25 @@ function Workspace({ initial }: { initial: State }) {
                 </div>
               )}
               {personalTab !== "Requests" &&
+                b.tickets.some(
+                  (t) =>
+                    t.direct &&
+                    ((t.partner === mine &&
+                      (t.state === "Offered" ||
+                        t.state === "Awaiting return shift")) ||
+                      (t.member === mine && t.state === "Return proposed")),
+                ) && (
+                  <button
+                    className="panel pad between"
+                    onClick={() => {
+                      tab("Requests");
+                      group("Pending");
+                    }}
+                  >
+                    Shift offer waiting for your reply <ArrowLeftRight />
+                  </button>
+                )}
+              {personalTab !== "Requests" &&
                 b.tickets.some((t) => canReviewOffer(b, t, mine)) && (
                   <button
                     className="panel pad between"
@@ -2906,6 +2958,7 @@ function EditorForm({
     through: monthEnd(date),
     note: entry?.note || "",
   });
+  const [openOffer, setOpenOffer] = useState(false);
   const [q, request] = useState<Extract<Cmd, { action: "request" }>>({
     action: "request",
     member: mine,
@@ -3977,10 +4030,14 @@ function EditorForm({
       )
       .sort(chronological);
     const recipients =
-      offered && isOffer(q.kind) ? tradeRecipients(b, offered) : [];
+      offered && isOffer(q.kind) ? directRecipients(b, offered) : [];
+    const openCount =
+      offered && openOffer && isOffer(q.kind)
+        ? tradeRecipients(b, offered).length
+        : 0;
     const returns =
       offered && q.partner && q.kind === "Trade"
-        ? returnOptions(b, offered, q.partner, now)
+        ? returnOptions(b, offered, q.partner, now, true)
         : [];
     return form(
       q,
@@ -4001,6 +4058,7 @@ function EditorForm({
               }
               onChange={(ev) => {
                 const type = ev.target.value;
+                setOpenOffer(false);
                 request({
                   ...q,
                   kind:
@@ -4089,14 +4147,15 @@ function EditorForm({
               <select
                 required
                 value={q.seat}
-                onChange={(ev) =>
+                onChange={(ev) => {
+                  setOpenOffer(false);
                   request({
                     ...q,
                     seat: ev.target.value,
                     partner: "",
                     other: "",
-                  })
-                }
+                  });
+                }}
               >
                 <option value="">Choose your shift</option>
                 {choices.map((x) => (
@@ -4108,36 +4167,64 @@ function EditorForm({
             </Field>
             {offered && (
               <>
-                <p>{shift(offered)}</p>
-                {member(
-                  "Offer to",
-                  q.partner,
-                  recipients,
-                  (partner) => request({ ...q, partner, other: "" }),
-                  "Anyone available and cleared",
-                )}
+                <small className="offerDetails">{shift(offered)}</small>
+                <Field name="Offer to">
+                  <select
+                    required
+                    value={openOffer ? "*" : q.partner}
+                    onChange={(ev) => {
+                      const value = ev.target.value;
+                      setOpenOffer(value === "*");
+                      request({
+                        ...q,
+                        partner: value === "*" ? "" : value,
+                        other: "",
+                      });
+                    }}
+                  >
+                    <option value="" disabled>
+                      Choose a member or open offer
+                    </option>
+                    <option value="*">Anyone available and cleared</option>
+                    <optgroup
+                      label={
+                        "Cleared for " +
+                        offered.role +
+                        " (" +
+                        recipients.length +
+                        ")"
+                      }
+                    >
+                      {recipients.map((member) => (
+                        <option key={member.id} value={member.id}>
+                          {member.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </Field>
                 <small>
-                  {recipients.length
-                    ? recipients.length +
-                      " eligible · Pick one name for a direct offer, or leave it open to everyone who qualifies."
-                    : "No eligible members yet. An open offer will appear when someone qualifies."}{" "}
-                  Full availability, clearance, leave, conflicts and hour limits
-                  are checked.
+                  {openOffer
+                    ? openCount +
+                      " eligible now. Open offers require full availability and clearance."
+                    : q.partner
+                      ? "Only " +
+                        label(b, q.partner) +
+                        " can answer. The schedule stays unchanged until approval."
+                      : recipients.length
+                        ? recipients.length +
+                          " cleared members. Ask one directly, even if they’re already scheduled or haven’t submitted availability."
+                        : "No other active member is cleared for this position."}
                 </small>
                 {q.kind === "Trade" && q.partner && (
                   <Field name="Return shift">
                     <select
-                      required
                       value={q.other}
                       onChange={(ev) =>
                         request({ ...q, other: ev.target.value })
                       }
                     >
-                      <option value="">
-                        {returns.length
-                          ? "Choose return shift"
-                          : "No matching return shifts"}
-                      </option>
+                      <option value="">Let them propose a return shift</option>
                       {returns.map((x) => (
                         <option key={x.id} value={x.id}>
                           {shift(x)}
@@ -4146,12 +4233,20 @@ function EditorForm({
                     </select>
                   </Field>
                 )}
+                {q.other &&
+                  returns
+                    .filter((r) => r.id === q.other)
+                    .map((r) => (
+                      <small key={r.id} className="offerDetails">
+                        {shift(r)}
+                      </small>
+                    ))}
                 <p>
                   {q.kind === "Giveaway"
                     ? "No return shift. You remain assigned until acceptance and approval."
-                    : q.partner
-                      ? "Both shifts will be exchanged after acceptance and approval."
-                      : "A member proposes a return shift. You review it before approval."}{" "}
+                    : q.other
+                      ? "Both shifts must pass clearance, conflict and hour checks before they can be exchanged."
+                      : "A trade needs a return shift. You review their proposal before approval."}{" "}
                   {groupFor(b, q.kind).automatic
                     ? "Auto-approval applies only if all checks pass."
                     : "A reviewer must approve."}

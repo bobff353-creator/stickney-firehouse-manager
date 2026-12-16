@@ -67,6 +67,20 @@ try {
       await btn("Submit availability").waitFor();
       assert.equal(await btn("Plan this month").count(), 0);
       await check("member");
+      await btn("Trades & giveaways").click();
+      const shift = page.getByLabel("Your shift to trade");
+      await shift.selectOption("seat1800");
+      const recipient = page.getByLabel("Offer to");
+      await recipient.selectOption("test2");
+      await page.getByLabel("Return shift").selectOption("seat1802");
+      await check("trade");
+      await btn("Review changes").click();
+      await page
+        .getByText(/Ask Example Crew 2 in Requests/)
+        .first()
+        .waitFor();
+      await page.goto(url + "?member");
+      await btn("Submit availability").waitFor();
       await btn("Submit availability").click();
       await btn("Add availability").first().click();
       await btn("Review changes").waitFor();

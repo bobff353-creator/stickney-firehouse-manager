@@ -256,6 +256,15 @@ main {
   letter-spacing: -0.02em;
   font-weight: 750;
 }
+.offerDetails {
+  display: none;
+}
+@media (max-width: 600px) {
+  .sheet .offerDetails {
+    display: block;
+    margin-top: -8px;
+  }
+}
 .brand img {
   flex: none;
   width: 44px;
