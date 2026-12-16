@@ -50,7 +50,7 @@ export async function runCrewNotifications() {
     config = crewDeliveryConfig();
   await db.prepare("SELECT crew_enqueue() AS count").first();
   const rows = await db
-    .prepare("SELECT crew_claim(?,?) AS job")
+    .prepare("SELECT crew_claim(?::boolean,?::boolean) AS job")
     .bind(config.email, config.push)
     .all<{ job: CrewDeliveryJob }>();
   const outcomes = await drainCrewJobs(

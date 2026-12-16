@@ -676,3 +676,119 @@ test("API rejects unauthenticated, cross-origin and unprivileged group writes be
   assert.equal((await mod.exports.POST(request())).status, 403);
   assert.equal(databases, 0);
 });
+
+test("real SQL adapter transports boolean arguments for workspace, saves and notification claims", async () => {
+  const f = await fixture();
+  function load(relative, imports) {
+    const mod = { exports: {} };
+    const source = fs.readFileSync(new URL(relative, import.meta.url), "utf8");
+    vm.runInNewContext(
+      ts.transpileModule(source, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS },
+      }).outputText,
+      {
+        module: mod,
+        exports: mod.exports,
+        require: (name) => {
+          if (!(name in imports)) throw Error("Unexpected import: " + name);
+          return imports[name];
+        },
+        Response,
+        Buffer,
+        TextEncoder,
+        process: { env: {} },
+        console,
+      },
+    );
+    return mod.exports;
+  }
+  try {
+    await f.pg.exec("set search_path=firehouse,public");
+    const literal = load("../db/sql-literal.ts", {});
+    const factory = async () => ({
+      rpc: async (_name, args) => {
+        try {
+          const rows = await f.query(args.p_sql);
+          return {
+            data: args.p_mode === "first" ? rows[0] : rows,
+            error: null,
+          };
+        } catch (error) {
+          return { data: null, error: { message: error.message } };
+        }
+      },
+    });
+    const adapter = load("../db/postgres-adapter.ts", {
+      "../app/supabase-server": { getSupabaseServerClient: factory },
+      "./sql-literal": literal,
+      "../app/department-portal": {
+        getPortalDepartment: async () => ({ id: dept, isolated: false }),
+      },
+    });
+    const db = adapter.createPostgresD1Adapter(
+      factory,
+      "firehouse_server_sql",
+      "fixture-only",
+    );
+    const model = load("../app/crew-groups-model.ts", {
+      zod: await import("zod"),
+    });
+    const api = load("../app/api/crew-groups/route.ts", {
+      "../../lib/inventory-session": {
+        verifyInventoryRequest: async () => ({
+          ok: true,
+          context: {
+            department: { id: dept },
+            user: { email: "a@fixture.invalid" },
+            grants: ["employees.manage"],
+          },
+        }),
+        sameOriginInventoryRequest: () => true,
+      },
+      "../../../db/bootstrap": {
+        ensureDatabase: async () => ({
+          prepare: () => ({
+            bind: () => ({ first: async () => ({ id: "a" }) }),
+          }),
+        }),
+      },
+      "../../background-database": { backgroundDatabase: () => db },
+      "../../crew-groups-model": model,
+      "../../crew-notifications": {
+        crewDeliveryConfig: () => ({ push: true, email: false }),
+        wakeCrewNotifications: () => {},
+      },
+    });
+    const response = await api.GET(
+      new Request("https://fixture.invalid/api/crew-groups"),
+    );
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).groups.length, 6);
+    await f.join();
+    const post = await api.POST(
+      new Request("https://fixture.invalid/api/crew-groups", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "preference",
+          id: f.group.id,
+          version: 0,
+          events: ["repair"],
+          push: true,
+          email: false,
+        }),
+      }),
+    );
+    assert.equal(post.status, 200);
+    const worker = load("../app/crew-notifications.ts", {
+      "server-only": {},
+      "next/server": { after: () => {} },
+      "./background-database": { backgroundDatabase: () => db },
+      "./cad-push": { webPushPublicConfig: () => ({ configured: false }) },
+    });
+    const result = await worker.runCrewNotifications();
+    assert.equal(result.accepted, 0);
+    assert.equal(result.failed, 0);
+  } finally {
+    await f.pg.close();
+  }
+});

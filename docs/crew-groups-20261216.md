@@ -54,12 +54,15 @@ preferences also serialize initial saves to avoid overwriting concurrent choices
 - Node 24, npm ci with the committed lock, TypeScript, production build and changed-file ESLint passed.
 - The 301-check regression run passed 300 checks and found an outdated shell-cache
   expectation (v3 versus the existing v5). The corrected cache test now also checks
-  crew receipt preservation. All 24 targeted group/worker tests passed afterward.
+  crew receipt preservation. All 25 targeted group/worker tests passed afterward.
 - Isolated PostgreSQL tests execute the migration and the existing crew verification
   trigger. Coverage includes authorization, department isolation, current employment,
   version conflicts, idempotency, scheduling, replacement history, safe retirement,
   SCBA failures/corrections, event capture, email opt-in, deduplication, revoked access,
   retry leases and overdue digests. API fixtures reject unauthorized/cross-origin writes.
+  The actual SQL adapter is also exercised against PostgreSQL for workspace reads,
+  preference saves and worker claims. Explicit boolean casts preserve compatibility
+  with the legacy gateway's numeric boolean encoding.
 - Actual React form fixtures exercised failed save, preserved choices, retry, member
   selection, notification choices and work progress. Widths 320, 390, 820 and 1440
   were checked in light and dark themes without horizontal overflow.

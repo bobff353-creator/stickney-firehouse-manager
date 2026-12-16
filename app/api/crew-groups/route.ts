@@ -33,7 +33,7 @@ export async function GET(request: Request) {
       employee = await identity(user.email),
       manage = grants.includes("employees.manage");
     const row = await backgroundDatabase()
-      .prepare("SELECT crew_workspace(?,?,?) AS payload")
+      .prepare("SELECT crew_workspace(?,?,?::boolean) AS payload")
       .bind(department.id, employee, manage)
       .first<{ payload: object }>();
     if (!row?.payload) throw Error("Missing workspace");
@@ -101,7 +101,7 @@ export async function POST(request: Request) {
         grants.includes("inventory.setup.manage"));
     const row = await backgroundDatabase()
       .prepare(
-        `SELECT ${body.action === "work" ? "crew_update_work" : "crew_save"}(?,?,?,?,?) AS saved`,
+        `SELECT ${body.action === "work" ? "crew_update_work" : "crew_save"}(?,?,?,?::boolean,?) AS saved`,
       )
       .bind(
         department.id,
