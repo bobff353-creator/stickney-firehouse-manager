@@ -121,6 +121,17 @@ export default function CrewGroups({
       setBusy(false);
     }
   };
+  async function testRegisteredPhones() {
+    if(writing.current || preview) return;
+    writing.current=true;setBusy(true);setError('');setNotice('');
+    try {
+      const response=await fetch('/api/push/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({registered:true,context:'crew'})});
+      const result=await response.json();
+      if(!response.ok) throw Error(result.error||'The phone provider did not accept the test. Enable push again on your phone and retry.');
+      setNotice(`Provider accepted the test for ${result.accepted} of your registered devices. Check your phone; receipt is not confirmed yet. If it does not appear, allow Chrome notifications in Android Settings and check Do Not Disturb.`);
+    } catch(error) {setError(error instanceof Error?error.message:'The phone test could not be confirmed.');}
+    finally {writing.current=false;setBusy(false);}
+  }
   if (!data)
     return (
       <section className="crew-groups">
@@ -321,6 +332,7 @@ export default function CrewGroups({
             .
           </p>
           {!preview && <PushNotifications context="crew" />}
+          {!preview && <p className="cg-help">Testing from a computer? <button disabled={disabled} onClick={()=>void testRegisteredPhones()}>Test my registered phones</button> Sends only to devices already registered to your signed-in account.</p>}
           {memberships.map((g) => (
             <Preferences
               key={g.id + ":" + g.version + ":" + (g.preference?.version || 0)}

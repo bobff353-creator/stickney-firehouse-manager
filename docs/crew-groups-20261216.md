@@ -66,6 +66,13 @@ The follow-up additionally tests holding unverified email and restricting provid
 verification to the configured sender. Real physical-device receipt and mailbox delivery require the receiving member's
 verification; fixture acceptance does not establish either.
 
+For support from a computer, Test my registered phones sends a clearly marked
+personal test only to the current signed-in account's active registrations. Client
+account identifiers are ignored. It preserves department boundaries and reports
+provider acceptance separately from actual receipt. A member who does not see it
+must check Android Chrome notification permissions and Do Not Disturb, then
+reconnect push on the intended phone if the registration is stale.
+
 ## Permissions and persistence
 
 The API derives the department, login and grants from the verified inventory session,

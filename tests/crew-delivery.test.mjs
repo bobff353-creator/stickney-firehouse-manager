@@ -231,6 +231,20 @@ test("personal group push tests use only the signed-in owned device and the grou
   const db = {
     prepare: (sql) => ({
       bind: (...values) => ({
+        all: async () => {
+          assert.match(sql, /WHERE user_id=\? AND department_id=\?/);
+          assert.deepEqual(values, ["fixture-user", "fixture-department"]);
+          return {
+            results: owned
+              ? [
+                  {
+                    id: "fixture-device",
+                    endpoint: "https://fcm.googleapis.com/fixture",
+                  },
+                ]
+              : [],
+          };
+        },
         first: async () => {
           assert.match(sql, /user_id=\? AND department_id=\?/);
           assert.deepEqual(values.slice(1), [
@@ -273,11 +287,23 @@ test("personal group push tests use only the signed-in owned device and the grou
   assert.equal(delivered.length, 1);
   assert.equal(delivered[0].p.kind, "crew");
   assert.match(delivered[0].p.url, /page=my-account&crew=work/);
+  const registered = () =>
+    new Request("https://fixture.invalid/api/push/test", {
+      method: "POST",
+      body: JSON.stringify({
+        registered: true,
+        context: "crew",
+        userId: "ignored-other-account",
+      }),
+    });
+  assert.equal((await api.POST(registered())).status, 200);
+  assert.equal(delivered.length, 2);
   owned = false;
+  assert.equal((await api.POST(registered())).status, 409);
   assert.equal((await api.POST(request())).status, 409);
   allowed = false;
   assert.equal((await api.POST(request())).status, 403);
-  assert.equal(delivered.length, 1);
+  assert.equal(delivered.length, 2);
 });
 
 test("unverified sender holds email without attempting delivery; admin verification targets only its configured domain", async () => {
