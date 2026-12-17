@@ -1149,6 +1149,9 @@ export default function InventoryOperations({
   const deficiencyRepairs = deficiencyItem ? repairsForFinding(deficiencyItem, data.exceptions, data.workOrders).filter(openRepair) : [];
   const activeScbaEntries = useMemo(() => activeCheck && value(activeCheck, 'check_type') === 'air_pack' ? scbaEntriesByCheck.get(activeCheckId) || [] : [], [activeCheck, activeCheckId, scbaEntriesByCheck]);
   const activeCheckType = value(activeCheck || {}, "check_type");
+  const firstPendingMedication = view === "check" && activeCheckType === "drug"
+    ? activeItems.find(row => row.result === "pending" && row.drug_schema && drugSchema(row.drug_schema)?.mode === "medication")
+    : undefined;
   const checkIsOpen = view === "check" && Boolean(activeCheck) && !inspectionMenuOpen;
   const originalWeeklyItems = activeCheckType === "weekly" ? activeItems.filter(item => {
     const equipment = equipmentById.get(value(item, "equipment_id"));
@@ -1236,7 +1239,7 @@ export default function InventoryOperations({
   const renderActiveItem = (item: Row, preview = false) => {
     const itemCanCheck = canCheck && !preview;
     const itemId = value(item, "id");
-    if(drugSchema(item.drug_schema))return <DrugCheckEditor key={itemId} item={item} apparatus={value(selectedApparatus||{},'name')} preview={preview} busy={Boolean(busy)} canCheck={itemCanCheck} onDirty={handleMeterDirty} onSave={(response,version,complete,photo)=>saveDrug(item,response,version,complete,photo)}/>;
+    if(drugSchema(item.drug_schema))return <DrugCheckEditor key={itemId} initialOpen={!preview && item.id === firstPendingMedication?.id} item={item} apparatus={value(selectedApparatus||{},'name')} preview={preview} busy={Boolean(busy)} canCheck={itemCanCheck} onDirty={handleMeterDirty} onSave={(response,version,complete,photo)=>saveDrug(item,response,version,complete,photo)}/>;
     if (meterTemplate(item.meter_template) && (!preview || templateType === 'weekly')) return <MeterCheckEditor key={itemId} item={item} apparatus={value(selectedApparatus || {},'name')} employees={employees} busy={Boolean(busy)} preview={preview} canCheck={itemCanCheck} onDirty={handleMeterDirty} onSave={(response,version,complete,photo) => saveMeter(item,response,version,complete,photo)}/>;
     const numericItem = isNumericReadingItem(item);
     const fluidItem = isFluidLevelItem(item);

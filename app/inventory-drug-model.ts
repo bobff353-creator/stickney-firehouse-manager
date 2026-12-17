@@ -79,3 +79,13 @@ export function drugSummary(schema:DrugSchema,response:DrugResponse):string{
     ...(schema.mode==='equipment_readings'?(schema.requiredFields||[]).flatMap(field=>(response[responseArray[field]]||[]).map((v,i)=>`Item ${i+1} ${itemCheckFields.find(([key])=>key===field)?.[1]}: ${v==='unknown'?'Unable to verify':v.replaceAll('_',' ')||'Not recorded'}`)):[]),
     response.notes.trim()?`Comments: ${response.notes.trim()}`:''].filter(Boolean).join('\n');
 }
+
+// Only complete dates become ISO values. Keep partial input visible for correction.
+export function typedExpiration(input: string): string {
+  const raw = input.trim();
+  const parts = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/.exec(raw) ||
+    /^(\d{2})(\d{2})(\d{4})$/.exec(raw);
+  if (!parts) return raw === 'unknown' ? '' : raw;
+  const iso = parts[3] + '-' + parts[1].padStart(2,'0') + '-' + parts[2].padStart(2,'0');
+  return validDrugDate(iso) ? iso : raw;
+}

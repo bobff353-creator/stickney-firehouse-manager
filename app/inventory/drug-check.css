@@ -1,1 +1,345 @@
-.drug-check{min-width:0}.drug-check>details>summary{min-height:46px;display:list-item;align-content:center;cursor:pointer;font-weight:700}.drug-check .meter-fields{display:grid;gap:14px}.drug-check .drug-containers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.drug-check .drug-unknown{display:flex;align-items:center;gap:10px;min-height:44px}.drug-check input[type=checkbox]{width:22px;height:22px;flex:0 0 auto}.drug-check .drug-date{display:grid;gap:8px}.drug-check input,.drug-check select,.drug-check textarea{max-width:100%;min-width:0}.drug-check footer>div{display:flex;flex-wrap:wrap;gap:12px}.drug-check p,.drug-check h3{overflow-wrap:anywhere}@media(max-width:700px){.drug-check .drug-containers{grid-template-columns:minmax(0,1fr)}.drug-check footer>div>button{flex:1 1 180px}}
+.drug-check {
+  min-width: 0;
+}
+.drug-check > details > summary {
+  min-height: 46px;
+  display: list-item;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 700;
+}
+.drug-check .meter-fields {
+  display: grid;
+  gap: 14px;
+}
+.drug-check .drug-containers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.drug-check .drug-unknown {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.drug-check input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+}
+.drug-check .drug-date {
+  display: grid;
+  gap: 8px;
+}
+.drug-check input,
+.drug-check select,
+.drug-check textarea {
+  max-width: 100%;
+  min-width: 0;
+}
+.drug-check footer > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.drug-check p,
+.drug-check h3 {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .drug-check .drug-containers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .drug-check footer > div > button {
+    flex: 1 1 180px;
+  }
+}
+/* Scope the checklist layout to medication cards. Keep other reading formats intact. */
+@media screen {
+  .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-ops .drug-check {
+    min-width: 0;
+    color: var(--crew-ink);
+    background: var(--crew-card);
+    border-color: var(--crew-line);
+    &.drug-medication {
+      padding: 0;
+      border-radius: 12px;
+      margin-block: 6px;
+      container-type: inline-size;
+      &:has(> details[open]) {
+        border-color: var(--crew-icon);
+      }
+      & > details {
+        padding: 0;
+        margin: 0;
+        border: 0;
+        background: transparent;
+        scroll-margin-top: 11rem;
+      }
+      & > details > :is(footer, fieldset, p) {
+        margin: 0 clamp(10px, 2vw, 20px) 14px;
+      }
+      & > details > fieldset {
+        border: 0;
+        padding: 0;
+      }
+      & > details > fieldset > legend {
+        color: var(--crew-muted);
+        padding: 0 0 12px;
+        overflow-wrap: anywhere;
+        font-size: 0.94rem;
+      }
+      & .drug-item-heading {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        align-items: center;
+        gap: 10px;
+        padding: 14px clamp(10px, 2vw, 20px);
+        line-height: 1.3;
+        list-style: none;
+        color: var(--crew-ink);
+        &::-webkit-details-marker {
+          display: none;
+        }
+        &::before,
+        &::after {
+          content: none;
+        }
+      }
+      & .drug-name {
+        display: grid;
+        gap: 4px;
+        overflow-wrap: anywhere;
+      }
+      & .drug-name strong {
+        color: var(--crew-ink);
+        font-size: 1.15rem;
+        font-weight: 800;
+      }
+      & .drug-name small {
+        color: var(--crew-muted);
+        font-size: 0.91rem;
+        font-weight: 500;
+      }
+      & .drug-chevron {
+        color: var(--crew-icon);
+        font-size: 1.45rem;
+      }
+      & .drug-state {
+        color: var(--crew-icon);
+        background: var(--crew-soft);
+        border-radius: 6px;
+        font-size: 0.85rem;
+        padding: 6px 9px;
+      }
+      & .drug-state[data-state='Saved'] {
+        color: var(--crew-progress);
+      }
+      & .drug-state:is([data-state='Saved · review'], [data-state='Unsaved'], [data-state='Draft']) {
+        color: var(--crew-warning);
+      }
+      & .drug-results {
+        display: grid;
+        grid-template-columns: 1.55fr 1fr 0.85fr;
+        gap: 6px;
+      }
+      & .drug-count {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 10px;
+        align-items: end;
+      }
+      & .drug-count button {
+        min-height: 46px;
+      }
+      & .drug-containers {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+        gap: 10px;
+      }
+      & .drug-containers fieldset {
+        border: 1px solid var(--crew-line);
+        padding: 10px;
+        border-radius: 10px;
+        margin: 0;
+        background: var(--crew-soft);
+        gap: 8px;
+      }
+      & .drug-containers legend {
+        color: var(--crew-ink);
+        font-size: 0.94rem;
+      }
+      & :is(.meter-fields, .drug-date) {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      & .drug-containers fieldset {
+        align-content: start;
+      }
+      & .drug-location[aria-pressed='true'] {
+        color: var(--crew-progress);
+        border-color: currentColor;
+      }
+      & footer {
+        gap: 6px;
+      }
+      & footer > div {
+        display: flex;
+        gap: 8px;
+        width: 100%;
+        justify-content: flex-end;
+      }
+      & footer > div button {
+        width: auto;
+        flex: 1 1 auto;
+      }
+      & footer p {
+        margin: 0;
+        font-size: 0.9rem;
+      }
+      & footer p:empty {
+        display: none;
+      }
+      & .meter-attention {
+        border-color: var(--crew-warning);
+        color: var(--crew-ink);
+      }
+      & :is(label, p, li) {
+        color: var(--crew-ink);
+      }
+      & textarea {
+        resize: vertical;
+      }
+    }
+    & .drug-date {
+      min-width: 0;
+      gap: 4px;
+      container-type: inline-size;
+    }
+    & :is(.drug-date, .drug-containers) .drug-unknown {
+      flex-direction: row;
+      align-items: center;
+      font-size: 0.925rem;
+      font-weight: 500;
+      gap: 8px;
+      color: var(--crew-ink);
+    }
+    & .expiration-entry {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 48px;
+      gap: 6px;
+      align-items: end;
+    }
+    & .expiration-entry .expiration-trigger {
+      display: grid;
+      place-items: center;
+      min-height: 46px;
+      padding: 0;
+      color: var(--crew-icon);
+    }
+    & :is(.drug-date, .drug-count, .drug-containers) :is(input:not([type='checkbox']), select),
+    &.drug-medication textarea {
+      font-size: 1rem;
+      color: var(--crew-ink);
+      background: var(--crew-card);
+      border-color: var(--crew-muted);
+      min-height: 46px;
+    }
+    & input::placeholder {
+      color: var(--crew-muted);
+      opacity: 1;
+    }
+    & button:not(.ops-primary) {
+      border: 1px solid var(--crew-muted);
+      border-radius: 8px;
+      color: var(--crew-icon);
+      background: var(--crew-card);
+      font-size: 0.96rem;
+      font-weight: 700;
+      letter-spacing: normal;
+      text-transform: none;
+      padding: 8px;
+      min-width: 0;
+    }
+    & button.ops-primary {
+      font-size: 0.96rem;
+      letter-spacing: normal;
+      text-transform: none;
+    }
+    & :is(.drug-results, .drug-count, .drug-date) button[aria-pressed='true'],
+    & .expiration-entry button[aria-expanded='true'] {
+      color: var(--crew-card);
+      background: var(--crew-ink);
+      border-color: var(--crew-ink);
+    }
+    & .drug-results button:first-child[aria-pressed='true'] {
+      background: #166143;
+      color: #fff;
+      border-color: #166143;
+    }
+    & .drug-results button:nth-child(2)[aria-pressed='true'] {
+      background: #a51f34;
+      color: #fff;
+      border-color: #a51f34;
+    }
+    & .expiration-calendar {
+      scroll-margin: 8rem 0 5rem;
+      display: grid;
+      gap: 6px;
+      max-width: 378px;
+      min-width: 0;
+    }
+    & .expiration-nav {
+      display: grid;
+      grid-template-columns: 42px minmax(0, 1fr) minmax(0, 1.2fr) 42px;
+      gap: 4px;
+    }
+    & .expiration-nav button {
+      font-size: 1.5rem;
+    }
+    & .drug-date .expiration-nav select {
+      padding: 4px;
+      font-size: 1rem;
+    }
+    & .expiration-days {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 2px;
+      text-align: center;
+    }
+    & .expiration-days span {
+      color: var(--crew-muted);
+      font-weight: 700;
+      padding: 4px 0;
+    }
+    & .expiration-days button {
+      min-height: 42px;
+      padding: 0;
+      border-radius: 6px;
+      border-color: var(--crew-line);
+    }
+    & .expiration-days button[aria-current='date'] {
+      border-color: var(--crew-icon);
+    }
+    & :is(button, input, select, textarea, summary):focus-visible {
+      outline: 3px solid var(--crew-icon);
+      outline-offset: 1px;
+    }
+    @container (max-width: 340px) {
+      &.drug-medication .drug-results button {
+        padding-inline: 3px;
+        font-size: 0.89rem;
+      }
+      & .drug-state {
+        max-width: 84px;
+      }
+    }
+    @container (max-width: 260px) {
+      & .expiration-nav {
+        grid-template-columns: 1fr 1fr;
+      }
+      & .expiration-nav button {
+        grid-row: 2;
+      }
+    }
+  }
+}
