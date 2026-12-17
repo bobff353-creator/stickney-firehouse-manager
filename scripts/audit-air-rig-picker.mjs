@@ -21,6 +21,10 @@ import assert from "node:assert/strict";
       await p.goto(
         "http://127.0.0.1:5298/tests/fixtures/inventory-air-audit.html?view=setup",
       );
+      await openAdmin(p);
+      return { p, errors };
+    }
+    async function openAdmin(p) {
       const menu = p.getByRole("button", { name: /Air packs & bottles/i });
       await p.locator("#audit-writes").waitFor();
       await p.locator(".apparatus-admin-layout").waitFor();
@@ -30,7 +34,6 @@ import assert from "node:assert/strict";
         await sel.selectOption({ label: "Air packs & bottles" });
       }
       await p.locator(".air-systems").waitFor();
-      return { p, errors };
     }
     for (const width of [1440, 390, 820, 320])
       for (const scheme of ["light", "dark"]) {
@@ -39,8 +42,8 @@ import assert from "node:assert/strict";
         const selectRig = async (rig) =>
           root.locator(".air-rig-picker select").selectOption(rig);
         const button = (name) => root.getByRole("button", { name });
-        const inspect = async (label) => {
-          const result = await root.evaluate((e) => {
+        const inspect = async (label, panel = root) => {
+          const result = await panel.evaluate((e) => {
             const lum = (rgb) => {
               const v = rgb
                 .match(/[\d.]+/g)
@@ -53,9 +56,9 @@ import assert from "node:assert/strict";
             };
             const issues = [];
             for (const node of e.querySelectorAll(
-              "h2,h3,summary,label,p,span,strong,small,dt,dd,b,legend,button,select,a",
+              "h2,h3,h4,summary,label,p,span,strong,small,dt,dd,b,legend,button,select,a,input:not([type=checkbox]),textarea",
             )) {
-              if (!node.getClientRects().length || !node.innerText.trim())
+              if (!node.getClientRects().length || !(node.innerText || node.value || "").trim())
                 continue;
               let parent = node;
               while (
@@ -69,7 +72,7 @@ import assert from "node:assert/strict";
               let ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
               if (ratio < 4.5)
                 issues.push([
-                  node.innerText.slice(0, 28),
+                  (node.innerText || node.value).slice(0, 28),
                   ratio.toFixed(2),
                   node.className,
                 ]);
@@ -96,6 +99,7 @@ import assert from "node:assert/strict";
           .locator(".scba-position-editor input:visible")
           .first()
           .fill("Driver draft");
+        await root.getByText(/Preview next check/).first().click();
         await inspect("expanded");
         await selectRig("fixture-ambulance");
         assert.match(
@@ -104,6 +108,14 @@ import assert from "node:assert/strict";
         );
         await button(/Air bottles/).click();
         assert.match(await button(/Air bottles/).innerText(), /\(0\)/);
+        for (const kind of ["bottles", "packs"]) {
+          await button(new RegExp("Air " + kind)).click();
+          assert.match(
+            await root.locator(".air-empty h3").innerText(),
+            new RegExp("No active air " + kind + " registered on Preview Ambulance"),
+          );
+          await inspect("empty " + kind);
+        }
         await button(/Weekly checks/).click();
         await selectRig("fixture-engine");
         assert.equal(
@@ -114,8 +126,17 @@ import assert from "node:assert/strict";
           "Driver draft",
         );
         await button(/Air packs/).click();
+        await root.getByRole("searchbox").fill("no match");
+        await inspect("empty search");
+        await button(/Clear search/).click();
+        await root.locator(".air-checkbox input").check();
+        await inspect("empty retired");
+        await button(/Clear search/).click();
+        assert.equal(await root.locator(".air-rig-picker select").inputValue(), "fixture-engine");
         await inspect("cards");
         await root.locator(".air-asset-card").first().click();
+        await root.getByText(/Add or replace equipment photo/).click();
+        await button(/Add completed maintenance/).click();
         await inspect("record");
         await button(/Edit record/).click();
         assert.equal(
@@ -144,6 +165,8 @@ import assert from "node:assert/strict";
           await root.locator("[name=scba_asset_kind]").inputValue(),
           "bottle",
         );
+        await root.getByText(/Manufacturer, SKU/).click();
+        await root.getByText(/Purchase, service/).click();
         await inspect("add");
         assert.equal(
           await p.locator("#audit-writes").innerText(),
@@ -171,6 +194,31 @@ import assert from "node:assert/strict";
             await root.locator(".air-note").first().innerText(),
             /Preview Ambulance.*Rear equipment cabinet/,
           );
+        }
+        await p.reload();
+        await openAdmin(p);
+        await selectRig("fixture-engine");
+        await button(/Weekly checks/).click();
+        await button(/Start air check/).click();
+        const list = p.locator(".scba-check-worklist");
+        await list.locator(".scba-entry:visible").first().waitFor();
+        await inspect("active pack", list);
+        const entry = list.locator(".scba-entry:visible").first();
+        await entry.locator("[name=cylinderNumber]").fill("FICTIONAL-123");
+        await entry.locator("[name=psi]").fill("4500");
+        await entry.locator("select").selectOption("failed");
+        await entry.locator("textarea").fill("Fictional deficiency");
+        await inspect("unsaved issue", list);
+        await entry.getByRole("button", { name: /save entry/i }).click();
+        await entry.locator("header b").filter({ hasText: /failed|issue/i }).waitFor();
+        await inspect("saved issue", list);
+        await entry.locator("select").selectOption("pass");
+        await entry.getByRole("button", { name: /update entry/i }).click();
+        await entry.locator("header b").filter({ hasText: /pass/i }).waitFor();
+        await inspect("saved pass", list);
+        for (const name of [/R.I.T. bag/i, /Spare bottles/i]) {
+          await list.getByRole("button", { name }).click();
+          await inspect(String(name), list);
         }
         assert.deepEqual(errors, []);
         console.log("OK", width, scheme);

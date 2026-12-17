@@ -694,3 +694,13 @@
 .inventory-app-shell .engine-order-disclosure[open] > .engine-weekly-roles {
   margin: 0 0 12px;
 }
+
+@media screen {
+  .inventory-app-shell.inventory-crew-flow .crew-check-runner .scba-entry {
+    & h4 { font-size: 1.1rem; font-weight: 750; line-height: 1.4; }
+    & .scba-entry-fields {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+      align-items: end;
+    }
+  }
+}

@@ -1042,6 +1042,7 @@ export default function Inventory360({
                   setupSection={setupWorkspace === "equipment" || setupWorkspace === "checks" || setupWorkspace === "settings" ? setupWorkspace : undefined}
                   maintenanceMode={setupWorkspace === "maintenance"}
                   initialApparatusId={setupRigId || selectedApparatusId}
+                  onOpenUnit={setupWorkspace === "air" ? openRigCheck : undefined}
                   onRigSelected={setSetupRigId}
                   onRecords={receiveOperations}
                   onSetup={() => { if (confirmLeavingWork()) setSetupWorkspace(setupWorkspace === "maintenance" ? "equipment" : "apparatus"); }}

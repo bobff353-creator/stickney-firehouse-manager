@@ -101,6 +101,7 @@ export default function InventoryAirSystems({ data, busy, canSetup, canManageRep
   useEffect(() => { top.current?.scrollIntoView({ block: "start", behavior: "instant" }); top.current?.focus({ preventScroll: true }); }, [selectedId, editing, tab]);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const due = (item: AirRow) => ["hydro_due_date", "expiration_date"].filter(key => val(item, key) && val(item, key) <= today);
+  const assetLabel = tab === "pack" ? "air packs" : "air bottles";
   const filtered = onRig.filter(item => item.scba_asset_kind === tab && Boolean(item.retired_at) === showRetired && ["asset_number", "name", "sku", "serial_number", "barcode", "compartment_label"].some(key => val(item, key).toLowerCase().includes(search.toLowerCase().trim())));
   const assetRig = selected ? data.apparatus.find(item => item.id === selected.apparatus_id) : undefined;
   const history = selected ? data.workOrders.filter(item => item.equipment_id === selected.id).sort((a, b) => val(b, "repair_date").localeCompare(val(a, "repair_date"))) : [];
@@ -178,7 +179,24 @@ export default function InventoryAirSystems({ data, busy, canSetup, canManageRep
       })}</div>
       {tab !== "checks" && <>
         <div className="air-filters"><label>Find by ID, serial, SKU, name or location<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search air equipment" /></label><label className="air-checkbox"><input type="checkbox" checked={showRetired} onChange={event => setShowRetired(event.target.checked)} />Show retired records</label></div>
-        {filtered.length ? <div className="air-asset-grid">{filtered.map(item => <button type="button" className="air-asset-card" key={val(item, "id")} onClick={() => setSelectedId(val(item, "id"))}><strong>ID {val(item, "asset_number")}</strong><span>{val(item, "name")}</span><span>{val(data.apparatus.find(rig => rig.id === item.apparatus_id), "name")} · {val(item, "compartment_label")}</span><small>{val(item, "service_status").replaceAll("_", " ")}{due(item).length ? " · Recorded date needs attention" : ""}</small><span className="air-open-label">View record →</span></button>)}</div> : <div className="air-empty"><h3>{onRig.some(item => item.scba_asset_kind === tab) ? "No matching records" : `No individual ${tab === "pack" ? "air packs" : "air bottles"} registered yet`}</h3><p>{search || showRetired ? "Clear your search or filters to see more items." : rigName ? `No individual IDs are registered here for ${rigName}. Existing weekly checklist positions are kept.` : "Existing SCBA checklist lines are preserved. Register each physical item by its own ID."}</p></div>}
+        {filtered.length ? <div className="air-asset-grid">{filtered.map(item => <button type="button" className="air-asset-card" key={val(item, "id")} onClick={() => setSelectedId(val(item, "id"))}><strong>ID {val(item, "asset_number")}</strong><span>{val(item, "name")}</span><span>{val(data.apparatus.find(rig => rig.id === item.apparatus_id), "name")} · {val(item, "compartment_label")}</span><small>{val(item, "service_status").replaceAll("_", " ")}{due(item).length ? " · Recorded date needs attention" : ""}</small><span className="air-open-label">View record →</span></button>)}</div> : (
+          <div className="air-empty" role="status">
+            <h3>
+              {search.trim() ? `No matching ${showRetired ? "retired " : ""}${assetLabel}` :
+                showRetired ? `No retired ${assetLabel}` : `No active ${assetLabel} registered`}
+              {rigName && ` on ${rigName}`}
+            </h3>
+            {search.trim() || showRetired ? (
+              <button type="button" onClick={() => { setSearch(""); setShowRetired(false); }}>
+                Clear search &amp; show active records
+              </button>
+            ) : (
+              <p>Weekly checks can list positions without a registered ID.
+                {canSetup && (!rigFilter || rigName) && <> Use <strong>Add pack or bottle</strong> to register an ID.</>}
+              </p>
+            )}
+          </div>
+        )}
       </>}
     </>}
   </div>;
