@@ -197,6 +197,24 @@ import assert from "node:assert/strict";
         }
         await p.reload();
         await openAdmin(p);
+        await button("RIT bag").click();
+        await inspect("RIT rig prompt");
+        await selectRig("fixture-ambulance");
+        await inspect("RIT bag");
+        for (const kind of ["pack", "bottle"]) {
+          await button(new RegExp("Add RIT " + kind)).click();
+          const position = root.getByLabel("Weekly checklist position");
+          assert.equal(await position.inputValue(), kind === "pack" ? "rit:pack" : "rit:R.I.T. Bag");
+          await root.locator("[name=compartment_id]").selectOption("fixture-cab2");
+          assert.equal(await position.inputValue(), kind === "pack" ? "rit:pack" : "rit:R.I.T. Bag");
+          await root.locator("[name=asset_number]").fill("RIT-" + kind);
+          await button(/Save & view/).click();
+          await button(/Back to RIT bag/).click();
+          await button(new RegExp("View " + kind + " RIT-")).waitFor();
+        }
+        await inspect("RIT assigned");
+        await p.reload();
+        await openAdmin(p);
         await selectRig("fixture-engine");
         await button(/Weekly checks/).click();
         await button(/Start air check/).click();

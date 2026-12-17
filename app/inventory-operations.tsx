@@ -367,7 +367,7 @@ function ScbaEntryEditor({
   const savedResult = value(entry, "result") || "pending";
   const isPack = value(entry, "section") === "pack";
   const revision = JSON.stringify([entry.checked_at, entry.result, entry.harness_number, entry.cylinder_number, entry.psi, entry.notes]);
-  const readDraft = () => ({ revision, dirty: false, harnessNumber: (isPack && value(entry, "asset_number")) || value(entry, "harness_number"), cylinderNumber: (!isPack && value(entry, "asset_number")) || value(entry, "cylinder_number"), psi: value(entry, "psi"), result: savedResult === "pending" ? "" : savedResult, notes: value(entry, "notes") });
+  const readDraft = () => ({ revision, dirty: false, harnessNumber: (isPack && value(entry, "asset_number")) || value(entry, "harness_number"), cylinderNumber: value(entry, "mounted_asset_number") || (!isPack && value(entry, "asset_number")) || value(entry, "cylinder_number"), psi: value(entry, "psi"), result: savedResult === "pending" ? "" : savedResult, notes: value(entry, "notes") });
   const [draft, setDraft] = useState(readDraft);
   // Refresh untouched fields only. A crew refresh must never discard a local edit.
   if (!draft.dirty && draft.revision !== revision) setDraft(readDraft());
@@ -397,7 +397,7 @@ function ScbaEntryEditor({
     {conflict && <p className="check-draft-warning" role="alert">Another saved version arrived while you were editing. Your draft is still here. <button type="button" disabled={busy} onClick={() => { if (window.confirm("Discard this local draft and load the saved crew entry?")) { setDraft(readDraft()); onDirty(value(entry, "id"), false); } }}>Discard draft &amp; load crew entry</button></p>}
     <fieldset disabled={busy || !canCheck} className="scba-entry-fields">
       {isPack ? <label><span>Harness number</span><input name="harnessNumber" value={draft.harnessNumber} onChange={event => edit("harnessNumber", event.target.value)} readOnly={Boolean(entry.asset_number)} required={!isNotApplicable} /></label> : null}
-      <label><span>Cylinder number</span><input name="cylinderNumber" value={draft.cylinderNumber} onChange={event => edit("cylinderNumber", event.target.value)} readOnly={Boolean(entry.asset_number) && !isPack} required={!isNotApplicable} /></label>
+      <label><span>Cylinder number</span><input name="cylinderNumber" value={draft.cylinderNumber} onChange={event => edit("cylinderNumber", event.target.value)} readOnly={Boolean(entry.mounted_asset_number) || (Boolean(entry.asset_number) && !isPack)} required={!isNotApplicable} /></label>
       <label><span>PSI (fill to 4500)</span><input name="psi" type="number" inputMode="numeric" min="0" max="6000" value={draft.psi} onChange={event => edit("psi", event.target.value)} required={!isNotApplicable} placeholder="4500" /></label>
       <label><span>{isPack ? "Electronics operational" : "Condition"}</span><select required value={result} onChange={(event) => edit("result", event.target.value)}><option value="">Choose result</option><option value="pass">Pass</option><option value="failed">Issue</option><option value="not_applicable">N/A</option></select></label>
     </fieldset>
@@ -928,6 +928,7 @@ export default function InventoryOperations({
         create_equipment: "Equipment added to the selected compartment.",
         manage_container_item: "Container contents saved. Existing check history is unchanged.",
         delete_equipment: "Item removed from active inventory. Saved history is retained.",
+        register_1204_air: "Registered four packs and twelve bottles. Eleven duplicate inventory rows now appear only on air checks.",
         save_air_asset: "Air equipment record saved. View its details below; location changes apply to the next check.",
         log_air_maintenance: "Completed maintenance saved to this equipment ID. Service status and hydro dates are unchanged.",
         close_work_order: "Repair completion saved to maintenance history. Equipment service status is retained; review it separately before returning equipment to use.",

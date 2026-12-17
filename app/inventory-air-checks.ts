@@ -1,6 +1,6 @@
 /** Shared saved-check preview. Existing checklist positions remain until an admin edits them. */
 export type AirRow = Record<string, string | number | boolean | string[] | null>;
-export type AirCheckLine = { section: "pack" | "rit" | "spare"; label: string; slot: string; equipment_id: string | null; asset_number: string | null; location: string | null };
+export type AirCheckLine = { section: "pack" | "rit" | "spare"; label: string; slot: string; equipment_id: string | null; mounted_equipment_id?: string; mounted_asset_number?: string; asset_number: string | null; location: string | null };
 
 export function airTemplateLines(template?: AirRow): AirCheckLine[] {
   if (!template || template.active === false) return [];
@@ -21,12 +21,32 @@ export function airCheckLines(template: AirRow | undefined, equipment: AirRow[],
   const lines = airTemplateLines(template);
   const assets = equipment.filter(item => item.apparatus_id === apparatusId && item.scba_asset_kind && !item.retired_at)
     .sort((a, b) => String(a.asset_number).localeCompare(String(b.asset_number)));
-  for (const asset of assets) {
+  const ritPack = assets.find(item => item.scba_asset_kind === "pack" && item.scba_check_slot === "rit:pack");
+  if (ritPack) {
+    const index = lines.findIndex(line => line.section === "rit");
+    if (index >= 0) lines.splice(index, 1);
+  }
+  for (const asset of assets.filter(item => item.scba_asset_kind === "pack").concat(assets.filter(item => item.scba_asset_kind === "bottle"))) {
+    const minutes = String(asset.name).match(/([0-9]+ min) bottle$/)?.[1];
+    const duration = minutes ? " (" + minutes + ")" : "";
+    const ritBottle = asset.scba_check_slot === "rit:R.I.T. Bag";
+    const mounted = asset.scba_asset_kind === "bottle" && lines.find(line =>
+      line.section === "pack" && line.equipment_id && !line.mounted_equipment_id &&
+      (ritBottle ? line.equipment_id === ritPack?.id :
+        line.equipment_id !== ritPack?.id && asset.scba_check_slot === "mounted:" + line.equipment_id));
+    if (mounted) {
+      mounted.mounted_equipment_id = String(asset.id);
+      mounted.mounted_asset_number = String(asset.asset_number);
+      const position = mounted.label.slice(0, -(" · ID " + mounted.asset_number).length);
+      mounted.label = position + " · Pack " + mounted.asset_number + " · Bottle " + asset.asset_number + duration;
+      continue;
+    }
     const matched = lines.find(line => line.slot === asset.scba_check_slot && !line.equipment_id);
-    const label = matched?.label || String(asset.name);
+    const label = matched?.label || (asset === ritPack ? "RIT bag" : ritBottle ? "RIT bag · Bottle" : String(asset.name));
     const line: AirCheckLine = {
-      section: matched?.section || (asset.scba_asset_kind === "pack" ? "pack" : "spare"),
-      label: `${label} · ID ${asset.asset_number}`,
+      section: matched?.section || (asset.scba_asset_kind === "pack" ? "pack" : ritBottle ? "rit" : "spare"),
+      label: matched?.section === "spare" && Array.isArray(template?.spare_bottle_labels) && template.spare_bottle_labels.length === template.spare_bottle_count
+        ? `${label} · Bottle ${asset.asset_number}${duration}` : `${label} · ID ${asset.asset_number}`,
       slot: matched?.slot || "", equipment_id: String(asset.id), asset_number: String(asset.asset_number),
       location: String(asset.compartment_label || ""),
     };

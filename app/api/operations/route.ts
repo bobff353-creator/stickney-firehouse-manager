@@ -412,6 +412,15 @@ export async function POST(request: Request) {
       return privateJson(data, action.startsWith("create_") ? 201 : 200);
     }
 
+    if (action === "register_1204_air") {
+      const { data, error } = await supabase.rpc("inventory_register_1204_air", {
+        p_department: departmentId, p_apparatus: clean(body.apparatusId, 80), p_version: clean(body.version, 80),
+      });
+      if (error) { const failure = airSaveError(error); return privateJson({ error: failure.error }, failure.status); }
+      if (data?.registered !== 16 || data?.removedFromCount !== 11) return privateJson({ error: "Registration was not confirmed. Refresh before retrying." }, 503);
+      return privateJson(data);
+    }
+
     if (action === "save_air_asset") {
       let asset;
       try { asset = airAssetInput(body.asset); }
@@ -983,7 +992,7 @@ export async function POST(request: Request) {
       }
       const { data: entry } = await supabase
         .from("inventory_scba_check_entries")
-        .select("id,check_id,section,equipment_id,asset_number,checked_at")
+        .select("id,check_id,section,equipment_id,asset_number,mounted_asset_number,checked_at")
         .eq("department_id", departmentId)
         .eq("id", entryId)
         .maybeSingle();
@@ -1000,6 +1009,7 @@ export async function POST(request: Request) {
       if (!check) return privateJson({ error: "This weekly SCBA check is no longer active." }, 409);
       if (result !== "not_applicable") {
         if (entry.asset_number && (entry.section === "pack" ? harnessNumber : cylinderNumber) !== entry.asset_number) return privateJson({ error: "This checklist line is linked to a specific equipment ID. Check that item; ask an administrator to update the assignment if it has moved." }, 409);
+        if (entry.mounted_asset_number && cylinderNumber !== entry.mounted_asset_number) return privateJson({ error: "The mounted bottle is different. Have an administrator review the assignment." }, 409);
         if (entry.section === "pack" && !harnessNumber) return privateJson({ error: "Enter the SCBA harness number." }, 400);
         if (!cylinderNumber) return privateJson({ error: "Enter the cylinder number." }, 400);
         if (!Number.isInteger(psi) || psi < 0 || psi > 6000) return privateJson({ error: "Enter a PSI reading from 0 to 6000." }, 400);

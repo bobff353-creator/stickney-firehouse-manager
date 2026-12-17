@@ -38,6 +38,9 @@ function AssetEditor({ asset, data, busy, onSave, onCancel }: { asset: AirRow; d
   const [rigId, setRigId] = useState(() => val(data.compartments.find(item => item.id === location), "apparatus_id") || val(asset, "apparatus_id"));
   const template = data.scbaTemplates.find(item => item.apparatus_id === rigId);
   const slots = airTemplateLines(template).filter(line => kind === "pack" ? line.section === "pack" : line.section !== "pack");
+  const ritSlot = kind === "pack" ? "rit:pack" : "rit:R.I.T. Bag";
+  const mountedPacks = kind === "bottle" ? data.equipment.filter(item =>
+    item.scba_asset_kind === "pack" && item.apparatus_id === rigId && !item.retired_at && item.scba_check_slot !== "rit:pack") : [];
   const locations = data.compartments.filter(item => item.apparatus_id === rigId && data.apparatus.some(rig => rig.id === rigId && eligible(rig)));
   const scheduled = data.inspectionSchedules.filter(item => item.apparatus_id === rigId && item.check_type === "air_pack" && item.active !== false);
   return <form className="air-form" aria-label="Air asset editor" onSubmit={async event => {
@@ -60,13 +63,23 @@ function AssetEditor({ asset, data, busy, onSave, onCancel }: { asset: AirRow; d
         </select>
       </label>
       <label>Compartment or location
-        <select name="compartment_id" value={location} required disabled={!rigId || busy} onChange={event => { setLocation(event.target.value); setSlot(""); }}>
+        <select name="compartment_id" value={location} required disabled={!rigId || busy} onChange={event => { setLocation(event.target.value); }}>
           <option value="">{rigId ? "Choose its location" : "Choose a rig first"}</option>
           {locations.map(item => <option key={val(item, "id")} value={val(item, "id")}>{val(item, "label")}</option>)}
         </select>
         {rigId && !locations.length && <small role="alert">Add a location for this rig in Apparatus & locations first.</small>}
       </label>
-      <label>Weekly checklist position<select value={slot} onChange={event => setSlot(event.target.value)}><option value="">Additional {kind === "pack" ? "pack" : "bottle"}</option>{slot && !slots.some(line => line.slot === slot) ? <option value={slot}>Previous position — choose a current one</option> : null}{slots.map(line => <option key={line.slot} value={line.slot}>{line.label}</option>)}</select><small>Link a position to identify its existing checklist line. “Additional” adds a separate line.</small></label>
+      <label>Weekly checklist position
+        <select value={slot} onChange={event => setSlot(event.target.value)}>
+          <option value="">Additional {kind === "pack" ? "pack" : "bottle"}</option>
+          <option value={ritSlot}>RIT bag · {kind === "pack" ? "pack" : "bottle"}</option>
+          {slot && slot !== ritSlot && !slots.some(line => line.slot === slot) && !mountedPacks.some(p => "mounted:" + p.id === slot) &&
+            <option value={slot}>Previous position — choose a current one</option>}
+          {mountedPacks.map(p => <option key={val(p,"id")} value={"mounted:" + p.id}>Mounted on pack {p.asset_number} · {p.name}</option>)}
+          {slots.filter(line => line.section !== "rit").map(line => <option key={line.slot} value={line.slot}>{line.label}</option>)}
+        </select>
+        <small>{slot === ritSlot ? "The RIT pack and bottle share one weekly check when both are assigned." : "Choose a position to link an existing line. Additional items get a separate line."}</small>
+      </label>
     </div>{rigId ? <p className={scheduled.length ? "air-note" : "air-warning"}>{scheduled.length ? `Follows this location’s weekly schedule: ${scheduled.map(item => `${days[Number(item.day_of_week)]} ${val(item, "start_time").slice(0, 5)}–${val(item, "end_time").slice(0, 5)}`).join("; ")}.` : "No weekly air-check schedule is saved for this location. Set one under Weekly checks after saving."} Existing in-progress checks keep their original item list; location changes apply to the next check.</p> : null}</fieldset>
     <details><summary>2. Manufacturer, SKU, serial number & notes</summary><div className="air-fields">{[["manufacturer", "Manufacturer"], ["model", "Model"], ["sku", "SKU / part number"], ["serial_number", "Serial number"], ["barcode", "Barcode"]].map(([name, label]) => <label key={name}>{label}<input name={name} maxLength={["sku", "serial_number", "barcode"].includes(name) ? 80 : 240} defaultValue={val(asset, name)} /></label>)}<label className="air-wide">Equipment notes<textarea name="scba_notes" rows={3} maxLength={2000} defaultValue={val(asset, "scba_notes")} /></label></div></details>
     <details><summary>3. Purchase, service & hydro dates</summary><p>Enter dates from this item’s records. Hydro testing applies to the cylinder, not the harness. No test interval or safe-to-use status is inferred.</p><div className="air-fields">{dateFields.map(([name, label]) => <label key={name}>{label}<input type="date" name={name} defaultValue={val(asset, name)} /></label>)}</div></details>
@@ -101,6 +114,21 @@ export default function InventoryAirSystems({ data, busy, canSetup, canManageRep
   useEffect(() => { top.current?.scrollIntoView({ block: "start", behavior: "instant" }); top.current?.focus({ preventScroll: true }); }, [selectedId, editing, tab]);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const due = (item: AirRow) => ["hydro_due_date", "expiration_date"].filter(key => val(item, key) && val(item, key) <= today);
+  const currentTemplate = data.scbaTemplates.find(item => item.apparatus_id === rigFilter && item.active);
+  const registerLegacy = canSetup && rigName === "1204" && !onRig.length && currentTemplate &&
+    Array.isArray(currentTemplate.pack_positions) && currentTemplate.pack_positions.length === 5 &&
+    currentTemplate.pack_positions.filter(label => / · Pack [0-9]+ · Bottle /.test(label)).length === 4 &&
+    Array.isArray(currentTemplate.spare_bottle_labels) && currentTemplate.spare_bottle_labels.length === 8;
+  const paired = (item: AirRow) => {
+    const isPack = item.scba_asset_kind === "pack";
+    const rit = String(item.scba_check_slot).startsWith("rit:");
+    const partner = all.find(other => !other.retired_at && other.apparatus_id === item.apparatus_id &&
+      (rit ? other.scba_check_slot === (isPack ? "rit:R.I.T. Bag" : "rit:pack") :
+        isPack ? other.scba_check_slot === "mounted:" + item.id : item.scba_check_slot === "mounted:" + other.id));
+    if (item.retired_at) return "";
+    const description = partner ? (isPack ? "Bottle " : "Pack ") + partner.asset_number : "";
+    return [rit ? "RIT bag" : "", description].filter(Boolean).join(" · ");
+  };
   const assetLabel = tab === "pack" ? "air packs" : "air bottles";
   const filtered = onRig.filter(item => item.scba_asset_kind === tab && Boolean(item.retired_at) === showRetired && ["asset_number", "name", "sku", "serial_number", "barcode", "compartment_label"].some(key => val(item, key).toLowerCase().includes(search.toLowerCase().trim())));
   const assetRig = selected ? data.apparatus.find(item => item.id === selected.apparatus_id) : undefined;
@@ -115,13 +143,13 @@ export default function InventoryAirSystems({ data, busy, canSetup, canManageRep
       setEditing(null);
       if (id) {
         if (rig && rigFilter) setRigFilter(rig);
-        if (type) setTab(type);
+        if (type && tab !== "rit") setTab(type);
         setSearch("");
         setShowRetired(false);
         setSelectedId(id);
       }
     }} /> : selected ? <>
-      <header className="air-heading"><div><button type="button" onClick={() => { setSelectedId(""); setMaintenanceId(""); }}>← Back to {selected.scba_asset_kind === "pack" ? "air packs" : "air bottles"}</button><p className="eyebrow">{selected.scba_asset_kind === "pack" ? "AIR PACK" : "AIR BOTTLE"} RECORD</p><h2>ID {val(selected, "asset_number")}</h2><p>{val(selected, "name")}</p></div>{canSetup && !selected.retired_at ? <button type="button" className="ops-primary" onClick={() => setEditing({ ...selected })}>Edit record & location</button> : null}</header>
+      <header className="air-heading"><div><button type="button" onClick={() => { setSelectedId(""); setMaintenanceId(""); }}>← Back to {tab === "rit" ? "RIT bag" : selected.scba_asset_kind === "pack" ? "air packs" : "air bottles"}</button><p className="eyebrow">{selected.scba_asset_kind === "pack" ? "AIR PACK" : "AIR BOTTLE"} RECORD</p><h2>ID {val(selected, "asset_number")}</h2><p>{val(selected, "name")}</p>{paired(selected) && <strong>{paired(selected)}</strong>}</div>{canSetup && !selected.retired_at ? <button type="button" className="ops-primary" onClick={() => setEditing({ ...selected })}>Edit record & location</button> : null}</header>
       <p className="air-note"><strong>{val(assetRig, "name")} · {val(selected, "compartment_label")}</strong><br />Status: {val(selected, "service_status").replaceAll("_", " ") || "Not recorded"}. {selected.retired_at ? "Retired — history retained." : "Use department procedures to determine readiness; dates alone do not confirm serviceability."}</p>
       {due(selected).length ? <p className="air-warning">Recorded date needs attention: {due(selected).map(key => key === "hydro_due_date" ? "hydro test" : "retirement / expiration").join(", ")}. Review the equipment record.</p> : null}
       <section className="air-record"><h3>Equipment details</h3><AirYear key={String(selected.id)} item={selected} edit={canSetup&&!selected.retired_at}/><ServiceScheduleSummary item={selected} />{selected.photo_url ? <img className="air-photo" src={val(selected, "photo_url")} alt={`ID ${val(selected, "asset_number")}`} /> : null}<dl>{[["manufacturer", "Manufacturer"], ["model", "Model"], ["sku", "SKU / part number"], ["serial_number", "Serial number"], ["barcode", "Barcode"], ["scba_check_slot", "Checklist position"]].map(([key, title]) => <div key={key}><dt>{title}</dt><dd>{val(selected, key) || (key === "scba_check_slot" ? "Additional item" : "Not recorded")}</dd></div>)}{dateFields.map(([key, title]) => <div key={key}><dt>{title}</dt><dd>{dateLabel(val(selected, key))}</dd></div>)}</dl>{selected.scba_notes ? <p className="air-preserve">{val(selected, "scba_notes")}</p> : null}
@@ -153,13 +181,54 @@ export default function InventoryAirSystems({ data, busy, canSetup, canManageRep
             {rigs.map(rig => <option key={val(rig, "id")} value={val(rig, "id")}>{val(rig, "name")}</option>)}
           </select>
         </label>
-        {canSetup && <button className="ops-primary" type="button" disabled={busy || Boolean(rigFilter && !rigName)}
+        {canSetup && tab !== "rit" && <button className="ops-primary" type="button" disabled={busy || Boolean(rigFilter && !rigName)}
           onClick={() => setEditing({ id: crypto.randomUUID(), apparatus_id: rigFilter, scba_asset_kind: tab === "bottle" ? "bottle" : "pack" })}>
           Add pack or bottle{rigName && ` to ${rigName}`}
         </button>}
       </div>
       {rigFilter && !rigName && <p role="alert" className="air-warning">This rig is no longer available. Choose another rig.</p>}
-      <nav className="air-tabs" aria-label="Air equipment views">{[["pack", "Air packs"], ["bottle", "Air bottles"], ["checks", "Weekly checks"]].map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => { setTab(key); setSearch(""); }}>{label}{key !== "checks" ? ` (${onRig.filter(item => item.scba_asset_kind === key && !item.retired_at).length})` : ""}</button>)}</nav>
+      <nav className="air-tabs" aria-label="Air equipment views">{[["pack", "Air packs"], ["bottle", "Air bottles"], ["rit", "RIT bag"], ["checks", "Weekly checks"]].map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => { setTab(key); setSearch(""); }}>{label}{key !== "checks" && key !== "rit" ? ` (${onRig.filter(item => item.scba_asset_kind === key && !item.retired_at).length})` : ""}</button>)}</nav>
+      {tab === "rit" && <section className="air-record">
+        <h3>RIT bag{rigName && " · " + rigName}</h3>
+        {!rigName ? <p>Choose a rig above to see its RIT pack and bottle.</p> : <>
+          <p>Assigned IDs appear on the next weekly air check. Check the rest of the bag in Inventory.</p>
+          {["pack", "bottle"].map(kind => {
+            const slot = kind === "pack" ? "rit:pack" : "rit:R.I.T. Bag";
+            const assigned = onRig.find(item => !item.retired_at && item.scba_check_slot === slot);
+            const available = onRig.filter(item => !item.retired_at && item.scba_asset_kind === kind && !item.scba_check_slot);
+            return <fieldset key={kind}>
+              <legend>RIT {kind}</legend>
+              {assigned ? <button type="button" onClick={() => setSelectedId(val(assigned,"id"))}>View {kind} {assigned.asset_number} · {assigned.name}</button> : <>
+                <p>No RIT {kind} ID assigned.</p>
+                {canSetup && <>
+                  <button className="ops-primary" type="button" disabled={busy} onClick={() =>
+                    setEditing({ id: crypto.randomUUID(), apparatus_id: rigFilter, name: "RIT bag · " + kind, scba_asset_kind: kind, scba_check_slot: slot })}>
+                    Add RIT {kind} to {rigName}
+                  </button>
+                  {available.length > 0 && <label>Or assign an existing {kind}
+                    <select value="" disabled={busy} onChange={event => {
+                      const item = available.find(row => row.id === event.target.value);
+                      if (item) setEditing({ ...item, scba_check_slot: slot });
+                    }}>
+                      <option value="">Choose an unassigned ID</option>
+                      {available.map(item => <option key={val(item,"id")} value={val(item,"id")}>{item.asset_number} · {item.name}</option>)}
+                    </select>
+                  </label>}
+                </>}
+              </>}
+            </fieldset>;
+          })}
+        </>}
+      </section>}
+      {registerLegacy && currentTemplate && tab === "checks" && <details className="air-record">
+        <summary>Register 1204’s listed packs and bottles</summary>
+        <p>Review the four pairs and eight spares below. The Engineer position stays open. RIT equipment is separate.</p>
+        {airTemplateLines(currentTemplate).map(line => <p key={line.slot}>{line.label}</p>)}
+        <p>Save 16 individual records in SCBA. Positions will use linked IDs and each record will keep its original label. Remove the 11 repeated SCBA rows from future inventory counts. Open checks stay unchanged.</p>
+        <button type="button" className="ops-primary" disabled={busy} onClick={() => void onSave("register-air", {
+          action: "register_1204_air", apparatusId: rigFilter, version: currentTemplate.updated_at,
+        })}>Register 16 items and remove duplicate checks</button>
+      </details>}
       {/* Keep drafts mounted while changing rigs or switching tabs. */}
       <div hidden={tab !== "checks"} className="air-check-grid" data-single={Boolean(rigFilter)}>
         {!rigs.length && <p className="air-empty">No rigs are available for weekly air checks.</p>}
@@ -170,16 +239,16 @@ export default function InventoryAirSystems({ data, busy, canSetup, canManageRep
         const entries = active ? data.scbaEntries.filter(entry => entry.check_id === active.id) : [];
         const remaining = entries.filter(entry => entry.result === "pending").length;
         const schedules = data.inspectionSchedules.filter(item => item.apparatus_id === id && item.check_type === "air_pack" && item.active !== false);
-        return <section className="air-record" key={id} hidden={Boolean(rigFilter && rigFilter !== id)}><h3>{val(rig, "name")}</h3><p>{lines.filter(line => line.equipment_id).length} registered items · {lines.filter(line => !line.equipment_id).length} unlinked checklist positions</p>{schedules.length ? schedules.map(schedule => <p key={val(schedule, "id")}>{days[Number(schedule.day_of_week)]} · {val(schedule, "start_time").slice(0, 5)}–{val(schedule, "end_time").slice(0, 5)}{schedule.feeds_operations_board === false ? " · Operations Board feed is off" : " · Operations Board"}</p>) : <p className="air-warning">No weekly schedule. This location will not appear as due until an admin sets a day.</p>}
+        return <section className="air-record" key={id} hidden={Boolean(rigFilter && rigFilter !== id)}><h3>{val(rig, "name")}</h3><p>{onRig.filter(item => item.apparatus_id === id && !item.retired_at).length} registered items · {lines.filter(line => !line.equipment_id).length} unlinked checklist positions</p>{schedules.length ? schedules.map(schedule => <p key={val(schedule, "id")}>{days[Number(schedule.day_of_week)]} · {val(schedule, "start_time").slice(0, 5)}–{val(schedule, "end_time").slice(0, 5)}{schedule.feeds_operations_board === false ? " · Operations Board feed is off" : " · Operations Board"}</p>) : <p className="air-warning">No weekly schedule. This location will not appear as due until an admin sets a day.</p>}
           {active && <p>{entries.length ? `${entries.length - remaining} of ${entries.length} results saved · ${remaining} remaining` : "Open the existing check to verify its entries."} · Submission is a separate step.</p>}
           {canCheck && (lines.length || active) ? <button className="ops-primary" type="button" disabled={busy} onClick={() => onOpenCheck(id)}>{active ? entries.length && !remaining ? "Review & submit air check" : "Resume air check" : "Start air check"}</button> : !lines.length ? <p>No air checklist is configured yet.</p> : <p>You have read-only access to checks.</p>}
           <details><summary>Preview next check · no results saved</summary>{lines.map((line, index) => <p key={`${line.slot}-${index}`}><strong>{line.label}</strong><br />{line.equipment_id ? line.location : "Existing position — no individual ID linked yet"}</p>)}</details>
           {canSetup ? <details><summary>Customize weekly checklist & schedule</summary>{renderTemplate(rig)}{(schedules.length ? schedules : [undefined]).map(schedule => <AirScheduleEditor key={val(schedule, "id") || "new"} apparatusId={id} schedule={schedule} busy={busy} onSave={onSave} />)}</details> : null}
         </section>;
       })}</div>
-      {tab !== "checks" && <>
+      {tab !== "checks" && tab !== "rit" && <>
         <div className="air-filters"><label>Find by ID, serial, SKU, name or location<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search air equipment" /></label><label className="air-checkbox"><input type="checkbox" checked={showRetired} onChange={event => setShowRetired(event.target.checked)} />Show retired records</label></div>
-        {filtered.length ? <div className="air-asset-grid">{filtered.map(item => <button type="button" className="air-asset-card" key={val(item, "id")} onClick={() => setSelectedId(val(item, "id"))}><strong>ID {val(item, "asset_number")}</strong><span>{val(item, "name")}</span><span>{val(data.apparatus.find(rig => rig.id === item.apparatus_id), "name")} · {val(item, "compartment_label")}</span><small>{val(item, "service_status").replaceAll("_", " ")}{due(item).length ? " · Recorded date needs attention" : ""}</small><span className="air-open-label">View record →</span></button>)}</div> : (
+        {filtered.length ? <div className="air-asset-grid">{filtered.map(item => <button type="button" className="air-asset-card" key={val(item, "id")} onClick={() => setSelectedId(val(item, "id"))}><strong>ID {val(item, "asset_number")}</strong><span>{val(item, "name")}</span>{paired(item) && <strong>{paired(item)}</strong>}<span>{val(data.apparatus.find(rig => rig.id === item.apparatus_id), "name")} · {val(item, "compartment_label")}</span><small>{val(item, "service_status").replaceAll("_", " ")}{due(item).length ? " · Recorded date needs attention" : ""}</small><span className="air-open-label">View record →</span></button>)}</div> : (
           <div className="air-empty" role="status">
             <h3>
               {search.trim() ? `No matching ${showRetired ? "retired " : ""}${assetLabel}` :

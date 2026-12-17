@@ -194,3 +194,61 @@ test('invoker cannot bypass a denied RLS write and physical-asset lookup uses th
   assert.match(JSON.stringify(plan),/inventory_air_location/);
  }finally{await pg.close();}
 });
+
+test("1204 registration is scoped, atomic and preserves old checks, pack pairings and RIT history",async()=>{
+ const pg=await setup();
+ try {
+  const patch=fs.readFileSync(new URL('../supabase/migrations/20261217034500_inventory_paired_air_checks.sql',import.meta.url),'utf8').replaceAll('14a76771-4c24-481b-8def-e6cce005c17b',dept);
+  await pg.exec(`
+   ALTER TABLE inventory_scba_templates ADD COLUMN spare_bottle_labels text[],ADD COLUMN updated_at timestamptz,ADD COLUMN updated_by text;
+   ALTER TABLE inventory_equipment ADD COLUMN parent_equipment_id uuid,ADD COLUMN response_type text DEFAULT 'pass_fail';
+   ALTER TABLE inventory_checks ADD COLUMN started_at timestamptz DEFAULT now();
+   UPDATE inventory_apparatus_profiles SET name='1204' WHERE id='${rig}';
+   UPDATE inventory_compartments SET label='SCBA' WHERE id='${location}';
+   UPDATE inventory_scba_templates SET pack_positions=ARRAY['Officer · Pack 11 · Bottle 21 (30 min)','Engineer','Rear 1 · Pack 12 · Bottle 22 (30 min)','Rear 2 · Pack 13 · Bottle 23 (30 min)','Rear 3 · Pack 14 · Bottle 24 (30 min)'],
+     updated_at='2026-01-01Z',include_rit=false,spare_bottle_count=8,spare_bottle_labels=ARRAY(SELECT (CASE WHEN i<5 THEN 'Engineer' ELSE 'Officer' END)||'’s side '||((i-1)%4+1)||' · Bottle '||(i+30)||' ('||(CASE WHEN i=8 THEN '60' ELSE '30' END)||' min)' FROM generate_series(1,8)i);
+   INSERT INTO inventory_equipment(department_id,apparatus_id,compartment_id,name,check_types)
+    SELECT '${dept}','${rig}','${location}',n,ARRAY['inventory','air_pack'] FROM (
+      SELECT p||' SCBA harness and cylinder at 4500 PSI' n FROM unnest(ARRAY['Officer','Engineer','Rear 1','Rear 2','Rear 3']) p
+      UNION ALL SELECT 'Driver side torpedo cylinder '||i FROM generate_series(1,2)i
+      UNION ALL SELECT 'Officer side torpedo cylinder '||i FROM generate_series(1,4)i
+      UNION ALL SELECT 'RIT facepiece') names;
+  `);
+  await pg.exec(patch);
+  const start=async()=> (await pg.query("select inventory_start_air_check($1,$2,null) v",[dept,rig])).rows[0].v;
+  const prior=await start();
+  const convert=async(d=dept,r=rig)=>pg.query("select inventory_register_1204_air($1,$2,'2026-01-01Z') v",[d,r]);
+  await assert.rejects(convert(other));
+  await assert.rejects(convert(dept,rig2));
+  await pg.exec("SET fixture.admin='no'");
+  await assert.rejects(convert());
+  await pg.exec("SET fixture.admin='yes'; UPDATE inventory_equipment SET quantity_required=2 WHERE name='Driver side torpedo cylinder 1'");
+  await assert.rejects(convert(),/Inventory rows changed/);
+  assert.equal((await pg.query("select id from inventory_equipment where scba_asset_kind is not null")).rows.length,0);
+  await pg.exec("UPDATE inventory_equipment SET quantity_required=1 WHERE name='Driver side torpedo cylinder 1'");
+  assert.deepEqual((await convert()).rows[0].v,{registered:16,removedFromCount:11});
+  await assert.rejects(convert());
+  assert.equal((await start()).checkId,prior.checkId);
+  assert.equal((await pg.query("select id from inventory_scba_check_entries where equipment_id is not null")).rows.length,0);
+  assert.equal((await pg.query("select name from inventory_equipment where 'inventory'=any(check_types) and name='RIT facepiece'")).rows.length,1);
+  await pg.exec("update inventory_checks set status='completed'");
+  await save(pg,pack,input({scba_check_slot:"rit:pack",asset_number:"71"}));
+  await save(pg,bottle,input({scba_asset_kind:"bottle",scba_check_slot:"rit:R.I.T. Bag",asset_number:"72",serial_number:"TEST-72"}));
+  await assert.rejects(save(pg,uuid(77),input({scba_asset_kind:"bottle",scba_check_slot:"mounted:"+pack,asset_number:"73"})));
+  const current=await start();
+  const entries=(await pg.query("select * from inventory_scba_check_entries where check_id=$1 order by sort_order",[current.checkId])).rows;
+  assert.equal(entries.length,14);
+  assert.equal(entries.filter(e=>e.mounted_equipment_id).length,5);
+  assert.equal(entries.find(e=>e.asset_number==="71").mounted_asset_number,"72");
+  assert.equal(entries[0].cylinder_number,"21");
+  assert.equal(entries[0].label,"Officer · Pack 11 · Bottle 21 (30 min)");
+  assert.ok(entries.some(row=>row.label==="Officer’s side 4 · Bottle 38 (60 min)"));
+  assert.equal(entries[1].equipment_id,null);
+  const template=(await pg.query("select * from inventory_scba_templates")).rows[0];
+  const assets=(await pg.query("select * from inventory_equipment")).rows;
+  const lines=airCheckLines(template,assets,rig);
+  assert.deepEqual(lines.map(l=>l.label).sort(),entries.map(e=>e.label).sort());
+  assert.equal((await pg.query("select * from inventory_air_check_history($1,$2)",[dept,entries[0].mounted_equipment_id])).rows.length,1);
+  assert.equal((await pg.query("select * from inventory_air_check_history($1,$2)",[other,entries[0].mounted_equipment_id])).rows.length,0);
+ } finally { await pg.close(); }
+});
