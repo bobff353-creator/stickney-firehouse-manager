@@ -39,8 +39,8 @@ export async function GET(request: Request) {
       employee = await identity(user.email),
       manage = grants.includes("employees.manage");
     const row = await backgroundDatabase()
-      .prepare("SELECT crew_workspace(?,?,?::boolean) AS payload")
-      .bind(department.id, employee, manage)
+      .prepare("SELECT crew_workspace(?,?,?::boolean) || jsonb_build_object('kitAlerts',kit_expirations(?,?,?::boolean)) AS payload")
+      .bind(department.id, employee, manage, department.id, employee, manage)
       .first<{ payload: object }>();
     if (!row?.payload) throw Error("Missing workspace");
     const config = crewDeliveryConfig();

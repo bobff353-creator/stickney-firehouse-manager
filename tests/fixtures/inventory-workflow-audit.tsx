@@ -177,6 +177,13 @@ window.fetch=async(input,init)=>{
    Object.assign(item,{drug_response:JSON.stringify(b.response),drug_response_version:b.version+1,result:b.complete?'pass':'pending',notes:drugSummary(schema,b.response),checked_at:b.complete?stamp():null,checked_by:b.complete?'Fictional crew':null});
    return ok({saved:true,checkItems:[item]});
   }
+  if(b.action==='kit_pouch'&&containerAudit){
+   const kit=data.equipment.find((row:any)=>row.id===b.containerId);
+   if(!admin||!kit||kit.updated_at!==b.expectedUpdatedAt)return bad('Refresh the kit.',409);
+   kit.kit_pouches=(kit.kit_pouches||[]).filter((p:any)=>p.id!==b.pouchId);
+   if(b.operation!=='remove')kit.kit_pouches.push({id:b.pouchId,name:b.name});
+   kit.updated_at=stamp();persist();return ok({equipment:kit});
+  }
   if(b.action==='manage_container_item'){
 
    const item=data.equipment.find((row:any)=>row.id===b.equipmentId),parent=data.equipment.find((row:any)=>row.id===b.containerId);
@@ -184,13 +191,15 @@ window.fetch=async(input,init)=>{
    if(item.updated_at!==b.expectedUpdatedAt)return bad('This item changed. Refresh contents.',409);
    if(b.operation==='edit'){item.name=b.name;item.quantity_required=b.quantityRequired;if(b.responseType)item.response_type=b.responseType;if(b.requiredFields)item.check_fields=b.requiredFields;if(b.expirationDate!==undefined)item.expiration_date=b.expirationDate||null;}
    else {if(b.operation==='add'&&item.compartment_id!==parent.compartment_id)return bad('Different compartment');item.parent_equipment_id=b.operation==='add'?parent.id:null;}
-   item.updated_at=stamp();return ok({equipment:item});
+   item.kit_pouch_id=b.operation==='remove'?null:b.pouchId;
+   if(b.batches){item.supply_batches=b.batches;item.item_type='consumable';}
+   item.updated_at=stamp();persist();return ok({equipment:item});
   }
   if(b.action==='create_equipment'&&containerAudit){
    if(!admin)return bad('Administrator only',403);
    const previous=data.equipment.find((item:any)=>item.id===b.createAttemptId);
    if(previous)return previous.name===b.name&&previous.quantity_required===b.quantityRequired?ok({equipment:previous,replayed:true}):bad('Create request details changed',409);
-   const item={...base,id:b.createAttemptId||crypto.randomUUID(),name:b.name,quantity_required:b.quantityRequired,expiration_date:b.expirationDate||null,item_type:b.itemType,parent_equipment_id:b.parentEquipmentId,check_types:b.checkTypes,response_type:b.responseType||'pass_fail',check_fields:b.requiredFields||[],updated_at:stamp()};data.equipment.push(item);persist();
+   const item={...base,kit_pouch_id:b.pouchId,supply_batches:b.batches,id:b.createAttemptId||crypto.randomUUID(),name:b.name,quantity_required:b.quantityRequired,expiration_date:b.expirationDate||null,item_type:b.itemType,parent_equipment_id:b.parentEquipmentId,check_types:b.checkTypes,response_type:b.responseType||'pass_fail',check_fields:b.requiredFields||[],updated_at:stamp()};data.equipment.push(item);persist();
    const lose=document.getElementById('lose-create') as HTMLInputElement|null;if(lose?.checked){lose.checked=false;return bad('Simulated lost confirmation after saving',503);}
    return ok({equipment:item});
   }

@@ -13,7 +13,7 @@ const code=ts.transpileModule(readFileSync('app/api/operations/route.ts','utf8')
 function fixture(options={}){
  const rows=[{id:'box',department_id:'dept',apparatus_id:'rig',compartment_id:'place',item_type:'toolbox',name:'Box',retired_at:null,updated_at:'v1'},{id:'tool',department_id:'dept',apparatus_id:'rig',compartment_id:'place',parent_equipment_id:null,item_type:'individual',name:'Hammer',quantity_required:1,retired_at:null,updated_at:'v1',service_notes:'Keep service notes',check_types:['inventory'],serial_number:'Keep serial'}];
  const queries=[],history=[{equipment_id:'tool',equipment_name:'Original hammer',result:'pass'}];
- const db={from(table){const query={table,filters:[],changes:null};queries.push(query);const builder={select(){return builder;},eq(k,v){query.filters.push([k,v]);return builder;},is(k,v){return builder.eq(k,v);},update(changes){query.changes=changes;return builder;},async insert(record){if(rows.some(row=>row.id===record.id))return {error:{code:'23505'}};rows.push({retired_at:null,...record});return {error:options.insertRace?{code:'23505'}:null};},async maybeSingle(){assert.ok(query.filters.some(([k,v])=>k==='department_id'&&v==='dept'),'every lookup/write is department scoped');const row=table==='inventory_compartments'?{id:'place',apparatus_id:'rig'}:rows.find(r=>query.filters.every(([k,v])=>r[k]===v));if(!row)return {data:null};if(query.changes){if(options.race)return {data:null};if(options.fail)return {error:Error('Fixture write failure')};Object.assign(row,query.changes);}return {data:structuredClone(row)};}};return builder;}};
+ const db={from(table){const query={table,filters:[],changes:null};queries.push(query);const builder={select(){return builder;},eq(k,v){query.filters.push([k,v]);return builder;},is(k,v){return builder.eq(k,v);},update(changes){query.changes=changes;return builder;},async insert(record){if(rows.some(row=>row.id===record.id))return {error:{code:'23505'}};rows.push({retired_at:null,updated_at:null,...record});return {error:options.insertRace?{code:'23505'}:null};},async maybeSingle(){assert.ok(query.filters.some(([k,v])=>k==='department_id'&&v==='dept'),'every lookup/write is department scoped');const row=table==='inventory_compartments'?{id:'place',apparatus_id:'rig'}:rows.find(r=>query.filters.every(([k,v])=>r[k]===v));if(!row)return {data:null};if(query.changes){if(options.race)return {data:null};if(options.fail)return {error:Error('Fixture write failure')};Object.assign(row,query.changes);}return {data:structuredClone(row)};}};return builder;}};
  const imports={'../../inventory-vehicle-readings':vehicleReadings, '../../inventory-drug-model':drug,'../../inventory-check-recurrence':recurrence,'../../inventory-index':index,'../../lib/private-packet-response':{privatePacketResponse},'../../inventory-service-schedule':{serviceScheduleInput},'../../inventory-air-input':{airAssetInput,airSaveError},'../../lib/supabase-server':{createInventorySupabaseClient:async()=>db},'../../lib/inventory-session':{verifyInventoryRequest:async()=>({ok:true,context:{department:{id:'dept'},user:{id:'user',email:'fixture@example.test'}}}),sameOriginInventoryRequest:()=>!options.foreignOrigin,canMutateInventory:(_c,p)=>{assert.equal(p,'inventory.setup.manage');return !options.member;},sessionFailureResponse:()=>Response.json({}, {status:401})}};
  const exports={};new Function('require','exports',code)(n=>{assert.ok(n in imports,n);return imports[n];},exports);
  return {rows,queries,history,post:body=>exports.POST(new Request('https://fixture.test/api/operations',{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}}))};
@@ -86,4 +86,44 @@ test('setup saves a kit, then a dated item inside it, without rewriting history'
  assert.deepEqual(saved.check_fields,['expiration_date']);
  assert.equal(saved.response_type,'equipment_readings');
  assert.deepEqual(f.history,history);
+});
+
+import {kitStatus} from '../app/inventory-kit-model.ts';
+test('kit setup keeps a stable pouch and stock target through retries, moves, restock and rename',async()=>{
+ const f=fixture(), id='c98de1b0-3aae-4b44-908f-96e63fe43b68';
+ const pouch={action:'kit_pouch',operation:'add',pouchId:id,containerId:'box',name:'Upper',expectedUpdatedAt:'v1'};
+ assert.equal((await f.post(pouch)).status,200);
+ assert.equal((await f.post(pouch)).status,200);
+ assert.equal(f.rows[0].kit_pouches.length,1);
+ assert.equal((await f.post({...pouch,operation:'rename',name:'Side'})).status,409);
+ assert.equal((await f.post({...pouch,operation:'rename',name:'Side',expectedUpdatedAt:f.rows[0].updated_at})).status,200);
+ assert.equal((await f.post(request('add','v1',{pouchId:id}))).status,200);
+ const create={action:'create_equipment',createAttemptId:'1b3b8f40-9655-419b-a40c-8819af74af09',compartmentId:'place',parentEquipmentId:'box',itemType:'consumable',name:'Pads',quantityRequired:5,pouchId:id,responseType:'quantity',
+ batches:[{quantity:2,date:'2026-12-15'},{quantity:3,date:'2027-01-15'}]};
+ assert.equal((await f.post(create)).status,201);
+ assert.equal((await f.post(create)).status,200);
+ assert.equal(f.rows.length,3);
+ const pads=f.rows[2];
+ assert.equal(pads.kit_pouch_id,f.rows[1].kit_pouch_id);
+ assert.equal(pads.expiration_date,'2026-12-15');
+ assert.deepEqual(kitStatus(pads,Date.parse('2026-12-17T02:00Z')),{onHand:5,short:2,warnings:['Expired','Expires within 30 days','Short 2']});
+ const restock={...create,batches:[{date:'',quantity:0},{date:'2028-01-01',quantity:5}]};
+ assert.equal((await f.post(restock)).status,409);
+ assert.equal((await f.post(request('edit',null,{...restock,action:'manage_container_item',equipmentId:pads.id}))).status,200);
+ assert.equal(pads.expiration_date,'2028-01-01');
+ assert.equal((await f.post(request('remove',f.rows[1].updated_at))).status,200);
+ assert.equal(f.rows[1].kit_pouch_id,null);
+});
+test('kit writes reject unauthorized, cross-kit, invalid and stale data',async()=>{
+ const pouch={action:'kit_pouch',operation:'add',containerId:'box',pouchId:'c98de1b0-3aae-4b44-908f-96e63fe43b68',expectedUpdatedAt:'v1',name:'Outer'};
+ for(const opt of [{member:true},{foreignOrigin:true}]){
+  const f=fixture(opt);assert.equal((await f.post(pouch)).status,403);assert.equal(f.queries.length,0);
+ }
+ const f=fixture();
+ assert.equal((await f.post(request('add','v1',{pouchId:pouch.pouchId}))).status,400);
+ const supply={action:'create_equipment',compartmentId:'place',parentEquipmentId:'box',itemType:'consumable',name:'Pads',quantityRequired:2,batches:[{quantity:0,date:''}]};
+ for(const bad of [{quantityRequired:0},{pouchId:pouch.pouchId},{batches:[]},{batches:[{quantity:-1,date:''}]},{batches:[{quantity:1.5,date:''}]},{batches:[{quantity:2,date:'2027-02-29'}]}]){
+  assert.equal((await f.post({...supply,...bad})).status,400);
+ }
+ assert.equal(f.rows.length,2);
 });
