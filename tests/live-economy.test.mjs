@@ -169,6 +169,7 @@ test('call-only reconciliation uses the manual and CAD projection, skips all sch
     const q={bind:()=>q,run:async()=>({}),all:async()=>({results:query.startsWith('SELECT report_number')?[{reportNumber:'manual',timeOut:'1015'},{reportNumber:'closed',timeOut:'0800',timeIn:'0830'}]:query.includes('narrative')?[{reportNumber:'cad'},{reportNumber:'manual'}]:[]})};return q;
   }};
   const route=compileRoute('app/api/dashboard/route.ts',{
+    '../../background-database':{backgroundDatabase:()=>assert.fail('Call-only refresh must skip alerts')},
     '../../server-permissions':{hasAnyPermission:async()=>authorized},'../../../db/bootstrap':{ensureDatabase:async()=>db},
     '../../dispatch-daily-log':{},'../../department-schedule':{},'../../lib/fleet-projections':{},'../../lib/supabase-server':{},
     '../../operational-day':{chicagoOperationalContext:()=>({operationalDate:'2026-12-16',minutes:700})},

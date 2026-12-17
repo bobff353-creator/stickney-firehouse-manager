@@ -89,3 +89,35 @@ export function typedExpiration(input: string): string {
   const iso = parts[3] + '-' + parts[1].padStart(2,'0') + '-' + parts[2].padStart(2,'0');
   return validDrugDate(iso) ? iso : raw;
 }
+
+export type CheckAlert = {
+  targets: string[];
+  groupId: string | null;
+  missing: boolean;
+  broken: boolean;
+  failed: boolean;
+  expired: boolean;
+  op: string | null;
+  level: number | null;
+  psiBelow?: number | null;
+};
+export function checkAlertProblem(input: unknown,mode?:unknown,fields?:unknown,types?:unknown): string {
+  if(input===null)return "";
+  const rule=input as CheckAlert;
+  if(!rule || !Array.isArray(rule.targets) || !rule.targets.length || rule.targets.length>4 ||
+    rule.targets.some(t=>!["board","group","signout","duty"].includes(t))) return "Choose who should see this alert.";
+  if(rule.targets.includes("group") ? !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(rule.groupId||"") : rule.groupId!==null)
+    return "Choose a department group.";
+  if(Object.keys(rule).some(k=>!["targets","groupId","missing","broken","failed","expired","op","level","psiBelow"].includes(k)) ||
+    [rule.missing,rule.broken,rule.failed,rule.expired].some(v=>typeof v!=="boolean") ||
+    (rule.op===null ? rule.level!==null : !["lt","lte","eq","gt","gte"].includes(rule.op) || ![0,1,2,3,4].includes(rule.level??-1)) ||
+    !(rule.missing||rule.broken||rule.failed||rule.expired||rule.op||rule.psiBelow!=null))return "Choose at least one valid trigger.";
+  if(rule.op && ((rule.op==="lt"&&rule.level===0)||(rule.op==="gt"&&rule.level===4))) return "Choose a fill comparison that can occur.";
+  const has=(field:string)=>mode===undefined||mode===field||(mode==="equipment_readings"&&Array.isArray(fields)&&fields.includes(field));
+  if(rule.psiBelow!=null&&(!Number.isInteger(rule.psiBelow)||rule.psiBelow<1||rule.psiBelow>6000||!has("psi")))
+    return "Use a PSI reading with a threshold from 1 to 6000.";
+  if(rule.op&&!has("fill_level")) return "Select Fill level in Checklists, or remove the fill trigger.";
+  if(rule.expired&&mode!=="medication"&&(!has("expiration_date")||(mode==="expiration_date"&&!(Array.isArray(types)&&types.includes("drug")))))
+    return "Select medication or quantity with expiration dates in Checklists, or remove the expiration trigger.";
+  return "";
+}

@@ -198,3 +198,5 @@ export function sessionFailureResponse(
     },
   );
 }
+
+export async function verifySignoutAlerts() { return verifiedSession(["daily_log.view"]); }

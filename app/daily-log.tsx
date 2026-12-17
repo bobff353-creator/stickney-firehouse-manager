@@ -1,4 +1,5 @@
 "use client";
+import SignoutCheckAlerts from "./signout-check-alerts";
 import {staffingInterval} from './staffing-time';
 import TimeOccurrenceSelect from './time-occurrence-select';
 import ReportLibrary from './report-library';
@@ -1803,6 +1804,7 @@ export default function DailyLog({
               </button>
             </div>
             <h3 className="sl-step" tabIndex={-1}>Step {step+1} of {steps.length} · {steps[step]}</h3>
+            {handoff.mode === "out" && <SignoutCheckAlerts/>}
             {step===0&&<>
             <label className="handoff-officer">
               <span>Officer completing approval</span>

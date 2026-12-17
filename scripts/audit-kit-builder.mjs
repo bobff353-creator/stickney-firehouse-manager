@@ -34,7 +34,7 @@ try {
    await btn('Save and add contents').click();
    await btn('Add compartment').waitFor();
    await shot('empty');
-   assert.equal(await panel.locator('.inventory-task-nav').evaluate(nav=>getComputedStyle(nav).gridTemplateColumns.split(' ').length),width===390?2:4);
+   assert.equal(await panel.locator('.inventory-task-nav').evaluate(nav=>getComputedStyle(nav).gridTemplateColumns.split(' ').length),width===390?2:5);
    await btn('Add compartment').click();
    await panel.getByLabel('Compartment name').fill('Upper pocket');
    await btn('Save compartment').click();

@@ -141,9 +141,11 @@ const stamp=()=>new Date().toISOString();
 const persist=()=>sessionStorage.setItem(key,JSON.stringify(data));
 const bad=(error:string,status=400)=>Response.json({error},{status});
 const ok=(value:object={ok:true})=>{persist();return Response.json(value);};
+const alertDefaults:Record<string,{version:number;rule:unknown}>={};
 window.fetch=async(input,init)=>{
  const url=String(input);
  if(!url.startsWith('/api/'))throw Error('External fetch blocked by local inventory audit');
+ if(url==='/api/check-alerts'&&init?.method!=='POST')return ok({defaults:alertDefaults,groups:[{id:'10000000-0000-4000-8000-000000000001',name:'Fixture group',eligible:1,names:['Practice member']}]});
  if(init?.method==='POST'){
   if((document.getElementById('slow-save') as HTMLInputElement).checked) await new Promise(resolve=>setTimeout(resolve,2500));
   const fail=document.getElementById('fail-save') as HTMLInputElement;
@@ -158,6 +160,11 @@ window.fetch=async(input,init)=>{
   }
   const b=JSON.parse(String(init.body));
   document.getElementById('audit-writes')!.textContent=`Test writes: ${++writes} · ${b.action}`;
+  if(url==='/api/check-alerts'){
+   if(!admin||b.version!==(alertDefaults[b.scope]?.version||0))return bad('Stale or unauthorized',409);
+   alertDefaults[b.scope]={version:b.version+1,rule:b.rule};
+   return ok({version:b.version+1});
+  }
   if(b.action==='report_problem' && url==='/api/operations'){
    const apparatus=data.apparatus.find((r:any)=>r.id===b.apparatusId);
    const subject=(b.equipmentId&&data.equipment.find((r:any)=>r.id===b.equipmentId&&r.apparatus_id===b.apparatusId))||
@@ -232,9 +239,9 @@ window.fetch=async(input,init)=>{
   if(b.action==='record_scba_entry'){
    const entry=data.scbaEntries.find((e:any)=>e.id===b.entryId);
    if(!entry||data.checks.find((c:any)=>c.id===entry.check_id)?.status!=='in_progress')return bad('No editable air check');
-   if(b.result!=='not_applicable'&&(!b.cylinderNumber||(entry.section==='pack'&&!b.harnessNumber)||b.psi==null||Number(b.psi)<0||Number(b.psi)>6000))return bad('Record required IDs and PSI');
+   if(b.issueKind!=='missing'&&b.result!=='not_applicable'&&(!b.cylinderNumber||(entry.section==='pack'&&!b.harnessNumber)||b.psi==null||Number(b.psi)<0||Number(b.psi)>6000))return bad('Record required IDs and PSI');
    if(b.result==='failed'&&!b.notes)return bad('Describe the failure');
-   Object.assign(entry,{harness_number:b.result==='not_applicable'?null:b.harnessNumber||null,cylinder_number:b.result==='not_applicable'?null:b.cylinderNumber||null,psi:b.result==='not_applicable'?null:Number(b.psi),result:b.result,notes:b.notes||null,checked_at:stamp(),checked_by:'Fictional crew'});
+   Object.assign(entry,{harness_number:b.result==='not_applicable'?null:b.harnessNumber||null,cylinder_number:b.result==='not_applicable'?null:b.cylinderNumber||null,psi:b.result==='not_applicable'||b.issueKind==='missing'?null:Number(b.psi),issue_kind:b.issueKind||null,result:b.result,notes:b.notes||null,checked_at:stamp(),checked_by:'Fictional crew'});
    return ok({scbaEntry:entry});
   }
   if(b.action==='complete_check'){
@@ -251,10 +258,15 @@ window.fetch=async(input,init)=>{
    if(!check)return bad('No completed check');
    Object.assign(check,{review_status:b.decision,review_notes:b.reviewNotes,reviewed_at:stamp()});return ok();
   }
+  if(b.action==='update_air_alert'){
+   const item=data.equipment.find((e:any)=>e.id===b.equipmentId&&e.scba_asset_kind);
+   if(!admin||!item||b.expectedUpdatedAt!==item.updated_at)return bad('Reload air equipment',409);
+   Object.assign(item,{check_alert:b.checkAlert,updated_at:stamp()});return ok({equipment:item});
+  }
   if(b.action==='update_equipment'){
    const item=data.equipment.find((e:any)=>e.id===b.equipmentId);
    if(!admin||!item)return bad('No editable equipment',403);
-   Object.assign(item,{name:b.name,quantity_required:Number(b.quantityRequired),check_types:b.checkTypes,response_type:b.responseType,barcode:b.barcode,updated_at:stamp()});return ok();
+   Object.assign(item,{name:b.name,quantity_required:Number(b.quantityRequired),check_types:b.checkTypes,response_type:b.responseType,check_fields:b.requiredFields,check_alert:b.checkAlert,barcode:b.barcode,updated_at:stamp()});return ok({equipment:item});
   }
   if(b.action==='create_notice'||b.action==='create_work_order'){
    data.workOrders.push({id:crypto.randomUUID(),apparatus_id:b.apparatusId,apparatus_name:rig.name,equipment_id:b.equipmentId,status:'open',priority:b.priority,summary:b.summary||b.notes,details:b.details||b.notes,created_at:stamp(),opened_at:stamp(),opened_by:'Fictional crew',repair_cost:0,labor_hours:0,service_type:b.serviceType||'repair',assigned_employee_names:b.assignedEmployeeNames});return ok();

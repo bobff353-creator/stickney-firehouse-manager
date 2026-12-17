@@ -7,6 +7,8 @@ import { airCheckLines, airTemplateLines, type AirRow } from "./inventory-air-ch
 import { InventoryAirHistory } from './inventory-reports';
 
 import { ServiceScheduleFields, ServiceScheduleSummary } from "./inventory-service-fields";
+import {AirItemAlerts} from "./check-alert-editor";
+import {confirmLeavingWork} from "./use-unsaved-work";
 import {AirYear} from "./rig-setup"
 import { serviceScheduleInput } from "./inventory-service-schedule";
 
@@ -149,9 +151,10 @@ export default function InventoryAirSystems({ data, busy, canSetup, canManageRep
         setSelectedId(id);
       }
     }} /> : selected ? <>
-      <header className="air-heading"><div><button type="button" onClick={() => { setSelectedId(""); setMaintenanceId(""); }}>← Back to {tab === "rit" ? "RIT bag" : selected.scba_asset_kind === "pack" ? "air packs" : "air bottles"}</button><p className="eyebrow">{selected.scba_asset_kind === "pack" ? "AIR PACK" : "AIR BOTTLE"} RECORD</p><h2>ID {val(selected, "asset_number")}</h2><p>{val(selected, "name")}</p>{paired(selected) && <strong>{paired(selected)}</strong>}</div>{canSetup && !selected.retired_at ? <button type="button" className="ops-primary" onClick={() => setEditing({ ...selected })}>Edit record & location</button> : null}</header>
+      <header className="air-heading"><div><button type="button" onClick={() => { if(!confirmLeavingWork())return; setSelectedId(""); setMaintenanceId(""); }}>← Back to {tab === "rit" ? "RIT bag" : selected.scba_asset_kind === "pack" ? "air packs" : "air bottles"}</button><p className="eyebrow">{selected.scba_asset_kind === "pack" ? "AIR PACK" : "AIR BOTTLE"} RECORD</p><h2>ID {val(selected, "asset_number")}</h2><p>{val(selected, "name")}</p>{paired(selected) && <strong>{paired(selected)}</strong>}</div>{canSetup && !selected.retired_at ? <button type="button" className="ops-primary" onClick={() => {if(confirmLeavingWork())setEditing({ ...selected });}}>Edit record & location</button> : null}</header>
       <p className="air-note"><strong>{val(assetRig, "name")} · {val(selected, "compartment_label")}</strong><br />Status: {val(selected, "service_status").replaceAll("_", " ") || "Not recorded"}. {selected.retired_at ? "Retired — history retained." : "Use department procedures to determine readiness; dates alone do not confirm serviceability."}</p>
       {due(selected).length ? <p className="air-warning">Recorded date needs attention: {due(selected).map(key => key === "hydro_due_date" ? "hydro test" : "retirement / expiration").join(", ")}. Review the equipment record.</p> : null}
+      {canSetup&&!selected.retired_at&&<AirItemAlerts key={"alerts-"+val(selected,"id")} id={val(selected,"id")} revision={val(selected,"updated_at")} initial={selected.check_alert} busy={busy} onSave={onSave}/>}
       <section className="air-record"><h3>Equipment details</h3><AirYear key={String(selected.id)} item={selected} edit={canSetup&&!selected.retired_at}/><ServiceScheduleSummary item={selected} />{selected.photo_url ? <img className="air-photo" src={val(selected, "photo_url")} alt={`ID ${val(selected, "asset_number")}`} /> : null}<dl>{[["manufacturer", "Manufacturer"], ["model", "Model"], ["sku", "SKU / part number"], ["serial_number", "Serial number"], ["barcode", "Barcode"], ["scba_check_slot", "Checklist position"]].map(([key, title]) => <div key={key}><dt>{title}</dt><dd>{val(selected, key) || (key === "scba_check_slot" ? "Additional item" : "Not recorded")}</dd></div>)}{dateFields.map(([key, title]) => <div key={key}><dt>{title}</dt><dd>{dateLabel(val(selected, key))}</dd></div>)}</dl>{selected.scba_notes ? <p className="air-preserve">{val(selected, "scba_notes")}</p> : null}
         {canSetup && !selected.retired_at ? <details><summary>Add or replace equipment photo</summary><form className="air-form" onSubmit={event => void doUpload(event, async form => { const file = form.get("photo"); if (file instanceof File && file.size) await uploadPhoto(selected, file); })}><label>Equipment photo<input name="photo" type="file" accept="image/*" required /></label><button disabled={busy || uploading}>Upload photo</button></form></details> : null}
       </section>

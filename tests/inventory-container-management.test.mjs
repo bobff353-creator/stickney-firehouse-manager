@@ -127,3 +127,52 @@ test('kit writes reject unauthorized, cross-kit, invalid and stale data',async()
  }
  assert.equal(f.rows.length,2);
 });
+
+test('item notification rules save with their matching readings and respect sessions, stale writes and validation',async()=>{
+ const checkAlert={targets:['board','duty'],groupId:null,missing:false,broken:false,failed:false,expired:true,op:'lt',level:3};
+ const body={action:'update_equipment',equipmentId:'tool',compartmentId:'place',name:'Check reading',quantityRequired:2,responseType:'equipment_readings',requiredFields:['expiration_date','fill_level'],checkTypes:['inventory'],itemType:'individual',expectedUpdatedAt:'v1',checkAlert};
+ for(const options of [{member:true},{foreignOrigin:true},{race:true}]){
+  const f=fixture(options);
+  assert.ok([403,409].includes((await f.post(body)).status));
+  assert.equal(f.rows[1].check_alert,undefined);
+ }
+ const f=fixture();
+ assert.equal((await f.post({...body,requiredFields:['expiration_date']})).status,400);
+ assert.equal((await f.post({...body,checkAlert:{...checkAlert,targets:['email']}})).status,400);
+ assert.equal((await f.post({...body,checkAlert:{...checkAlert,level:0}})).status,400);
+ assert.equal((await f.post(body)).status,200);
+ assert.deepEqual(f.rows[1].check_alert,checkAlert);
+ assert.equal((await f.post({...body,checkAlert:null})).status,409);
+ assert.equal((await f.post({...body,checkAlert:null,expectedUpdatedAt:f.rows[1].updated_at})).status,200);
+ assert.equal(f.rows[1].check_alert,null);
+});
+
+test("a missing air pack is recorded as a failure with notes, never a fabricated PSI",async()=>{
+ const entry={id:"line",check_id:"check",section:"pack",asset_number:"PACK",mounted_asset_number:"BOTTLE",checked_at:null};
+ const check={id:"check",status:"in_progress",check_type:"air_pack"};
+ const db={from(name){
+  const row=name==="inventory_checks"?check:entry;
+  const filters=[];let changes;
+  return {select(){return this;},eq(key,value){filters.push([key,value]);return this;},is(key,value){return this.eq(key,value);},
+   update(values){changes=values;return this;},async maybeSingle(){
+    assert.ok(filters.some(([key,v])=>key==="department_id"&&v==="department"));
+    if(changes)Object.assign(row,changes);
+    return {data:structuredClone(row)};
+   }};
+ }};
+ const imports={'../../inventory-vehicle-readings':vehicleReadings,'../../inventory-drug-model':drug,'../../inventory-check-recurrence':recurrence,'../../inventory-index':index,'../../lib/private-packet-response':{privatePacketResponse},'../../inventory-service-schedule':{serviceScheduleInput},'../../inventory-air-input':{airAssetInput,airSaveError},'../../lib/supabase-server':{createInventorySupabaseClient:async()=>db},'../../lib/inventory-session':{verifyInventoryRequest:async()=>({ok:true,context:{department:{id:'department'},user:{id:'user',email:'fixture@example.test'}}}),sameOriginInventoryRequest:()=>true,canMutateInventory:(_c,p)=>p==='inventory.check'}};
+ const api={};new Function("require","exports",code)(n=>imports[n],api);
+ const save=patch=>api.POST(new Request("https://fixture.invalid/api/operations",{method:"POST",body:JSON.stringify({action:"record_scba_entry",entryId:"line",result:"failed",issueKind:"missing",expectedCheckedAt:null,harnessNumber:"PACK",cylinderNumber:"BOTTLE",notes:"Fixture missing",...patch})}));
+ assert.equal((await save({notes:""})).status,400);
+ assert.equal((await save({result:"pass"})).status,400);
+ assert.equal((await save({issueKind:null,result:"pass"})).status,400);
+ assert.equal((await save({cylinderNumber:"WRONG"})).status,409);
+ assert.equal((await save({})).status,200);
+ assert.equal(entry.issue_kind,"missing");
+ assert.equal(entry.result,"failed");
+ assert.equal(entry.psi,null);
+ assert.equal((await save({})).status,409);
+ assert.equal((await save({issueKind:"damaged",expectedCheckedAt:entry.checked_at,psi:"3890"})).status,200);
+ assert.equal(entry.issue_kind,"damaged");
+ assert.equal(entry.psi,3890);
+});

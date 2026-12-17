@@ -199,6 +199,10 @@ export default function CrewGroups({
         </p>
       )}
       {preview && <p className="cg-callout">Member preview is read-only.</p>}
+      {!stale && !!data.checkAlerts?.length && <details open className="cg-card">
+        <summary>Group check alerts ({data.checkAlerts.length})</summary>
+        {data.checkAlerts.map(a=><p key={a.id}><strong>{a.item}</strong> · {a.status} · {a.detail}</p>)}
+      </details>}
       {data.kitAlerts && !stale && (
         <details className="cg-callout" open>
           <summary>EMS · Kit expirations ({data.kitAlerts.items.length})</summary>

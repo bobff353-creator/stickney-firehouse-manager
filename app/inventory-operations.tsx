@@ -33,7 +33,8 @@ import { inventoryPreviewItems } from "./inventory-preview";
 import { ambulanceJumpBagChecklist, checklistLocation } from "./inventory-check-containers";
 import { engineWeeklyRole, equipmentDueForCheck, matchesWeeklyRole, weeklyRecurrenceLabel, type EngineWeeklyRoles } from "./inventory-check-recurrence";
 import DrugCheckEditor from './inventory-drug-check';
-import {drugSchema,checkEntryOptions,itemCheckFields,type DrugResponse} from './inventory-drug-model';
+import {ChecklistAlerts,ItemAlerts} from "./check-alert-editor";
+import {checkAlertProblem,drugSchema,checkEntryOptions,itemCheckFields,type DrugResponse} from './inventory-drug-model';
 import { savedVehicleReading, vehicleReading, vehicleReadingNotes, vehicleReadingResult } from "./inventory-vehicle-readings";
 import { useWorkspaceViewState } from "./workspace-view-state";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
@@ -367,8 +368,8 @@ function ScbaEntryEditor({
 }) {
   const savedResult = value(entry, "result") || "pending";
   const isPack = value(entry, "section") === "pack";
-  const revision = JSON.stringify([entry.checked_at, entry.result, entry.harness_number, entry.cylinder_number, entry.psi, entry.notes]);
-  const readDraft = () => ({ revision, dirty: false, harnessNumber: (isPack && value(entry, "asset_number")) || value(entry, "harness_number"), cylinderNumber: value(entry, "mounted_asset_number") || (!isPack && value(entry, "asset_number")) || value(entry, "cylinder_number"), psi: value(entry, "psi"), result: savedResult === "pending" ? "" : savedResult, notes: value(entry, "notes") });
+  const revision = JSON.stringify([entry.checked_at, entry.result, entry.issue_kind, entry.harness_number, entry.cylinder_number, entry.psi, entry.notes]);
+  const readDraft = () => ({ revision, dirty: false, harnessNumber: (isPack && value(entry, "asset_number")) || value(entry, "harness_number"), cylinderNumber: value(entry, "mounted_asset_number") || (!isPack && value(entry, "asset_number")) || value(entry, "cylinder_number"), psi: value(entry, "psi"), result: savedResult === "pending" ? "" : value(entry,"issue_kind") || savedResult, notes: value(entry, "notes") });
   const [draft, setDraft] = useState(readDraft);
   // Refresh untouched fields only. A crew refresh must never discard a local edit.
   if (!draft.dirty && draft.revision !== revision) setDraft(readDraft());
@@ -378,7 +379,8 @@ function ScbaEntryEditor({
     setDraft(current => ({ ...current, [field]: text, dirty: true }));
     onDirty(value(entry, "id"), true);
   };
-  const isNotApplicable = result === "not_applicable";
+  const issueKind = result==="missing"||result==="damaged" ? result : null;
+  const isNotApplicable = result === "not_applicable" || result==="missing";
   return <form className={`scba-entry result-${savedResult}`} onSubmit={async (event) => {
     event.preventDefault();
     if (busy || conflict || !canCheck) return;
@@ -389,20 +391,21 @@ function ScbaEntryEditor({
       harnessNumber: draft.harnessNumber,
       cylinderNumber: draft.cylinderNumber,
       psi: draft.psi,
-      result,
+      issueKind,
+      result: issueKind ? "failed" : result,
       notes: draft.notes,
     });
     if (saved) { setDraft(current => ({ ...current, dirty: false })); onDirty(value(entry, "id"), false); }
   }}>
-    <header><div><span>{formatStatus(entry.section)}</span><h4>{value(entry, "label")}</h4>{entry.location_snapshot ? <small>{value(entry, "location_snapshot")}</small> : null}</div><b>{formatStatus(savedResult)}</b></header>
+    <header><div><span>{formatStatus(entry.section)}</span><h4>{value(entry, "label")}</h4>{entry.location_snapshot ? <small>{value(entry, "location_snapshot")}</small> : null}</div><b>{formatStatus(entry.issue_kind||savedResult)}</b></header>
     {conflict && <p className="check-draft-warning" role="alert">Another saved version arrived while you were editing. Your draft is still here. <button type="button" disabled={busy} onClick={() => { if (window.confirm("Discard this local draft and load the saved crew entry?")) { setDraft(readDraft()); onDirty(value(entry, "id"), false); } }}>Discard draft &amp; load crew entry</button></p>}
     <fieldset disabled={busy || !canCheck} className="scba-entry-fields">
       {isPack ? <label><span>Harness number</span><input name="harnessNumber" value={draft.harnessNumber} onChange={event => edit("harnessNumber", event.target.value)} readOnly={Boolean(entry.asset_number)} required={!isNotApplicable} /></label> : null}
       <label><span>Cylinder number</span><input name="cylinderNumber" value={draft.cylinderNumber} onChange={event => edit("cylinderNumber", event.target.value)} readOnly={Boolean(entry.mounted_asset_number) || (Boolean(entry.asset_number) && !isPack)} required={!isNotApplicable} /></label>
-      <label><span>PSI (fill to 4500)</span><input name="psi" type="number" inputMode="numeric" min="0" max="6000" value={draft.psi} onChange={event => edit("psi", event.target.value)} required={!isNotApplicable} placeholder="4500" /></label>
-      <label><span>{isPack ? "Electronics operational" : "Condition"}</span><select required value={result} onChange={(event) => edit("result", event.target.value)}><option value="">Choose result</option><option value="pass">Pass</option><option value="failed">Issue</option><option value="not_applicable">N/A</option></select></label>
+      <label><span>PSI (fill to 4500)</span><input name="psi" type="number" inputMode="numeric" min="0" max="6000" value={draft.psi} onChange={event => edit("psi", event.target.value)} disabled={result==="missing"} required={!isNotApplicable} placeholder={result==="missing"?"Missing":"4500"} /></label>
+      <label><span>{isPack ? "Electronics operational" : "Condition"}</span><select required value={result} onChange={(event) => edit("result", event.target.value)}><option value="">Choose result</option><option value="pass">Pass</option><option value="missing">Missing</option><option value="damaged">Broken / damaged</option><option value="failed">Issue</option><option value="not_applicable">N/A</option></select></label>
     </fieldset>
-    <label className="scba-entry-notes"><span>Deficiency / note</span><textarea name="notes" rows={2} value={draft.notes} disabled={busy || !canCheck} onChange={event => edit("notes", event.target.value)} required={result === "failed"} placeholder={result === "failed" ? "Describe the issue" : "Optional note"} /></label>
+    <label className="scba-entry-notes"><span>Deficiency / note</span><textarea name="notes" rows={2} value={draft.notes} disabled={busy || !canCheck} onChange={event => edit("notes", event.target.value)} required={result === "failed" || !!issueKind} placeholder={result === "failed" || issueKind ? "Describe the issue" : "Optional note"} /></label>
     {draft.dirty && <small className="check-draft-warning">Unsaved changes — select Save entry before submitting.</small>}
     <footer>{value(entry, "checked_at") ? <small>Saved {formatDate(entry.checked_at)} by {value(entry, "checked_by") || "department crew"}</small> : <small>Not checked yet</small>}<button className="ops-primary" disabled={busy || conflict || !canCheck || !result}>{savedResult === "pending" ? "Save entry" : "Update entry"}</button></footer>
   </form>;
@@ -896,6 +899,8 @@ export default function InventoryOperations({
         throw new Error(result.error || "The change could not be saved.");
       }
       if ((payload.action === "create_equipment" && payload.createAttemptId && result.equipment?.id !== payload.createAttemptId) ||
+          (payload.action === "update_air_alert" && result.equipment?.id !== payload.equipmentId) ||
+          (payload.action === "update_equipment" && result.equipment?.id !== payload.equipmentId) ||
           (payload.action === "kit_pouch" && result.equipment?.id !== payload.containerId) ||
           (payload.action === "manage_container_item" && result.equipment?.id !== payload.equipmentId) ||
           (payload.action === "delete_equipment" && result.deleted !== payload.equipmentId)) throw new Error("Save not confirmed. Refresh and review the item.");
@@ -945,6 +950,7 @@ export default function InventoryOperations({
         manage_container_item: "Container contents saved. Existing check history is unchanged.",
         delete_equipment: "Item removed from active inventory. Saved history is retained.",
         register_1204_air: "Registered four packs and twelve bottles. Eleven duplicate inventory rows now appear only on air checks.",
+        update_air_alert: "Air equipment notifications saved.",
         save_air_asset: "Air equipment record saved. View its details below; location changes apply to the next check.",
         log_air_maintenance: "Completed maintenance saved to this equipment ID. Service status and hydro dates are unchanged.",
         close_work_order: "Repair completion saved to maintenance history. Equipment service status is retained; review it separately before returning equipment to use.",
@@ -997,7 +1003,7 @@ export default function InventoryOperations({
       }));
       setLastSyncedAt(Date.now());
       setSaveReceipt({ at: Date.now(), reference: String(payload.checkId || savedItems[0]?.check_id || "") });
-      if (payload.result === "failed") {
+      if (["failed","missing","damaged"].includes(String(payload.result))) {
         setSavedIssueItemId(value(savedItems[0], "id"));
       } else setMessage(savedItems.length > 1 ? `${savedItems.length} inventory items passed.` : "Inventory item saved.");
       return true;
@@ -1029,7 +1035,7 @@ export default function InventoryOperations({
       const result = await response.json() as {scbaEntry?:Row;error?:string};
       if (!response.ok) throw new Error(result.error || 'The air-pack entry could not be saved.');
       const saved = result.scbaEntry;
-      if (!saved || value(saved,'id') !== payload.entryId || value(saved,'check_id') !== value(original,'check_id') || value(saved,'result') !== payload.result || !value(saved,'checked_at')) throw new Error('The server did not confirm this entry. Refresh crew progress before retrying.');
+      if (!saved || value(saved,'id') !== payload.entryId || value(saved,'check_id') !== value(original,'check_id') || value(saved,'result') !== payload.result || (saved.issue_kind??null)!==(payload.issueKind??null) || !value(saved,'checked_at')) throw new Error('The server did not confirm this entry. Refresh crew progress before retrying.');
       setData(current => ({...current,scbaEntries:current.scbaEntries.map(row => value(row,'id') === payload.entryId ? {...row,...saved} : row)}));
       setLastSyncedAt(Date.now());
       setSaveReceipt({at:Date.now(),reference:value(saved,'id')});
@@ -1159,7 +1165,7 @@ export default function InventoryOperations({
     : apparatusActiveChecks[0];
   const activeCheckId = activeCheck ? value(activeCheck, 'id') : '';
   const activeItems = useMemo(() => activeCheckId ? sortCheckItems(checkItemsByCheck.get(activeCheckId) || [], equipmentById, compartmentById) : [], [activeCheckId, checkItemsByCheck, equipmentById, compartmentById]);
-  const savedIssue = activeItems.find(item => item.id === savedIssueItemId && item.result === "failed");
+  const savedIssue = activeItems.find(item => item.id === savedIssueItemId && ["failed","missing","damaged"].includes(value(item,"result")));
   const savedIssueNoticeIds = new Set(data.exceptions.filter(notice => notice.check_item_id === savedIssueItemId).map(notice => notice.id));
   const savedIssueRepair = savedIssue ? data.workOrders.find(order => order.linked_exception_id && savedIssueNoticeIds.has(order.linked_exception_id) && openRepair(order)) : undefined;
   const deficiencyRepairs = deficiencyItem ? repairsForFinding(deficiencyItem, data.exceptions, data.workOrders).filter(openRepair) : [];
@@ -2012,11 +2018,12 @@ export default function InventoryOperations({
         <>
         {!setupSection && engineRolesCard}
         <section ref={builderTopRef} className="ops-card inventory-builder-toolbar">
-          <header><h3>{setupSection === "equipment" ? "Find equipment by rig" : "Choose checklist scope"}</h3></header>
-          <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setSetupEntryDirty(false); setSelectedApparatusId(event.target.value); onRigSelected?.(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label>{setupSection !== "equipment" && builderTask !== "library" && <label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setSetupEntryDirty(false);setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}</div>
-          <nav className="inventory-task-nav" aria-label="Checklist administration tasks">{[["library","Checklist library"],["items",setupSection === "checks" ? "Checklist items" : "Equipment directory"],["kits","Kits & containers"],["add",setupSection === "checks" ? "Add checklist item" : "Add item"],["schedules","Check schedules"],["scba","Air pack setup"],["approvals",`Location requests (${pendingLocationChanges.length})`],["preview","Member preview"]].filter(([id]) => !setupSection ? id !== "library" && id !== "kits" : (setupSection === "checks" ? ["library", "items", "add", "schedules", "scba", "preview"].includes(id) : ["items", "kits", "add", "approvals"].includes(id))).map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => changeBuilderTask(id)}>{label}</button>)}</nav>
+          <header><h3>{builderTask === "alerts" ? "Department-wide rules" : setupSection === "equipment" ? "Find equipment by rig" : "Choose checklist scope"}</h3></header>
+          {builderTask !== "alerts" && <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setSetupEntryDirty(false); setSelectedApparatusId(event.target.value); onRigSelected?.(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label>{setupSection !== "equipment" && builderTask !== "library" && <label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setSetupEntryDirty(false);setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}</div>}
+          <nav className="inventory-task-nav" aria-label="Checklist administration tasks">{[["library","Checklist library"],["items",setupSection === "checks" ? "Checklist items" : "Equipment directory"],["kits","Kits & containers"],["add",setupSection === "checks" ? "Add checklist item" : "Add item"],["alerts","Checklist notifications"],["schedules","Check schedules"],["scba","Air pack setup"],["approvals",`Location requests (${pendingLocationChanges.length})`],["preview","Member preview"]].filter(([id]) => id==="alerts" || (!setupSection ? id !== "library" && id !== "kits" : (setupSection === "checks" ? ["library", "items", "add", "schedules", "scba", "preview"].includes(id) : ["items", "kits", "add", "approvals"].includes(id)))).map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => {if(id===builderTask || (setupEntryDirty&&!confirmLeavingWork()))return;setSetupEntryDirty(false);changeBuilderTask(id);}}>{label}</button>)}</nav>
         </section>
-        {setupSection==="equipment"&&builderTask!=="kits"&&builderTask!=="add"&&!refreshError&&selectedApparatusId&&<RigTools key={selectedApparatusId} data={data} rig={selectedApparatusId}/>}
+        {builderTask==="alerts"&&<ChecklistAlerts types={inspectionTypes} onDirty={setSetupEntryDirty}/>}
+        {setupSection==="equipment"&&builderTask!=="alerts"&&builderTask!=="kits"&&builderTask!=="add"&&!refreshError&&selectedApparatusId&&<RigTools key={selectedApparatusId} data={data} rig={selectedApparatusId}/>}
         {setupSection === "checks" && builderTask === "library" && selectedApparatus && <InventoryChecklistLibrary
           rig={value(selectedApparatus, "name")}
           rows={inspectionTypes.map(([id, name]) => {
@@ -2555,7 +2562,7 @@ export default function InventoryOperations({
               try {
                 setBusy("deficiency");
                 const evidencePhotoId = await uploadEvidence(selectedApparatusId, photo, value(deficiencyItem, "id"));
-                const saved = await recordCheckItems("deficiency", { action: "record_check_item", checkItemId: value(deficiencyItem, "id"), result: "failed", notes: [priorNotes, form.get("notes")].filter(Boolean).join("\n"), issueCategories: form.getAll("issueCategories"), assignedEmployeeIds: employeeIds, assignedEmployeeNames: employeeNames, evidencePhotoId });
+                const saved = await recordCheckItems("deficiency", { action: "record_check_item", checkItemId: value(deficiencyItem, "id"), result: form.get("issueResult") || "failed", notes: [priorNotes, form.get("notes")].filter(Boolean).join("\n"), issueCategories: form.getAll("issueCategories"), assignedEmployeeIds: employeeIds, assignedEmployeeNames: employeeNames, evidencePhotoId });
                 if (saved) {
                   if (observation) clearVehicleReading(value(deficiencyItem, "id"));
                   setDeficiencyAssignees([]);
@@ -2574,6 +2581,7 @@ export default function InventoryOperations({
             <p>{deficiencyRepairs.length ? "Open the saved repair to see its status. Save here to record the result of this check." : "Describe the issue and attach a photo. You’ll return to this check after saving."}</p>
             <fieldset className="ops-check-grid"><legend>Issue type</legend>{categoryOptions.map(([id, label]) => <label key={id}><input type="checkbox" name="issueCategories" value={id} defaultChecked={(value(activeCheck, "check_type") === "air_pack" ? id === "air_pack" : id === "equipment")} /> {label}</label>)}</fieldset>
             {(isFluidLevelItem(deficiencyItem) || vehicleReading(value(deficiencyItem, "equipment_id"), activeCheckType)) && <p>{value(deficiencyItem, "notes").split("\n")[0]}</p>}
+            {!isFluidLevelItem(deficiencyItem) && !vehicleReading(value(deficiencyItem,"equipment_id"),activeCheckType) && <label>Check result<select name="issueResult" defaultValue="failed"><option value="failed">Failed check</option><option value="missing">Missing</option><option value="damaged">Broken / damaged</option></select></label>}
             <label>Failure notes<textarea name="notes" rows={4} required placeholder="What failed, where it is located, and whether the unit is impaired" /></label>
             <label>Required photo<input name="photo" type="file" accept="image/*" capture="environment" required /></label>
             <EmployeeNotifyPicker employees={employees} selectedIds={deficiencyAssignees} onChange={setDeficiencyAssignees} emptyText="An officer can assign this repair from the Repairs section." />
@@ -2623,12 +2631,15 @@ export default function InventoryOperations({
             }
             const previewAfterSave = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("data-preview") === "true";
             const form = new FormData(event.currentTarget);
+            const checkAlert=JSON.parse(String(form.get("checkAlert")||"null"));
+            const problem=checkAlertProblem(checkAlert,form.get("responseType"),form.getAll("checkFields"),form.getAll("checkTypes"));
+            if(problem){setEditorSection("alerts");setError(problem);return;}
             const photo = form.get("photo");
             void (async () => {
               try {
                 setBusy("edit-equipment");
                 const schedule = serviceScheduleInput(Object.fromEntries(form.entries()));
-                const saved = await action("edit-equipment", { action: "update_equipment", serviceSchedule: schedule, expectedUpdatedAt: editingEquipment.updated_at ?? null, equipmentId: value(editingEquipment, "id"), compartmentId: form.get("compartmentId"), name: form.get("name"), manufacturer: form.get("manufacturer"), model: form.get("model"), modelYear:form.get("modelYear"), serialNumber: form.get("serialNumber"), barcode: form.get("barcode"), quantityRequired: form.get("quantityRequired"), equipmentCategory: form.get("equipmentCategory"), checkTypes: form.getAll("checkTypes"), itemType: form.get("itemType"), parentEquipmentId: form.get("parentEquipmentId"), purchaseDate: form.get("purchaseDate"), inServiceDate: form.get("inServiceDate"), expirationDate: form.get("expirationDate"), responseType: form.get("responseType"), requiredFields: form.getAll("checkFields"), weeklyRecurrence: form.get("weeklyRecurrence"), serviceStatus: form.get("serviceStatus"), serviceNotes: form.get("serviceNotes"), retirementReason: form.get("retirementReason") });
+                const saved = await action("edit-equipment", { action: "update_equipment", checkAlert, serviceSchedule: schedule, expectedUpdatedAt: editingEquipment.updated_at ?? null, equipmentId: value(editingEquipment, "id"), compartmentId: form.get("compartmentId"), name: form.get("name"), manufacturer: form.get("manufacturer"), model: form.get("model"), modelYear:form.get("modelYear"), serialNumber: form.get("serialNumber"), barcode: form.get("barcode"), quantityRequired: form.get("quantityRequired"), equipmentCategory: form.get("equipmentCategory"), checkTypes: form.getAll("checkTypes"), itemType: form.get("itemType"), parentEquipmentId: form.get("parentEquipmentId"), purchaseDate: form.get("purchaseDate"), inServiceDate: form.get("inServiceDate"), expirationDate: form.get("expirationDate"), responseType: form.get("responseType"), requiredFields: form.getAll("checkFields"), weeklyRecurrence: form.get("weeklyRecurrence"), serviceStatus: form.get("serviceStatus"), serviceNotes: form.get("serviceNotes"), retirementReason: form.get("retirementReason") });
                 if (saved && photo instanceof File && photo.size > 0) {
                   await uploadEquipmentPhoto(editingEquipment, photo);
                   await load();
@@ -2653,7 +2664,7 @@ export default function InventoryOperations({
             <header><div><span>{editingContainer ? "EDIT CONTAINER" : "EDIT INVENTORY ITEM"}</span><h3>{value(editingEquipment, "name")}</h3></div><button type="button" disabled={Boolean(busy)} onClick={closeEquipmentEditor}>{showingContents ? "Close" : "Cancel"}</button></header>
             <nav className="inventory-task-nav" aria-label="Equipment editing sections">{[
               ...(editingContainer ? [["contents","Contents"]] : []),
-              ["basics","Item & location"],["checks","Checklists"],["asset","Service & details"],
+              ["basics","Item & location"],["checks","Checklists"],["alerts","Notifications"],["asset","Service & details"],
             ].map(([id,label]) => <button key={id} type="button" aria-pressed={editorSection === id} disabled={Boolean(busy)} onClick={() => setEditorSection(id)}>{label}</button>)}</nav>
             {showingContents && equipmentDraft.dirty && <p role="status">Container details have unsaved changes. Use Save container from Item &amp; location, Checklists, or Service &amp; details.</p>}
             {!showingContents && containerDraftDirty && <p role="status">An item in Contents has unsaved changes. Return to Contents to save or cancel its edit.</p>}
@@ -2701,6 +2712,7 @@ export default function InventoryOperations({
               <label>Weekly frequency<select name="weeklyRecurrence" defaultValue={value(editingEquipment, "weekly_recurrence") || "every_week"}><option value="every_week">Every weekly check</option><option value="first_third_saturday">First and third Saturdays of the month</option></select></label>
               <p className="ops-span-2">Weekly frequency applies to new weekly checks in America/Chicago time. Saved and in-progress checks keep their original item list.</p>
             </div>
+            <ItemAlerts key={value(editingEquipment,"id")} initial={editingEquipment.check_alert} active={editorSection==="alerts"}/>
             {editingContainer && <div hidden={!showingContents}>
               <InventoryContainerContents key={value(editingEquipment,"id")} container={data.equipment.find(row=>row.id===editingEquipment.id) || editingEquipment} detailsDirty={equipmentDraft.dirty} equipment={data.equipment} busy={Boolean(busy)} onAction={action} message={message} onDraftChange={reportContainerDraft} onRefresh={() => load({background:true,fresh:true})} />
             </div>}

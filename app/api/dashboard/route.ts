@@ -1,3 +1,4 @@
+import { backgroundDatabase } from "../../background-database";
 import { hasAnyPermission, permissionsForEmail } from "../../server-permissions";
 import { ensureDatabase } from "../../../db/bootstrap";
 import { projectDispatchIntoDailyLog } from "../../dispatch-daily-log";
@@ -113,6 +114,19 @@ export async function GET(request: Request) {
           await createInventorySupabaseClient(),
           departmentId,
         );
+        // The proxy replaces both identity headers. Match the same on-duty roster as Today.
+        const viewer = today && onDuty.length ? await db.prepare("SELECT employee_id_for_login(?) AS id")
+          .bind(request.headers.get("oai-authenticated-user-email") || "").first<{id:string}>() : null;
+        if (liveBoard || (viewer?.id && onDuty.some(person=>person.employeeId===viewer.id))) {
+          const row=await backgroundDatabase().prepare("SELECT check_alerts(?,?,null) AS alerts")
+            .bind(departmentId,liveBoard?"board":"duty").first<{alerts:typeof fleetIssues}>();
+          if(!Array.isArray(row?.alerts))throw Error("Check alert refresh failed");
+          for(const alert of row.alerts){
+            const existing=fleetIssues.find(issue=>issue.id===alert.id);
+            if(existing)existing.detail=alert.status+" · "+alert.detail+" · "+existing.detail;
+            else fleetIssues.push(alert);
+          }
+        }
         fleetIssuesAvailable = true;
         if (!liveBoard) checksDue = (await pendingDailyFleetChecks(await createInventorySupabaseClient(), departmentId)).length;
       } catch (error) {

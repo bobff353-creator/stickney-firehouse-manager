@@ -1,4 +1,4 @@
-import {drugSchema,drugModes,itemCheckFields,validDrugDate} from "../../inventory-drug-model";
+import {checkAlertProblem,drugSchema,drugModes,itemCheckFields,validDrugDate} from "../../inventory-drug-model";
 import { savedVehicleReading, vehicleReading, vehicleReadingResult } from "../../inventory-vehicle-readings";
 import { createInventorySupabaseClient } from "../../lib/supabase-server";
 import { privatePacketResponse } from '../../lib/private-packet-response';
@@ -120,7 +120,7 @@ export async function GET(request: Request) {
         .order("sort_order"),
       collectPages((from, to) => supabase
         .from("inventory_equipment")
-        .select("id,apparatus_id,compartment_id,name,manufacturer,model,model_year,serial_number,barcode,quantity_required,equipment_category,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,kit_pouches,kit_pouch_id,supply_batches,purchase_date,in_service_date,expiration_date,response_type,check_fields,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role")
+        .select("id,apparatus_id,compartment_id,name,manufacturer,model,model_year,serial_number,barcode,quantity_required,equipment_category,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,kit_pouches,kit_pouch_id,supply_batches,purchase_date,in_service_date,expiration_date,response_type,check_fields,check_alert,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role")
         .eq("department_id", departmentId)
         .order("item_order")
         .order("name")
@@ -224,6 +224,7 @@ export async function GET(request: Request) {
     const photoByEquipment = indexFirstBy(equipmentPhotosResult.data || [], photo => photo.equipment_id);
     const allEquipment = (equipmentResult.data || []).map((item) => ({
       ...item,
+      check_alert: session.context.grants?.includes("inventory.setup.manage") ? item.check_alert : undefined,
       compartment_label: compartmentById.get(item.compartment_id)?.label || "",
       photo_url: photoByEquipment.has(item.id)
         ? `/api/digital-twin/media/${photoByEquipment.get(item.id)?.id}`
@@ -436,6 +437,19 @@ export async function POST(request: Request) {
       if (error) { const failure = airSaveError(error); return privateJson({ error: failure.error }, failure.status); }
       if (data?.registered !== 16 || data?.removedFromCount !== 11) return privateJson({ error: "Registration was not confirmed. Refresh before retrying." }, 503);
       return privateJson(data);
+    }
+
+    if (action === "update_air_alert") {
+      const problem=checkAlertProblem(body.checkAlert,"psi");
+      if(problem||!body.expectedUpdatedAt)return privateJson({error:problem||"Reload the current air equipment record."},400);
+      const {data:saved,error}=await supabase.from("inventory_equipment")
+        .update({check_alert:body.checkAlert,updated_at:new Date().toISOString()})
+        .eq("department_id",departmentId).eq("id",clean(body.equipmentId,80))
+        .in("scba_asset_kind",["pack","bottle"]).is("retired_at",null)
+        .eq("updated_at",clean(body.expectedUpdatedAt,80)).select("id").maybeSingle();
+      if(error)throw error;
+      if(!saved)return privateJson({error:"Air equipment changed. Reload and review the current settings."},409);
+      return privateJson({equipment:saved});
     }
 
     if (action === "save_air_asset") {
@@ -881,7 +895,12 @@ export async function POST(request: Request) {
       catch (caught) { return privateJson({ error: caught instanceof Error ? caught.message : "Review the weekly frequency." }, 400); }
       if(!(drugModes as readonly unknown[]).includes(body.responseType||'pass_fail') || (body.responseType==='equipment_readings'&&(!Number.isInteger(Number(body.quantityRequired))||Number(body.quantityRequired)>100||Number(body.quantityRequired)<1)))return privateJson({error:'Choose a valid check entry and a whole quantity from 1 to 100.'},400);
       if(body.requiredFields!==undefined&&(!Array.isArray(body.requiredFields)||body.requiredFields.length>itemCheckFields.length||body.requiredFields.some((field:unknown)=>!itemCheckFields.some(([key])=>key===field))))return privateJson({error:'Choose valid required item fields.'},400);
+      const alertProblem = checkAlertProblem(body.checkAlert===undefined ? equipment.check_alert ?? null : body.checkAlert,
+        body.responseType||"pass_fail", body.requiredFields??equipment.check_fields, body.checkTypes);
+      if(alertProblem) return privateJson({error:alertProblem},400);
+      if(body.checkAlert!==undefined && body.expectedUpdatedAt===undefined) return privateJson({error:"Reopen this item to review the latest notification settings."},409);
       const changes = {
+        ...(body.checkAlert===undefined ? {} : {check_alert:body.checkAlert}),
         ...serviceSchedule,
         weekly_recurrence: weeklyRecurrence,
         apparatus_id: compartment.apparatus_id,
@@ -898,7 +917,7 @@ export async function POST(request: Request) {
           : "equipment",
         check_types: stringList(body.checkTypes, checkTypes, 5).length
           ? stringList(body.checkTypes, checkTypes, 5)
-          : ["inventory"],
+          : Array.isArray(equipment.check_types) && equipment.check_types.length===0 ? [] : ["inventory"],
         item_type: clean(body.itemType, 40) || "individual",
         parent_equipment_id: parentEquipmentId,
         purchase_date: clean(body.purchaseDate, 40) || null,
@@ -1055,6 +1074,9 @@ export async function POST(request: Request) {
     if (action === "record_scba_entry") {
       const entryId = clean(body.entryId, 80);
       const result = clean(body.result, 40);
+      const issueKind=body.issueKind??null;
+      if(issueKind!==null&&(result!=="failed"||!["missing","damaged"].includes(String(issueKind))||typeof issueKind!=="string"))
+        return privateJson({error:"Choose an air equipment issue."},400);
       const harnessNumber = clean(body.harnessNumber, 80) || null;
       const cylinderNumber = clean(body.cylinderNumber, 80) || null;
       const psi = typeof body.psi === "number" || (typeof body.psi === "string" && body.psi.trim()) ? Number(body.psi) : NaN;
@@ -1082,9 +1104,9 @@ export async function POST(request: Request) {
       if (result !== "not_applicable") {
         if (entry.asset_number && (entry.section === "pack" ? harnessNumber : cylinderNumber) !== entry.asset_number) return privateJson({ error: "This checklist line is linked to a specific equipment ID. Check that item; ask an administrator to update the assignment if it has moved." }, 409);
         if (entry.mounted_asset_number && cylinderNumber !== entry.mounted_asset_number) return privateJson({ error: "The mounted bottle is different. Have an administrator review the assignment." }, 409);
-        if (entry.section === "pack" && !harnessNumber) return privateJson({ error: "Enter the SCBA harness number." }, 400);
-        if (!cylinderNumber) return privateJson({ error: "Enter the cylinder number." }, 400);
-        if (!Number.isInteger(psi) || psi < 0 || psi > 6000) return privateJson({ error: "Enter a PSI reading from 0 to 6000." }, 400);
+        if (issueKind!=="missing" && entry.section === "pack" && !harnessNumber) return privateJson({ error: "Enter the SCBA harness number." }, 400);
+        if (issueKind!=="missing" && !cylinderNumber) return privateJson({ error: "Enter the cylinder number." }, 400);
+        if (issueKind!=="missing" && (!Number.isInteger(psi) || psi < 0 || psi > 6000)) return privateJson({ error: "Enter a PSI reading from 0 to 6000." }, 400);
       }
       if (result === "failed" && !notes) return privateJson({ error: "Describe the SCBA deficiency before saving an issue." }, 400);
       const entryUpdate = supabase
@@ -1092,7 +1114,8 @@ export async function POST(request: Request) {
         .update({
           harness_number: result === "not_applicable" ? null : harnessNumber,
           cylinder_number: result === "not_applicable" ? null : cylinderNumber,
-          psi: result === "not_applicable" ? null : psi,
+          psi: result === "not_applicable" || issueKind==="missing" ? null : psi,
+          issue_kind: issueKind,
           result,
           notes,
           checked_by: actor,
@@ -1101,7 +1124,7 @@ export async function POST(request: Request) {
         .eq("department_id", departmentId)
         .eq("id", entryId);
       const { data: savedEntry, error } = await (entry.checked_at ? entryUpdate.eq("checked_at", entry.checked_at) : entryUpdate.is("checked_at", null))
-        .select("id,check_id,section,label,sort_order,harness_number,cylinder_number,psi,result,notes,checked_by,checked_at")
+        .select("id,check_id,section,label,sort_order,harness_number,cylinder_number,psi,result,issue_kind,notes,checked_by,checked_at")
         .maybeSingle();
       if (error) throw error;
       if (!savedEntry) return privateJson({ error: "Another crew member saved this entry. Refresh crew progress and review the saved entry before trying again." }, 409);
@@ -1230,6 +1253,7 @@ export async function POST(request: Request) {
     return privateJson({ error: "Unsupported Inventory action." }, 400);
   } catch (error) {
     const detail = error && typeof error === "object" && "message" in error ? String(error.message) : "";
+    if (/Choose an active group in this department/.test(detail)) return privateJson({error:"Choose an active group in Notifications."},400);
     if (/inspection is no longer in progress|Complete a configured checklist|Multiple open repair notices/.test(detail)) return privateJson({ error: detail }, 409);
     const message = error instanceof Error && error.message.includes("duplicate")
       ? "That identifier already exists."

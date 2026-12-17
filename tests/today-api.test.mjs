@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-function routeFixture(permissions, failFleet = false) {
+function routeFixture(permissions, failFleet = false, employee = null) {
   const inventoryCalls = [];
   let queries = 0;
   const db = { prepare(sql) {
     queries++;
-    return { bind() { return this; }, async run() {}, async first() { return sql.includes('pay_periods') ? {count:3} : {}; }, async all() {
+    return { bind() { return this; }, async run() {}, async first() { if(sql.includes("employee_id_for_login"))return {id:employee};return sql.includes('pay_periods') ? {count:3} : {}; }, async all() {
       if (sql.includes('daily_log_staffing s')) return {results:[{employeeId:'crew',name:'Test Crew',rank:'Firefighter',timeIn:'0600',timeOut:'1800',actingOfficer:0}]};
       if (sql.includes('daily_log_approvals a')) return {results:[{shiftKey:'morning',officerName:'Test Officer',signInAt:'fixture',signInEquipment:JSON.stringify({Saw:{status:'Broken',detail:'Handoff private'}}),signInNote:'Private handoff'}]};
       if (sql.includes('SELECT report_number')) return {results:[{reportNumber:'fixture-call',timeOut:'0700',timeIn:'',callType:'Test incident',address:'Test location'}]};
@@ -25,6 +25,10 @@ function routeFixture(permissions, failFleet = false) {
   }};
   const exports = {};
   const dependencies = {
+    '../../background-database':{backgroundDatabase:()=>({prepare:()=>({bind:(d,destination)=>({first:async()=>{
+      assert.equal(d,'department-fixture');
+      return {alerts:[{id:'issue',item:'Test defect',status:'Combined alert',detail:'Broken'},{id:'new',item:destination,status:'Check alert',detail:'Fill ½'}]};
+    }})})})},
     '../../server-permissions': { permissionsForEmail: async()=>new Set(permissions), hasAnyPermission:async(_request,_db,required)=>required.some(value=>permissions.includes(value)) },
     '../../../db/bootstrap': {ensureDatabase:async()=>db},
     '../../dispatch-daily-log': {projectDispatchIntoDailyLog:async()=>{}},
@@ -86,8 +90,19 @@ test('station board uses saved Daily Log staffing and equipment without exportin
   assert.equal(board.officerInCharge,'Test Officer');
   assert.equal(board.activeCalls[0].reportNumber,'fixture-call');
   assert.ok(board.equipmentIssues.some(row=>row.item==='Saw'));
+  assert.ok(board.equipmentIssues.some(row=>row.item==='board'));
+  assert.equal(board.equipmentIssues.filter(row=>row.id==='issue').length,1);
+  assert.match(board.equipmentIssues.find(row=>row.id==='issue').detail,/Combined alert.*Repair private/);
   assert.equal(board.approvals,undefined);
   assert.equal(board.previousShift,undefined);
   assert.equal(board.fleetIssuesAvailable,true);
   assert.deepEqual(fixture.inventoryCalls,[['issues','department_id','department-fixture']]);
+});
+
+test('only the current roster receives on-duty check alerts in Today',async()=>{
+  for(const employee of ['crew','other',null]){
+    const fixture=routeFixture(['dashboard.view','inventory.view'],false,employee);
+    const result=await (await fixture.GET(request())).json();
+    assert.equal(result.equipmentIssues.some(row=>row.item==='duty'),employee==='crew');
+  }
 });

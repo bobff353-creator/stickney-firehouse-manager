@@ -727,6 +727,7 @@ test("real SQL adapter transports boolean arguments for workspace, saves and not
     return mod.exports;
   }
   try {
+    await installAlertSchema(f);
     await f.pg.exec("set search_path=firehouse,public");
     const literal = load("../db/sql-literal.ts", {});
     const factory = async () => ({
@@ -790,6 +791,28 @@ test("real SQL adapter transports boolean arguments for workspace, saves and not
     assert.equal(response.status, 200);
     const workspace = await response.json();
     assert.equal(workspace.groups.length, 6);
+    assert.deepEqual(workspace.checkAlerts,[]);
+    let allowed=false,origin=false;
+    const alerts=load("../app/api/check-alerts/route.ts",{
+      "../../lib/inventory-session":{
+        verifyInventoryRequest:async()=>({ok:true,context:{department:{id:dept},user:{id:user},grants}}),
+        sameOriginInventoryRequest:()=>origin,canMutateInventory:()=>allowed,
+      },
+      "../../background-database":{backgroundDatabase:()=>db},
+      "../../inventory-drug-model":load("../app/inventory-drug-model.ts",{}),
+    });
+    const url="https://fixture.invalid/api/check-alerts";
+    const postAlert=(version,rule)=>alerts.POST(new Request(url,{method:"POST",body:JSON.stringify({scope:"inventory",version,rule,departmentId:rig})}));
+    const rule={targets:["signout","board"],missing:true,broken:true,failed:false,expired:false,groupId:null,op:null,level:null};
+    assert.equal((await alerts.GET(new Request(url))).status,403);
+    allowed=true;
+    assert.equal((await postAlert(0,rule)).status,403);
+    origin=true;
+    assert.equal((await postAlert(0,{...rule,targets:[]})).status,400);
+    assert.equal((await postAlert(0,rule)).status,200);
+    assert.equal((await postAlert(0,rule)).status,409);
+    assert.deepEqual((await (await alerts.GET(new Request(url))).json()).defaults.inventory.rule,rule);
+    assert.equal((await postAlert(1,null)).status,200);
     assert.ok(workspace.employees.find((e) => e.id === "a").eligible);
     assert.ok(workspace.employees.find((e) => e.id === "a").device);
     assert.equal(workspace.employees.find((e) => e.id === "b").eligible, false);
@@ -1139,3 +1162,93 @@ test("kit expirations follow current EMS staff and Chicago dates, including sepa
   assert.equal((await f.query("select count(*)::int n from firehouse.crew_deliveries"))[0].n,0);
  } finally {await f.pg.close();}
 });
+
+test("opt-in item and checklist alerts use confirmed readings and current recipients without duplicate delivery",async()=>{
+  const f=await fixture();
+  try {
+    await f.join();
+    await installAlertSchema(f);
+    const query=f.query;
+    const alerts=async(target='board',employee=null)=>(await query('select firehouse.check_alerts($1,$2,$3) a',[dept,target,employee]))[0].a;
+    const rule={targets:['board','group','signout','duty'],groupId:f.group.id,missing:true,broken:true,failed:false,expired:true,op:'lt',level:3};
+    const put=async(version,r=rule)=>(await query("select firehouse.save_check_default($1,'inventory',$2,$3,$4) v",[dept,r?JSON.stringify(r):null,version,user]))[0].v;
+    const setup=(await query('select firehouse.check_alert_setup($1,true) s',[dept]))[0].s;
+    assert.equal(setup.groups.find(g=>g.id===f.group.id).eligible,1);
+    assert.deepEqual(setup.defaults,{});
+    const check=(await query("insert into public.inventory_checks values(gen_random_uuid(),$1,$2,'inventory','in_progress',null) returning id",[dept,rig]))[0].id;
+    const item=(await query("insert into public.inventory_check_items(id,department_id,equipment_id,check_id,result,checked_at) values(gen_random_uuid(),$1,$2,$3,'missing',now()-interval '1 hour') returning id",[dept,equipment,check]))[0].id;
+    const update=async(result,mode=null,response={})=>query("update public.inventory_check_items set checked_at=now()+interval '1 second',result=$1,drug_schema=$2,drug_response=$3 where id=$4",[result,mode?JSON.stringify({mode,requiredFields:['fill_level','expiration_date'],expectedQuantity:2}):null,JSON.stringify(response),item]);
+    assert.deepEqual(await alerts(),[]);
+    await assert.rejects(put(0,{...rule,groupId:rig}),/active group/);
+    assert.equal(await put(0),1);
+    assert.equal(await put(0),null);
+    assert.deepEqual(await alerts(),[]);
+    await update('missing');
+    for(const dst of ['signout','board','duty']) assert.match((await alerts(dst))[0].detail,/Missing/);
+    assert.equal((await alerts('group','a')).length,1);
+    assert.deepEqual(await alerts('group','b'),[]);
+    assert.deepEqual(await alerts('unknown'),[]);
+    await update('damaged');
+    assert.match((await alerts())[0].detail,/Broken/);
+    await update('failed');
+    assert.deepEqual(await alerts(),[]);
+    assert.equal(await put(1,{...rule,failed:true}),2);
+    assert.match((await alerts())[0].detail,/Failed/);
+    assert.equal(await put(2,rule),3);
+    await query("update public.inventory_checks set check_type='daily'");
+    assert.deepEqual(await alerts(),[]);
+    await query('update public.inventory_equipment set check_alert=$1 where id=$2',[JSON.stringify(rule),equipment]);
+    await update('pending','fill_level',{value:'empty'});
+    assert.deepEqual(await alerts(),[]);
+    await update('pass','fill_level',{value:'three_quarters'});
+    assert.deepEqual(await alerts(),[]);
+    await update('pass','equipment_readings',{count:'2',fillLevels:['full','half']});
+    assert.match((await alerts())[0].detail,/Fill ½/);
+    await query("update public.inventory_checks set check_type='inventory'");
+    await update('failed','medication',{count:'1',expirations:['2000-01-01']});
+    assert.equal((await alerts()).length,1);
+    assert.match((await alerts())[0].detail,/Expired · Short/);
+    await update('failed','medication',{count:'2',expirations:['unknown','2099-12-31']});
+    assert.deepEqual(await alerts(),[]);
+    await update('pass','fill_level',{value:'quarter'});
+    assert.equal((await alerts()).length,1);
+    await query("delete from firehouse.crew_group_members");
+    assert.deepEqual(await alerts('group','a'),[]);
+    await update('pass','fill_level',{value:'full'});
+    assert.deepEqual(await alerts(),[]);
+    assert.equal(await put(3,null),4);
+    assert.equal(await put(1),null);
+    const master={...rule,targets:['board'],psiBelow:4000,groupId:null};
+    await query("select firehouse.save_check_default($1,'equipment',$2,0,$3)",[dept,JSON.stringify(master),user]);
+    await query("update public.inventory_equipment set check_alert=null where id=$1",[equipment]);
+    await update('missing');
+    for(const type of ['daily','weekly','inventory','drug']){
+      await query("update public.inventory_checks set check_type=$1",[type]);
+      assert.equal((await alerts()).length,['inventory','drug'].includes(type)?1:0);
+    }
+    await update('pass');
+    await query("update public.inventory_checks set check_type='air_pack'");
+    await query("insert into public.inventory_scba_check_entries(id,department_id,check_id,section,label,mounted_equipment_id,result,issue_kind,checked_at) values(gen_random_uuid(),$1,$2,'pack','Seat 1',$3,'failed','missing',now()+interval '1 second')",[dept,check,equipment]);
+    assert.match((await alerts())[0].detail,/Missing/);
+    await query("update public.inventory_scba_check_entries set issue_kind='damaged',psi=4000");
+    assert.match((await alerts())[0].detail,/Broken/);
+    await query("update public.inventory_scba_check_entries set issue_kind=null,result='pass',psi=3900");
+    assert.match((await alerts())[0].detail,/3900 PSI/);
+    await query("update public.inventory_equipment set check_alert=$1 where id=$2",[JSON.stringify({...master,targets:['duty']}),equipment]);
+    assert.match((await alerts('duty'))[0].detail,/3900 PSI/);
+    await query("update public.inventory_scba_check_entries set psi=4000");
+    assert.deepEqual(await alerts(),[]);
+    assert.deepEqual(await alerts('duty'),[]);
+    assert.equal((await query("select has_function_privilege('authenticated','firehouse.check_alerts(uuid,text,text)','execute') ok"))[0].ok,false);
+  } finally {await f.pg.close();}
+});
+
+async function installAlertSchema(f){
+    await f.pg.exec(`
+      alter table public.inventory_scba_check_entries add mounted_equipment_id uuid,add checked_at timestamptz,add section text,add label text,add psi smallint,add asset_number text,add mounted_asset_number text;
+      alter table public.inventory_readiness_exceptions add check_item_id uuid;
+      alter table public.inventory_check_items add checked_at timestamptz,add result text, add drug_response text,add drug_schema text,add numeric_reading numeric;
+      alter table public.inventory_equipment add response_type text default 'pass_fail';
+    `);
+    await f.pg.exec(fs.readFileSync("supabase/migrations/20261217171904_check_notification_rules.sql","utf8"));
+}
