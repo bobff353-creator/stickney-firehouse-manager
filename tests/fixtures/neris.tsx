@@ -1,4 +1,5 @@
 import React from 'react';
+import '../../app/portal-contrast.css';
 import {createRoot} from 'react-dom/client';
 import Workspace from '../../app/neris/workspace';
 import {validateReport} from '../../app/neris/validation';
@@ -18,4 +19,4 @@ window.fetch=async(input,options)=>{
  if(url.includes('/cad'))return Response.json({calls:[{id:'TEST-CAD-1',callType:'Fictional practice dispatch',address:'100 Test Way',city:'Fictional',units:'TEST1',dispatchedAt:'2026-09-29T10:00:00-05:00',source:'Local fixture',narrative:'Fictional source for UI testing only.'}]});
  return Response.json({departmentId:'fictional-local',records,members:[{id:'fictional-member',name:'Fictional, Member',rank:'Test'}],attachments:[]});
 };
-createRoot(document.getElementById('root')!).render(<><aside style={{background:'#fff0c4',padding:12}}>Fictional local test · no department writes <button onClick={()=>fail=true}>Fail next save</button></aside><main style={{maxWidth:1400,margin:'20px auto'}}><Workspace/></main></>);
+createRoot(document.getElementById('root')!).render(<><aside style={{background:'#fff0c4',padding:12}}>Fictional local test · no department writes <button onClick={()=>fail=true}>Fail next save</button> <label><input type="checkbox" onChange={e=>{document.body.style.background=e.target.checked?"#f1f5f9":"#0e2431";document.documentElement.style.colorScheme=e.target.checked?"light":"dark";}}/>Light shell</label></aside><main id="portal-workspace" className="workspace bento-rest" style={{maxWidth:1400,margin:'20px auto'}}><Workspace/></main></>);

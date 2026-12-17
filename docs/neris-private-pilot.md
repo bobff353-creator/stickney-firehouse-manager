@@ -65,3 +65,16 @@ Starting a report from CAD now fills both the dispatch address and the final-loc
 Street abbreviations map to official schema choices; explicit house number, direction, street, unit, city, state and ZIP are separated conservatively. Missing state, ZIP, unit and street suffix are not inferred from department settings. Ambiguous intersections, blocks and address ranges remain source text for manual review. No incident type, timestamp, coordinates or personnel are inferred, and this feature does not submit anything externally. CAD calls load only when requested.
 
 Verification: 20 focused tests pass, including explicit/ambiguous address parsing, no overwrite of user-entered locations or geometry, legacy dispatch-address reuse, metadata validation and versioned API save/reload of corrected locations. TypeScript and scoped lint pass. Fictional browser checks covered automatic CAD-started prefill, choosing a call within a blank Location section, editable corrections surviving save/reload, no invented state/ZIP, and 390px phone layout without horizontal overflow. No real incident record was saved or submitted for these checks.
+
+## Report navigation and choices — December 16, 2026
+
+Use **Jump to** beside Back and Save draft to move to another section or to a field group in the current section. Dispatch tactic times and incident tactic times remain separate. **Check report** runs the existing private validation request without saving. Choose an item to focus the relevant field, or open Review for all results. Run the check again after editing or saving. An unchecked review acknowledgment belongs to Review. Official submission remains disconnected.
+
+For long checkbox lists, search by words or code. **Selected** shows the pending choices across searches. **Cancel** or Escape discards pending changes. **Apply to draft** updates the draft only. Pressing Enter in the search box does not save a report. The separate incident-type picker retains the three-type limit and manual primary designation.
+
+### Verification
+
+- Reviewed nine First Due report sections, including the aid direction, incident type and department action selectors. No report values were entered and no Save or Complete control was used.
+- Reviewed the live Stickney desk and feature coverage. The default list showed no reports. No live draft was created.
+- Used the isolated local preview for all 13 Stickney sections, search, cancel, applying multiple actions, checks and focus on a missing dispatch time. Checked the actions dialog and footer at 390, 820 and 1366 pixels in light and dark shells. The report surface retains its light paper styling.
+- The local preview uses fictional records and intercepted requests. These checks do not verify physical devices, live saves or official delivery.

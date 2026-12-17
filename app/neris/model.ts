@@ -29,7 +29,7 @@ export const sections:Section[]=[
  {id:'review',title:'13 · Review',hint:'Resolve missing information, then mark your local review complete. This does not submit to NERIS.',paths:[]},
 ];
 export function schemaAt(path:string){let s=schemas.IncidentPayload;for(const key of path.split('.'))s=resolveSchema(s).properties?.[key]||{};return s;}
-export function sectionFor(path:string){const dotted=path.replace(/^\//,'').replaceAll('/','.');return sections.find(s=>s.paths.some(p=>dotted===p||dotted.startsWith(`${p}.`)))?.id||'core';}
+export function sectionFor(path:string){if(path==='/local/reviewed')return 'review';const dotted=path.replace(/^\//,'').replaceAll('/','.');return sections.find(s=>s.paths.some(p=>dotted===p||dotted.startsWith(`${p}.`)))?.id||'core';}
 export type Personnel={id:string;employeeId:string;name:string;unit:string;role:string;reportWriter:boolean;narrative:string};
 export type LocalData={status:'Draft'|'Reviewed';test:boolean;title:string;station:string;shift:string;battalion:string;division:string;writer:string;qualityControl:string;onset:string;reviewed:boolean;changeReason:string;cadSourceId:string;cadNotes:string;cadLocation?:CadLocationSource;personnel:Personnel[]};
 export type NerisData={schemaVersion:string;payload:Values;local:LocalData;setup?:ReportingSetup};

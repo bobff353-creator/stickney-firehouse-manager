@@ -1,4 +1,5 @@
 'use client';
+import {matchesChoice} from './report-tools';
 import {useId,useState} from 'react';
 import {schemas,humanLabel,officialLinks,type Json,type Values} from './model';
 import {incidentCategories,incidentTypeGuides,sectionHelp} from './guide';
@@ -7,7 +8,7 @@ const options=(schemas.TypeIncidentValue.enum||[]).map(String);
 export function IncidentPicker({value,onChange}:{value:Json|undefined;onChange:(value:Json)=>void}) {
   const [category,setCategory]=useState(''),[query,setQuery]=useState(''),id=useId();
   const selected=Array.isArray(value)?value as Values[]:[];
-  const shown=options.filter(code=>(!category||code.split('||')[0]===category)&&humanLabel(code).toLowerCase().includes(query.trim().toLowerCase().replaceAll('_',' ')));
+  const shown=options.filter(code=>(!category||code.split('||')[0]===category)&&matchesChoice(code,query));
   function toggle(code:string,checked:boolean){
     if(checked){if(selected.length<3&&!selected.some(v=>v.type===code))onChange([...selected,{type:code}]);}
     else onChange(selected.filter(v=>v.type!==code));

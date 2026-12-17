@@ -136,3 +136,35 @@ test('CAD-prefilled draft and a corrected final address persist through the vers
   assert.deepEqual(reloaded.data.local.cadLocation,source);
  }finally{await h.close();}
 });
+
+const reportTools=core('app/neris/report-tools.ts');
+
+test('review acknowledgment goes under Review and never increases the Incident count',()=>{
+ const issues=validation.validateReport(model.newReport().data);
+ assert.equal(issues.find(i=>i.path==='/local/reviewed').section,'review');
+ assert.equal(issues.find(i=>i.path==='/local/writer').section,'core');
+ assert.equal(issues.find(i=>i.path==='/base/location').section,'location');
+});
+
+test('section shortcuts follow incident types and retain recorded modules after reclassification',()=>{
+ const details=model.sections.find(s=>s.id==='details'),payload=model.newReport().data.payload;
+ assert.deepEqual(reportTools.visiblePaths(details,payload),[]);
+ payload.incident_types=[{type:'MEDICAL||ILLNESS||SICK_CASE'}];
+ payload.fire_detail={};
+ const paths=reportTools.visiblePaths(details,payload);
+ assert.deepEqual(paths,['fire_detail','medical_details']);
+ assert.deepEqual(reportTools.sectionLinks('details',paths).map(link=>link.path),['/fire_detail','/medical_details']);
+ const dispatch=reportTools.sectionLinks('dispatch',[]);
+ for(const link of dispatch)assert.ok(Object.keys(model.schemaAt(link.path.slice(1).replaceAll('/','.'))).length,link.path);
+ assert.ok(dispatch.some(link=>link.path==='/tactic_timestamps'));
+ assert.ok(dispatch.some(link=>link.path==='/dispatch/tactic_timestamps'));
+});
+
+test('choice search finds words across categories, labels and official codes',()=>{
+ const actions=model.schemas.TypeActionTacticValue.enum;
+ const find=q=>actions.filter(code=>reportTools.matchesChoice(code,q));
+ assert.deepEqual(find('incident establish'),['COMMAND_AND_CONTROL||ESTABLISH_INCIDENT_COMMAND']);
+ assert.deepEqual(find('EMERGENCY_MEDICAL_CARE||PATIENT_ASSESSMENT'),['EMERGENCY_MEDICAL_CARE||PATIENT_ASSESSMENT']);
+ assert.deepEqual(find('not-a-known-option'),[]);
+ assert.deepEqual(find('   '),actions);
+});
