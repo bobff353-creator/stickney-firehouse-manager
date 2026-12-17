@@ -80,6 +80,8 @@ async function fixture() {
       "utf8",
     ),
   );
+  await pg.exec("alter table public.inventory_equipment add item_type text default 'individual'");
+  await pg.exec(fs.readFileSync("supabase/migrations/20261217041715_kit_compartments_and_supplies.sql","utf8"));
   const query = async (sql, args = []) => (await pg.query(sql, args)).rows;
   const save = async (body, manage = true, employee = "a", department = dept) =>
     query("select firehouse.crew_save($1,$2,$3,$4,$5)", [
@@ -1107,4 +1109,31 @@ test("direct owner alone sees and acts on linked work and receives missing, repa
   } finally {
     await f.pg.close();
   }
+});
+
+test("kit expirations follow current EMS staff and Chicago dates, including separate batches",async()=>{
+ const f=await fixture();
+ try {
+  const kit='60000000-0000-4000-8000-000000000001',pouch='70000000-0000-4000-8000-000000000001',location='80000000-0000-4000-8000-000000000001';
+  await f.query("insert into public.inventory_equipment(id,department_id,apparatus_id,compartment_id,name,item_type,kit_pouches) values($1,$2,$3,$4,'Fixture case','container',$5)",[kit,dept,rig,location,JSON.stringify([{id:pouch,name:'Side'}])]);
+  const alerts=async(employee='a',department=dept,manage=false)=>(await f.query('select firehouse.kit_expirations($1,$2,$3) as result',[department,employee,manage]))[0].result;
+  assert.equal((await alerts('a',dept,true)).staffed,false);
+  await f.query("insert into firehouse.crew_group_members(department_id,group_id,employee_id) select department_id,id,'a' from firehouse.crew_groups where name='EMS'");
+  const batches=(await f.query("select jsonb_agg(jsonb_build_object('date',(now() at time zone 'America/Chicago')::date+n,'quantity',case when n=-2 then 0 else 2 end)) rows from unnest(array[-2,-1,0,30,31]) n"))[0].rows;
+  const put=(id,rows)=>f.query("update public.inventory_equipment set item_type='consumable',parent_equipment_id=$1,kit_pouch_id=$2,compartment_id=$3,supply_batches=$4 where id=$5",[kit,id,location,JSON.stringify(rows),equipment]);
+  await assert.rejects(put(kit,batches));
+  await assert.rejects(put(pouch,[{date:'',quantity:-1}]));
+  await put(pouch,[...batches,{date:'',quantity:3}]);
+  await assert.rejects(f.query("update public.inventory_equipment set kit_pouches='[]' where id=$1",[kit]));
+  const result=await alerts();
+  assert.deepEqual(result.items.map(i=>i.days),[-1,0,30]);
+  assert.equal(result.items[0].pouch,'Side');
+  assert.equal(await alerts('b'),null);assert.equal(await alerts('a',other),null);
+  assert.deepEqual((await alerts('a',other,true)).items,[]);
+  await put(pouch,[batches[4]]);
+  assert.deepEqual((await alerts()).items,[]);
+  await f.query("update firehouse.crew_groups set active=false where name='EMS'");
+  assert.equal(await alerts(),null);
+  assert.equal((await f.query("select count(*)::int n from firehouse.crew_deliveries"))[0].n,0);
+ } finally {await f.pg.close();}
 });

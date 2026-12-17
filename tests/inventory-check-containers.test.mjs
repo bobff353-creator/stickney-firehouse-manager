@@ -55,3 +55,13 @@ test('ambulance Jump Bag groups the verified pouches without rewriting their loc
  assert.equal(ambulanceJumpBagChecklist('1204','inventory'),false);
  assert.equal(checklistContainers([cuff],[],true)[0].children[0].children[0].row.id,cuff.id);
 });
+
+test('the same pouch holds equipment and supplies with independent crew results',()=>{
+ const kit={...asset('kit',null,'kit'),kit_pouches:[{id:'a',name:'Upper'}]};
+ const tools=['light','pads'].map(id=>({...asset(id,'kit'),kit_pouch_id:'a'}));
+ tools[1].item_type='consumable';
+ const [root]=checklistContainers([row('light','pass'),row('pads','pending'),row('book','pending')],[kit,...tools,asset('book','kit')]);
+ assert.deepEqual(root.children.map(p=>p.label),['Upper','Main compartment']);
+ assert.equal(root.children[0].children.length,2);
+ assert.deepEqual(containedProgress(root),{total:3,pending:2});
+});

@@ -41,6 +41,23 @@ function privateJson(value: unknown, status = 200) {
   });
 }
 
+type KitPouch = { id: string; name: string };
+function savedPouch(pouches: KitPouch[] | undefined, id: unknown) {
+  return id == null || (typeof id === "string" && pouches?.some(p => p.id === id));
+}
+function supplyData(input: unknown, required: unknown) {
+  if (!Array.isArray(input) || !input.length || input.length > 100 ||
+      !Number.isSafeInteger(required) || Number(required)<1 || Number(required)>9999999) return null;
+  const batches: { date: string; quantity: number }[] = [];
+  for (const b of input) {
+    if (!b || !Number.isSafeInteger(b.quantity) || b.quantity<0 || b.quantity>9999999 ||
+        typeof b.date !== 'string' || (b.date && (!validDrugDate(b.date) || b.date.startsWith('0000')))) return null;
+    batches.push({date:b.date,quantity:b.quantity});
+  }
+  return {item_type:'consumable', supply_batches:batches,
+    expiration_date:batches.filter(b=>b.quantity>0 && b.date).map(b=>b.date).sort()[0] || null};
+}
+
 const pageSize = 1000;
 
 async function collectPages<T>(
@@ -103,7 +120,7 @@ export async function GET(request: Request) {
         .order("sort_order"),
       collectPages((from, to) => supabase
         .from("inventory_equipment")
-        .select("id,apparatus_id,compartment_id,name,manufacturer,model,model_year,serial_number,barcode,quantity_required,equipment_category,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,purchase_date,in_service_date,expiration_date,response_type,check_fields,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role")
+        .select("id,apparatus_id,compartment_id,name,manufacturer,model,model_year,serial_number,barcode,quantity_required,equipment_category,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,kit_pouches,kit_pouch_id,supply_batches,purchase_date,in_service_date,expiration_date,response_type,check_fields,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role")
         .eq("department_id", departmentId)
         .order("item_order")
         .order("name")
@@ -630,12 +647,42 @@ export async function POST(request: Request) {
       return privateJson({ locationRequest });
     }
 
+    if (action === "kit_pouch") {
+      const {data:kit,error} = await supabase.from("inventory_equipment").select("id,item_type,kit_pouches,updated_at")
+        .eq("department_id",departmentId).eq("id",clean(body.containerId,80)).is("retired_at",null).maybeSingle();
+      if (error) throw error;
+      if (!kit || !["kit","bag","toolbox","container"].includes(kit.item_type)) return privateJson({error:"Choose a saved kit."},404);
+      const pouches: KitPouch[] = kit.kit_pouches || [];
+      const id = clean(body.pouchId,80), name = clean(body.name,81);
+      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id) ||
+          !["add","rename","remove"].includes(String(body.operation))) return privateJson({error:"Choose a valid compartment action."},400);
+      const existing = pouches.find(p=>p.id===id);
+      if (body.operation==="add" && existing?.name===name) return privateJson({equipment:kit,replayed:true});
+      if (body.expectedUpdatedAt !== (kit.updated_at??null) || Boolean(existing)!==(body.operation!=="add"))
+        return privateJson({error:"The kit changed. Refresh and review its compartments."},409);
+      if (body.operation==="remove") {
+        const {data:items,error:lookupError}=await supabase.from("inventory_equipment").select("id")
+          .eq("department_id",departmentId).eq("parent_equipment_id",kit.id).eq("kit_pouch_id",id).is("retired_at",null).limit(1);
+        if(lookupError) throw lookupError;
+        if(items?.length) return privateJson({error:"Move all items before removing this compartment."},409);
+      } else if (!name || name.length>80 || pouches.some(p=>p.id!==id && p.name.toLowerCase()===name.toLowerCase()) ||
+                 (!existing && pouches.length>=100)) return privateJson({error:"Use a unique compartment name, up to 80 characters. Each kit supports 100 compartments."},400);
+      const next = body.operation==="remove" ? pouches.filter(p=>p.id!==id) :
+        existing ? pouches.map(p=>p.id===id?{id,name}:p) : [...pouches,{id,name}];
+      const update=supabase.from("inventory_equipment").update({kit_pouches:next,updated_at:new Date().toISOString()})
+        .eq("department_id",departmentId).eq("id",kit.id).is("retired_at",null);
+      const result=await (kit.updated_at ? update.eq("updated_at",kit.updated_at) : update.is("updated_at",null)).select("*").maybeSingle();
+      if(result.error) throw result.error;
+      if(!result.data) return privateJson({error:"Refresh before changing this compartment."},409);
+      return privateJson({equipment:result.data});
+    }
+
     if (action === "manage_container_item") {
       const equipmentId=clean(body.equipmentId,80),containerId=clean(body.containerId,80),operation=clean(body.operation,20);
       if(!['add','remove','edit'].includes(operation)||!Object.hasOwn(body,'expectedUpdatedAt'))return privateJson({error:'Choose an action and refresh the saved item before editing.'},400);
       const [{data:item,error:itemError},{data:container,error:containerError}]=await Promise.all([
         supabase.from('inventory_equipment').select('*').eq('department_id',departmentId).eq('id',equipmentId).is('retired_at',null).maybeSingle(),
-        supabase.from('inventory_equipment').select('id,apparatus_id,compartment_id,item_type').eq('department_id',departmentId).eq('id',containerId).is('retired_at',null).maybeSingle(),
+        supabase.from('inventory_equipment').select('id,apparatus_id,compartment_id,item_type,kit_pouches').eq('department_id',departmentId).eq('id',containerId).is('retired_at',null).maybeSingle(),
       ]);
       if(itemError||containerError)throw itemError||containerError;
       if(!item||!container)return privateJson({error:'This active item or container was not found.'},404);
@@ -660,6 +707,16 @@ export async function POST(request: Request) {
           if(body.requiredFields!==undefined){if(!Array.isArray(body.requiredFields)||body.requiredFields.length>itemCheckFields.length||body.requiredFields.some((field:unknown)=>!itemCheckFields.some(([key])=>key===field)))return privateJson({error:'Choose valid required item fields.'},400);changes.check_fields=[...new Set(body.requiredFields)];}
         }
       }else changes.parent_equipment_id=operation==='add'?container.id:null;
+      if (operation==='remove') changes.kit_pouch_id=null;
+      else if (operation==='add' || body.pouchId!==undefined) {
+        if (!savedPouch(container.kit_pouches,body.pouchId)) return privateJson({error:'Choose a saved compartment inside this kit.'},400);
+        changes.kit_pouch_id=body.pouchId??null;
+      }
+      if (operation==='edit' && (body.batches!==undefined || item.supply_batches)) {
+        const supply=supplyData(body.batches,body.quantityRequired);
+        if (!supply) return privateJson({error:'Check each supply count and expiration date.'},400);
+        Object.assign(changes,supply);
+      }
       const update=supabase.from('inventory_equipment').update(changes).eq('department_id',departmentId).eq('id',item.id).is('retired_at',null);
       const {data:saved,error}=await (item.updated_at?update.eq('updated_at',item.updated_at):update.is('updated_at',null)).select('*').maybeSingle();
       if(error)throw error;
@@ -683,10 +740,14 @@ export async function POST(request: Request) {
         );
       }
       const parentEquipmentId=clean(body.parentEquipmentId,80)||null;
+      const supply = supplyData(body.batches,body.quantityRequired);
+      if ((body.batches!==undefined || body.itemType==='consumable') && (!supply || !parentEquipmentId || body.itemType!=='consumable'))
+        return privateJson({error:'Choose a kit and check the supply counts and dates.'},400);
+      if(body.pouchId!=null && !parentEquipmentId) return privateJson({error:'Choose the kit first.'},400);
       if(parentEquipmentId){
-        const {data:parent,error}=await supabase.from('inventory_equipment').select('id,apparatus_id,compartment_id,item_type').eq('department_id',departmentId).eq('id',parentEquipmentId).is('retired_at',null).maybeSingle();
+        const {data:parent,error}=await supabase.from('inventory_equipment').select('id,apparatus_id,compartment_id,item_type,kit_pouches').eq('department_id',departmentId).eq('id',parentEquipmentId).is('retired_at',null).maybeSingle();
         if(error)throw error;
-        if(!parent||parent.apparatus_id!==compartment.apparatus_id||parent.compartment_id!==compartmentId||!['kit','bag','toolbox','container'].includes(parent.item_type)||['kit','bag','toolbox','container'].includes(clean(body.itemType,40)))return privateJson({error:'Choose an active container in the same compartment for this individual item.'},400);
+        if(!parent||!savedPouch(parent.kit_pouches,body.pouchId)||parent.apparatus_id!==compartment.apparatus_id||parent.compartment_id!==compartmentId||!['kit','bag','toolbox','container'].includes(parent.item_type)||['kit','bag','toolbox','container'].includes(clean(body.itemType,40)))return privateJson({error:'Choose an active container in the same compartment for this individual item.'},400);
       }
       if(!(drugModes as readonly unknown[]).includes(body.responseType||'pass_fail') || (body.parentEquipmentId&&body.responseType&&body.responseType!=='pass_fail'&&Number(body.quantityRequired)>100))return privateJson({error:'Choose a valid check entry and a quantity from 1 to 100 for reading-based items.'},400);
       if(body.requiredFields!==undefined&&(!Array.isArray(body.requiredFields)||body.requiredFields.length>itemCheckFields.length||body.requiredFields.some((field:unknown)=>!itemCheckFields.some(([key])=>key===field))))return privateJson({error:'Choose valid required item fields.'},400);
@@ -718,6 +779,8 @@ export async function POST(request: Request) {
         purchase_date: clean(body.purchaseDate, 40) || null,
         in_service_date: clean(body.inServiceDate, 40) || null,
         expiration_date: expirationDate || null,
+        ...(body.pouchId!=null?{kit_pouch_id:body.pouchId}:{}),
+        ...supply,
         response_type: clean(body.responseType, 40) || "pass_fail",
         ...(body.requiredFields!==undefined?{check_fields:[...new Set(body.requiredFields)]}:{}),
         service_status: "in_service",
@@ -750,11 +813,17 @@ export async function POST(request: Request) {
         return privateJson({ error: "Move or delete the items inside this kit or container before deleting it." }, 409);
       }
       const now = new Date().toISOString();
-      const { data: deleted, error: deleteError } = await supabase
+      const deleteQuery = supabase
         .from("inventory_equipment")
         .update({ retired_at: now, retired_by: actor, retirement_reason: "Deleted from active inventory", service_status: "retired", updated_at: now })
         .eq("department_id", departmentId).eq("id", equipmentId)
-        .is("retired_at", null).select("id").maybeSingle();
+        .is("retired_at", null);
+      if (body.containerId) {
+        deleteQuery.eq("parent_equipment_id",clean(body.containerId,80));
+        if (body.expectedUpdatedAt) deleteQuery.eq("updated_at",body.expectedUpdatedAt);
+        else deleteQuery.is("updated_at",null);
+      }
+      const { data: deleted, error: deleteError } = await deleteQuery.select("id").maybeSingle();
       if (deleteError) throw deleteError;
       if (!deleted) return privateJson({ error: "This active inventory item was not found." }, 404);
       return privateJson({ deleted: deleted.id });
@@ -803,6 +872,8 @@ export async function POST(request: Request) {
       try { if (body.serviceSchedule) serviceSchedule = serviceScheduleInput(body.serviceSchedule as Record<string, unknown>); }
       catch (caught) { return privateJson({ error: caught instanceof Error ? caught.message : "Review the service schedule." }, 400); }
       if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== equipment.updated_at) return privateJson({ error: "This item changed on another screen. Reopen it before saving." }, 409);
+      if (equipment.supply_batches && (body.itemType!=='consumable' || (clean(body.expirationDate)||null)!==equipment.expiration_date))
+        return privateJson({error:'Change supply batches in the kit contents.'},400);
       const serviceStatus = clean(body.serviceStatus, 40) || "in_service";
       const retiring = serviceStatus === "retired";
       let weeklyRecurrence = equipment.weekly_recurrence || "every_week";
@@ -832,6 +903,7 @@ export async function POST(request: Request) {
         parent_equipment_id: parentEquipmentId,
         purchase_date: clean(body.purchaseDate, 40) || null,
         in_service_date: clean(body.inServiceDate, 40) || null,
+        ...(equipment.parent_equipment_id!==parentEquipmentId ? {kit_pouch_id:null} : {}),
         expiration_date: clean(body.expirationDate, 40) || null,
         response_type: clean(body.responseType, 40) || "pass_fail",
         ...(body.requiredFields!==undefined?{check_fields:[...new Set(body.requiredFields)]}:{}),

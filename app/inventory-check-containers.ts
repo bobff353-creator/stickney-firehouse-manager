@@ -42,7 +42,22 @@ export function checklistContainers(rows:InventoryRow[],equipment:InventoryRow[]
   while(ancestor){if(seen.has(ancestor)){cycle=true;break;}seen.add(ancestor);ancestor=parent.get(ancestor);}
   if(!cycle){parent.set(node,target);target.container=true;}
  }
- for(const [child,target] of parent)target.children.push(child);
+ // Group by the saved pouch without creating any extra check results.
+ const pocketsById = new Map<string,ChecklistNode>();
+ for (const [child,target] of parent) {
+  const asset=assets.get(text(child.row,'equipment_id'));
+  const kit=assets.get(text(asset,'parent_equipment_id'));
+  const pouches:unknown=kit?.kit_pouches;
+  if(!Array.isArray(pouches)||!pouches.length){target.children.push(child);continue;}
+  const pouch=pouches.find(p=>p.id===asset?.kit_pouch_id);
+  const key=target.key+':pouch:'+(pouch?.id||'main');
+  let pocket=pocketsById.get(key);
+  if(!pocket){
+    pocket={key,label:pouch?.name||'Main compartment',container:true,children:[]};
+    pocketsById.set(key,pocket);target.children.push(pocket);
+  }
+  pocket.children.push(child);
+ }
  const roots = nodes.filter(node => !parent.has(node));
  if (!groupJumpBag) return roots;
 

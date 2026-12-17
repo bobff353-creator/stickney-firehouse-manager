@@ -194,6 +194,18 @@ export default function CrewGroups({
         </p>
       )}
       {preview && <p className="cg-callout">Member preview is read-only.</p>}
+      {data.kitAlerts && (data.kitAlerts.items.length > 0 || !data.kitAlerts.staffed) && (
+        <details className="cg-callout" open>
+          <summary>EMS · Kit expirations ({data.kitAlerts.items.length})</summary>
+          {!data.kitAlerts.staffed && <p role="alert">No current employees belong to an active group covering EMS. Assign members in Groups.</p>}
+          <p>Expired or due in the next 30 days. Refresh after restocking.</p>
+          {data.kitAlerts.items.map((item,index) => <p key={item.id + '-' + index}>
+            <strong>{item.days < 0 ? "Expired" : item.days === 0 ? "Expires today" : "Expires soon"} · {item.expires} · {item.name}</strong>
+            {item.quantity !== null && <> · Qty {item.quantity}</>}<br/>
+            {[item.rig, item.location, item.kit, item.pouch].filter(Boolean).join(" › ")}
+          </p>)}
+        </details>
+      )}
       <nav aria-label="Group sections">
         {(personal || !data.canManage
           ? [
