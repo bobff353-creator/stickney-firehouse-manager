@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 
-const migration=readFileSync("supabase/migrations/20261217173451_daily_medication_deduplication.sql","utf8");
+const prior=readFileSync("supabase/migrations/20261217174345_daily_medication_deduplication_1205_1207.sql","utf8");
+const migration=readFileSync("supabase/migrations/20261217180550_schedule_1201_drug_inventory.sql","utf8");
 test("Daily de-duplication requires matching active medication records and retains bag items and history",async()=>{
   const pg=new PGlite();
   try{
@@ -34,11 +35,31 @@ test("Daily de-duplication requires matching active medication records and retai
       create table inventory_check_items as select id as equipment_id,'pending'::text as result from inventory_equipment;
     `);
     const count=async condition=>(await pg.query("select count(*)::int n from inventory_equipment e join departments d on d.id=e.department_id where "+condition)).rows[0].n;
-    await pg.exec("update inventory_equipment set retired_at=now() where name='Atrovent'");
+    const schedule=async rig=>(await pg.query(
+      "select day_of_week,start_time,end_time,active,feeds_daily_duties,feeds_operations_board,require_officer_signoff from inventory_inspection_schedules s join departments d on d.id=s.department_id join inventory_apparatus_profiles a on a.id=s.apparatus_id and a.department_id=d.id where d.slug='stickney-fire-department' and a.name=$1 and check_type='drug' order by day_of_week",[rig])).rows;
+    const drugs=async()=>(await pg.query("select * from inventory_equipment where 'drug'=any(check_types) order by id")).rows;
+    const history=async()=>(await pg.query("select * from inventory_check_items order by equipment_id")).rows;
+    const before=await drugs(), reports=await history(), source=await schedule("1203");
+    await pg.exec(prior);
+    assert.equal(await count("updated_at is not null"),2);
+    await pg.exec("update inventory_inspection_schedules set active=false where day_of_week=0");
+    await assert.rejects(pg.exec(migration),/1203/);
+    assert.deepEqual(await schedule("1201"),[]);
+    await pg.exec("update inventory_inspection_schedules set active=true");
+    await pg.exec("update inventory_equipment set retired_at=now() where name='Atrovent - verify quantity and expiration'");
     await assert.rejects(pg.exec(migration),/1201/);
-    assert.equal(await count('updated_at is not null'),0);
+    assert.deepEqual(await schedule("1201"),[]);
+    assert.equal(await count('updated_at is not null'),2);
     await pg.exec("update inventory_equipment set retired_at=null");
     await pg.exec(migration);
+    assert.equal(source.length,7);
+    assert.deepEqual(await schedule("1201"),source);
+    assert.deepEqual(await schedule("1203"),source);
+    assert.deepEqual(await drugs(),before);
+    assert.deepEqual(await history(),reports);
+    await assert.rejects(pg.exec(migration),/already has/);
+    assert.deepEqual(await schedule("1201"),source);
+    assert.equal((await pg.query("select count(*)::int n from inventory_inspection_schedules s join departments d on s.department_id=d.id where d.slug='other' and created_by is not null")).rows[0].n,0);
     assert.equal(await count("slug='other' and updated_at is not null"),0);
     assert.equal(await count("slug='stickney-fire-department' and 'daily'=any(check_types)"),2);
     assert.equal(await count("slug='stickney-fire-department' and 'drug'=any(check_types)"),32);
