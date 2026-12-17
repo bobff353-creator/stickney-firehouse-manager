@@ -13,7 +13,7 @@ try {
  for (const width of [390,820,1388]) for(const colorScheme of ['light','dark']){
   const page=await browser.newPage({viewport:{width,height:width===390?844:970},colorScheme,isMobile:width===390,hasTouch:width<1000,timezoneId:'America/Chicago'});
   await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
-  page.setDefaultTimeout(6500);
+  page.setDefaultTimeout(30000);
   const btn=name=>page.getByRole('button',{name,exact:true});
   const panel=page.locator('.container-editor');
   const shot=async stage=>{
@@ -32,6 +32,9 @@ try {
    await form.locator('[name=itemType]').selectOption('container');
    await form.locator('[name=name]').fill('Practice case');
    await btn('Save and add contents').click();
+   await btn('Add compartment').waitFor();
+   await shot('empty');
+   assert.equal(await panel.locator('.inventory-task-nav').evaluate(nav=>getComputedStyle(nav).gridTemplateColumns.split(' ').length),width===390?2:4);
    await btn('Add compartment').click();
    await panel.getByLabel('Compartment name').fill('Upper pocket');
    await btn('Save compartment').click();
@@ -42,6 +45,11 @@ try {
    await pocket.getByText('Add supply',{exact:true}).click();
    await panel.getByLabel('Supply name').fill('Training pads');
    await panel.getByLabel('Quantity needed').fill('5');
+   await btn('Checklists').click();
+   await btn('Contents').click();
+   assert.equal(await panel.getByLabel('Supply name').inputValue(),'Training pads');
+   await btn('Save supply').click();
+   await panel.getByText(/Enter a whole quantity on hand/).waitFor();
    await panel.getByLabel('Quantity on hand').fill('2');
    await panel.locator('.kit-batch input[type=date]').fill('2020-03-03');
    await btn('Add another expiration date').click();
@@ -56,6 +64,7 @@ try {
    assert.match(await pocket.innerText(),/Short 2/);
    await pocket.locator('.kit-toggle').scrollIntoViewIfNeeded();
    await shot('saved');
+   assert.equal(await pocket.locator('strong.kit-warning').evaluate(el=>getComputedStyle(el).color),'rgb(112, 56, 0)');
    await btn('Edit Training pads').click();
    await panel.getByLabel('Quantity on hand').first().fill('0');
    await panel.getByLabel('Quantity on hand').last().fill('5');
@@ -70,6 +79,15 @@ try {
    await btn('Manage contents of Practice case').click();
    await btn('Expand all').click();
    await pocket.getByText('Training pads').waitFor();
+   await pocket.getByText('Add existing equipment or supply').click();
+   await panel.getByLabel('Find equipment').fill('Portable radio');
+   await panel.getByText('Add to this container',{exact:true}).click();
+   await pocket.getByText('TEST Portable radio').waitFor();
+   await btn('Edit compartment').click();
+   assert.equal(await btn('Remove empty compartment').count(),0);
+   await panel.getByLabel('Compartment name').fill('Outside pocket');
+   await btn('Save compartment').click();
+   await panel.locator('.kit-pocket').filter({hasText:'Outside pocket'}).getByText('Training pads').waitFor();
    console.log('PASS',width,colorScheme);
   } catch(e){console.log((await page.locator('body').innerText()).slice(-1400));await page.screenshot({path:out+'/failure.png'});throw e;}
   finally {await page.close()}

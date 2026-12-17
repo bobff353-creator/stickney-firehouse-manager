@@ -123,10 +123,10 @@
 .inventory-watchline .equipment-editor .inventory-container-contents { padding:16px; margin:16px 0; border:1px solid var(--crew-line); border-radius:12px; color:var(--crew-ink); background:var(--crew-soft); }
 .inventory-watchline .equipment-editor .inventory-container-contents button { padding:10px 14px; border:1px solid var(--crew-line); border-radius:9px; background:var(--crew-card); color:var(--crew-ink); font-weight:700; }
 .inventory-watchline .equipment-editor .inventory-container-contents :is(input,select) { padding:10px; border:1px solid var(--crew-line); border-radius:8px; background:var(--crew-card); color:var(--crew-ink); }
-.inventory-ops .container-editor > .inventory-task-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+.inventory-app-shell.inventory-admin-flow .inventory-ops .container-editor > .inventory-task-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:10px 0; }
 .inventory-watchline .container-editor .inventory-container-contents { margin-top:8px; }
 @media (max-width:700px) {
-  .inventory-ops .container-editor > .inventory-task-nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .inventory-app-shell.inventory-admin-flow .inventory-ops .container-editor > .inventory-task-nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 
 /* Keep the SCBA editor's surfaces and labels on the same theme palette. */
@@ -192,7 +192,7 @@
 }
 .kit-toggle span:first-child { flex:1 1 140px; }
 .kit-toggle span:last-child { font-size:22px; }
-.inventory-watchline .kit-warning { background:#fff1cc; color:#703800; border-radius:6px; padding:5px 9px; width:fit-content; font-size:14px; }
+.inventory-app-shell.inventory-watchline .inventory-ops .kit-warning { background:#fff1cc !important; color:#703800 !important; -webkit-text-fill-color:#703800 !important; border-radius:6px; padding:5px 9px; width:fit-content; font-size:14px; }
 .inventory-watchline .equipment-editor .inventory-container-contents button.kit-primary { color:white; background:#096353; border-color:#096353; }
 .inventory-watchline .equipment-editor .inventory-container-contents button.kit-primary:disabled { background:var(--crew-soft); color:var(--crew-muted); border-color:var(--crew-line); }
 @media(max-width:600px){

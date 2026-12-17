@@ -2102,7 +2102,7 @@ export default function InventoryOperations({
               const savedKit = savedEquipment.current.find(row=>row.id===id);
               if (savedKit) {
                 setSetupEntry({rig:selectedApparatusId,compartment:entryLocation,parent:"",kind:"individual"});
-                if(setupSection==="equipment") changeBuilderTask("kits");
+                if(setupSection==="equipment") setBuilderTask("kits");
                 openEquipmentEditor(savedKit,"contents");
                 return;
               }
