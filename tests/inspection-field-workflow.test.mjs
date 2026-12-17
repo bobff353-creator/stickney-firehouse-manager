@@ -42,7 +42,8 @@ test('hydrant references use valid saved coordinates, stable distance order and 
 });
 async function harness(){
  const pg=new PGlite();await pg.exec(`CREATE SCHEMA firehouse;SET search_path=firehouse;CREATE ROLE anon;CREATE ROLE authenticated;
- CREATE TABLE field_preplans(id text primary key,business_name text,address text,updated_at text,updated_by text,latitude float,longitude float,access_info text,knox_box text,fdc text,alarm_system text,sprinkler_system text);
+ CREATE TABLE arrival_preplan_records(kind text,id text,parent_id text,revision integer,payload text,created_by text,updated_at text,primary key(kind,id));
+ CREATE TABLE field_preplans(id text primary key,publication_status text default 'published',business_name text,address text,updated_at text,updated_by text,latitude float,longitude float,access_info text,knox_box text,fdc text,alarm_system text,sprinkler_system text);
  CREATE TABLE system_meta(key text primary key,value text,updated_at text);`);
  await pg.exec(readFileSync('supabase/migrations/20260925032225_fire_inspections_private_pilot.sql','utf8').split('CREATE OR REPLACE FUNCTION')[0]);
  await pg.exec(readFileSync('supabase/migrations/20260925104123_inspection_reports_codes_and_evidence.sql','utf8'));
@@ -77,3 +78,32 @@ test('newer inspection or preplan is protected and a receipt failure rolls back 
  }finally{await h.close();}});
 
 function trainingModules(overrides={}){return baseTrainingModules({...nativeOwnerAccessOverrides(overrides),...overrides});}
+
+test('preplan reviewers receive only selected saved fields once without replacing a working copy or published data',async()=>{
+ const h=await harness();
+ try{
+  await h.pg.query("insert into arrival_preplan_records(kind,id,revision,payload) values ('plan','fictional-property',3,'original')");
+  const body={...h.body,fields:undefined,mode:'review',reviewFields:h.body.fields};
+  assert.equal((await h.api.POST(h.request({...body,mode:undefined}))).status,400);
+  const notes=async()=>(await h.pg.query("select parent_id,payload from arrival_preplan_records where kind='observation'")).rows;
+  assert.equal((await h.api.POST(h.request(h.body))).status,409);
+  assert.equal((await h.api.POST(h.request({...body,version:0}))).status,409);
+  h.setPermission(false);assert.equal((await h.api.POST(h.request(body))).status,403);h.setPermission(true);
+  assert.equal((await h.api.POST(h.request(body,'other'))).status,404);
+  assert.equal((await h.api.POST(h.request({...body,expectedValues:{knoxBox:'wrong'}}))).status,409);
+  h.fail();assert.equal((await h.api.POST(h.request(body))).status,503);
+  assert.equal((await notes()).length,0);
+  const first=await h.api.POST(h.request({...body,propertyId:'wrong',text:'ignored'}));
+  assert.equal(first.status,200,await first.clone().text());assert.ok((await first.json()).receipt.queuedAt);
+  assert.equal((await (await h.api.POST(h.request(body))).json()).replayed,true);
+  const rows=await notes();assert.equal(rows.length,1);assert.equal(rows[0].parent_id,'fictional-property');
+  const note=JSON.parse(rows[0].payload);assert.equal(note.planId,'fictional-property');assert.equal(note.state,'unreviewed');
+  assert.match(note.text,/Test east door/);assert.doesNotMatch(note.text,/Test north wall|ignored/);
+  assert.equal((await h.api.POST(h.request({...body,reviewFields:['fdc','knoxBox'],expectedValues:{...body.expectedValues,fdc:'Old FDC'}}))).status,200);
+  assert.equal((await notes()).length,2);
+  assert.equal((await h.pg.query("select payload from arrival_preplan_records where kind='plan'")).rows[0].payload,'original');
+  assert.equal((await h.pg.query("select knox_box from field_preplans")).rows[0].knox_box,'Old Knox');
+  await h.pg.query("update field_preplans set publication_status='archived'");
+  assert.equal((await h.api.POST(h.request({...body,reviewFields:['fdc'],expectedValues:{fdc:'Old FDC'}}))).status,404);
+ }finally{await h.close();}
+});

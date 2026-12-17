@@ -40,6 +40,7 @@ import { Pill, Field } from "./ui";
 import { downloadJson, saveOffline } from "../lib/device";
 import {preplanDetailDestination} from '../lib/edit-navigation';
 export default function RecordView({
+  inspectionPilot = false,
   record,
   userId,
   review = false,
@@ -56,6 +57,7 @@ export default function RecordView({
   onUpdate,
   onToast,
 }: {
+  inspectionPilot?: boolean;
   record: PlanRecord;
   userId: string | null;
   review?: boolean;
@@ -171,6 +173,7 @@ export default function RecordView({
         <button className="btn ghost" onClick={onBack}>
           <ArrowLeft size={17} /> {backLabel}
         </button>
+        {inspectionPilot&&!demo&&<a className="btn" target="_blank" rel="noopener noreferrer" href={'/?display=portal&page=fire-inspections&inspectionProperty='+encodeURIComponent(record.id)}>Property inspections ↗</a>}
         <button type="button" className="btn" aria-expanded={more} onClick={()=>setMore(!more)}>{more?"Close tools":"More"}</button>
       </div>
       {more&&<div className="crew-buttons crew-more">

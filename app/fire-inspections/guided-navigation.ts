@@ -15,5 +15,18 @@ export function checkpointGaps(c:InspectionCheck){const gaps:string[]=[];
  if(c.result==='Not inspected'&&!c.observation.trim())gaps.push('Reason not inspected');
  return gaps;
 }
+// An answer can make the current item disappear from the filtered results.
+// Walk the original order but only stop on remaining matches.
+export function nextMatchingCheck(checks:InspectionCheck[], visible:InspectionCheck[], id:string, direction:-1|1){
+ const matches=new Set(visible.map(check=>check.id));
+ const index=checks.findIndex(check=>check.id===id);
+ if(index<0)return direction===1?visible[0]?.id??'':'';
+ for(let i=index+direction;i>=0&&i<checks.length;i+=direction){
+  if(matches.has(checks[i].id))return checks[i].id;
+ }
+ return '';
+}
+export type WalkthroughPosition={id:string;filter:WalkthroughFilter;section:string;query:string;list:boolean};
+
 /** A checklist change cannot detach an existing signed image fingerprint. */
 export function retainPhotographedChecks(current:InspectionCheck[],replacement:InspectionCheck[],manifest:{checkId:string}[]){const protectedIds=new Set(manifest.map(photo=>photo.checkId).filter(Boolean)),originals=new Map(current.filter(check=>protectedIds.has(check.id)).map(check=>[check.id,check]));const result=replacement.map(check=>originals.get(check.id)??check),seen=new Set(result.map(check=>check.id));for(const [id,check]of originals)if(!seen.has(id)){result.push(check);seen.add(id);}if(result.length>200)throw Error('This change would exceed 200 checkpoints while preserving existing photo evidence. Keep this visit’s checklist and use a separate inspection for the additional scope.');return result;}

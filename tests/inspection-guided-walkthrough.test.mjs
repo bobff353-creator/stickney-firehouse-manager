@@ -86,3 +86,19 @@ test('native date input events immediately commit due and corrected dates for ea
   input.props.onInput({currentTarget:{value:''}});assert.deepEqual(updates.pop(),{id:'date-occurrence',patch:{[key]:''}});
  }
 });
+
+test('after a result changes, Next and Previous respect remaining matches on either side',()=>{
+ const rows=[checkpoint('a'),checkpoint('b','Acceptable'),checkpoint('c','Acceptable'),checkpoint('d','Acceptable'),checkpoint('e'),checkpoint('f','Not checked',{section:'Other'})];
+ const filtered=navigation.walkthroughChecks(rows,{filter:'Unanswered',section:'Egress'});
+ assert.equal(navigation.nextMatchingCheck(rows,filtered,'c',1),'e');
+ assert.equal(navigation.nextMatchingCheck(rows,filtered,'c',-1),'a');
+ assert.equal(navigation.nextMatchingCheck(rows,filtered,'e',1),'');
+ assert.equal(navigation.nextMatchingCheck(rows,[],'a',1),'');
+});
+test('restoring a filtered section resumes the right occurrence and keeps results independent',()=>{
+ const resume={id:'west:2',section:'Egress',filter:'Findings',query:'room 2',list:true};
+ const html=renderToStaticMarkup(React.createElement(GuidedChecklist,{...props,resume,onFinding:()=>''}));
+ assert.match(html,/QA west:2<\/h3>/);assert.match(html,/2\/3 answered/);
+ assert.match(html,/Add finding/);assert.match(html,/One question at a time/);
+ assert.doesNotMatch(html,/QA equipment/);
+});

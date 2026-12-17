@@ -72,7 +72,7 @@ const nav = [
   { key: "review", label: "Review queue", icon: ClipboardCheck },
   { key: "offline", label: "Offline library", icon: ArrowDownToLine },
 ];
-export default function Workspace({ user, readOnly = false,onNavigate }: { user: User; readOnly?: boolean;onNavigate?:(page:"Fire Inspections")=>void }) {
+export default function Workspace({ user, readOnly = false,inspectionPilot=false }: { user: User; readOnly?: boolean;inspectionPilot?:boolean }) {
   const access=useArrivalAccess();
   const canSetup = !readOnly && access.has("field_preplans.manage_settings");
   const canImport = canSetup && access.has("field_preplans.edit");
@@ -121,7 +121,16 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
   const [deviceError, setDeviceError] = useState("");
   useUnsavedWork(Boolean(draft||capture),importBusy);
   const prefix = "stickney-arrival-draft-" + (user?.id || "guest") + "-";
-  useEffect(()=>{if(initialRoute.current||!records.length)return;initialRoute.current=true;const id=new URLSearchParams(window.location.search).get('preplan');const record=records.find(row=>row.id===id);if(record)setCurrent(record);},[records]);
+  const [missingPlan,setMissingPlan]=useState(false);
+  useEffect(()=>{
+    if(initialRoute.current||loading||loadError)return;
+    initialRoute.current=true;
+    const id=new URLSearchParams(window.location.search).get('preplan');
+    if(!id)return;
+    const record=records.find(row=>row.id===id);
+    if(record)setCurrent(record);
+    else setMissingPlan(true);
+  },[records,loading,loadError]);
   useEffect(()=>{if(current&&user&&current.id!=="example")remember(user.id,current.id)},[current,user]);
   const notify = useCallback((s: string) => {
     setToast(s);
@@ -440,12 +449,13 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
             <button className={page==="overview"&&!current?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("overview")}><MapPin size={18}/>Map</button>
             <button className={(page==="preplans"||page==="review"||!!current)?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("preplans")}><Building2 size={18}/>Preplans</button>
             <button className={page==="hydrants"?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("hydrants")}><HydrantIcon size={18}/>Hydrants</button>
-            <button disabled={!!draft||importBusy} onClick={()=>onNavigate?.("Fire Inspections")}><ClipboardCheck size={18}/>Inspections</button>
+            {inspectionPilot&&<a className="btn" target="_blank" rel="noopener noreferrer" href="/?display=portal&page=fire-inspections"><ClipboardCheck size={18}/>Inspections ↗</a>}
           </nav>
           <button className="sfm-admin" disabled={!!draft||importBusy} onClick={()=>navigate("settings")}><Settings size={18}/><span>Tools</span></button>
         </header>}
         {!draft&&!current&&["settings","observations","offline","imports","setup"].includes(page)&&<nav className="sfm-secondary-nav" aria-label="Preplan tools">{[...nav.filter(n=>["observations","offline","review"].includes(n.key)),{key:"setup",label:"Preplan setup",icon:Settings},...(canImport?[{key:"imports",label:"Data & imports",icon:FolderOpen}]:[])].map(n=><button className="btn" key={n.key} aria-pressed={page===n.key} disabled={importBusy} onClick={()=>navigate(n.key)}><n.icon size={18}/>{n.label}</button>)}</nav>}
         <main id="main" className={draft ? "main editor-main" : "main"}>
+          {missingPlan&&!draft&&!current&&<div role="alert" className="panel">The linked preplan is unavailable. Check the address and your access before choosing a different building. <button className="btn" onClick={()=>{setMissingPlan(false);navigate('preplans');}}>Browse preplans</button></div>}
           {draft ? (
             <DraftEditor
               key={draft.id}
@@ -463,6 +473,7 @@ export default function Workspace({ user, readOnly = false,onNavigate }: { user:
           ) : current ? (
             <RecordView
               key={current.id + (reviewMode ? "-review" : "-brief")}
+              inspectionPilot={inspectionPilot&&!!current.working.imported?.recordId&&current.working.imported.recordId==="native-"+current.id}
               record={current}
               userId={user?.id || null}
               review={reviewMode}
