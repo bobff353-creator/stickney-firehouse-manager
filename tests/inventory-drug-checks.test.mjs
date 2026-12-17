@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
-import {drugErrors,drugIssues,drugResponse,drugSchema,drugSummary,emptyDrugResponse} from '../app/inventory-drug-model.ts';
+import {typedExpiration,validDrugDate,drugErrors,drugIssues,drugResponse,drugSchema,drugSummary,emptyDrugResponse} from '../app/inventory-drug-model.ts';
 
 const migration=await readFile(new URL('../supabase/migrations/20261101025458_daily_drug_inventory_checks.sql',import.meta.url),'utf8');
 const atomic=await readFile(new URL('../supabase/migrations/20260908033045_inventory_atomic_item_result.sql',import.meta.url),'utf8');
@@ -115,4 +115,14 @@ test('quantity two requires two separate dates, PSI and fill readings; snapshots
  assert.equal((await pg.query('SELECT drug_schema FROM inventory_check_items WHERE id=$1',[newItem])).rows[0].drug_schema,initial.drug_schema);
  const unknown={...response,pressures:['unknown','800'],notes:'Unable to read first label'};await assert.rejects(persist(unknown,saved.drug_response_version),/Attach a photo/);
  const legacyRow=(await pg.query('SELECT * FROM inventory_check_items WHERE id=$1',[legacy])).rows[0];assert.equal(legacyRow.drug_schema,null);assert.equal(legacyRow.notes,'Original observation');
+});
+
+test('expiration typing accepts full US dates or ISO and never supplies an omitted day',()=>{
+ for(const [input,iso] of [['02/29/2028','2028-02-29'],['02012030','2030-02-01'],['5/7/2028','2028-05-07'],['2029-11-05','2029-11-05']]){
+   assert.equal(typedExpiration(input),iso);
+ }
+ for(const input of ['02/29/2027','04/31/2028','02/2029','12/31/29','202801','13/05/2029','unknown']){
+   assert.equal(validDrugDate(typedExpiration(input)),false);
+   assert.notEqual(typedExpiration(input),'unknown');
+ }
 });

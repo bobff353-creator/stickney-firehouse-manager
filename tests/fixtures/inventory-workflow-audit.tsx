@@ -61,7 +61,20 @@ const equipment=[
 ];
 const template={id:'fixture-template',apparatus_id:rig.id,active:true,pack_positions:['Officer seat'],include_rit:true,spare_bottle_count:1};
 const initial={configured:true,apparatus:[rig,{...rig,id:'fixture-ambulance',name:'TEST ONLY Ambulance',asset_type:'ambulance'}],compartments:[cabinet],equipment,retiredEquipment:[],checks:[],checkItems:[],exceptions:[],workOrders:[],workOrderDocuments:[],inspectionSchedules:[],stock:[{id:'fixture-stock',name:'TEST Gloves',unit:'boxes',par_level:5,reorder_point:2,lot_id:'fixture-lot',quantity_on_hand:2,lot_number:'TEST-LOT'}],restockRequests:[],locationChanges:[],scbaTemplates:[template],scbaEntries:[],photos:[],hotspots:[]};
+const drugAudit = new URLSearchParams(location.search).has('drug-check');
 const data:any=JSON.parse(sessionStorage.getItem(key)||JSON.stringify(initial));
+if (drugAudit && !data.checks.length) {
+  const check={id:'fixture-drug',apparatus_id:rig.id,check_type:'drug',status:'in_progress',started_at:new Date().toISOString(),started_by:'Fixture'};
+  data.checks.push(check);
+  for (const [index,quantity] of [1,2,1].entries()) {
+    const name='Demo medication '+(index+1)+' - verify quantity and expiration';
+    const location='Training engine · Medication - Jump Bag';
+    const entry={...base,id:'fixture-med-'+index,compartment_label:location,name,quantity_required:quantity,check_types:['drug'],response_type:'medication',item_order:index};
+    data.equipment.push(entry);
+    data.checkItems.push({...entry,id:'fixture-drug-'+index,check_id:check.id,equipment_id:entry.id,equipment_name:name,result:'pending',
+      drug_schema:JSON.stringify({version:1,title:name,location,mode:'medication',expectedQuantity:quantity})});
+  }
+}
 if (compartmentAudit) data.compartments.push({ ...cabinet, id: 'fixture-ambulance-cabinet', apparatus_id: 'fixture-ambulance', label: 'Ambulance supply cabinet' });
 if(containerAudit && !data.equipment.some((item:any)=>item.id==='fixture-toolbox')){
  data.compartments.push({...cabinet,id:'fixture-rear',label:'Rear compartment'});
@@ -296,4 +309,4 @@ createRoot(document.getElementById('root')!).render(<><aside style={{padding:8,b
 <button onClick={()=>{revision++;data.equipment[1].name=`TEST Portable radio revision ${revision}`;refreshFixture();}}>Change saved fixture</button>
 <button onClick={()=>{nextReadStatus=503;refreshFixture();}}>Fail next refresh test</button>
 <button onClick={()=>{nextReadStatus=403;refreshFixture();}}>Deny next refresh test</button></div>}
-</aside>{performanceAudit?<main className="inventory-app-shell inventory-portal-refresh"><section className="page"><InventoryOperations view="check" initialApparatusId={rig.id} initialCheckType="daily" onSetup={()=>{}} canCheck canSetup canManageRepairs onRecords={receiveRecords}/></section></main>:<Inventory departmentId="fixture" departmentName="FICTIONAL TEST DEPARTMENT" initialView={inventoryWorkspaceView(new URLSearchParams(location.search).get("view"))} initialEquipmentId={new URLSearchParams(location.search).get('equipment')||''} permissions={admin?['inventory.check','inventory.repairs.manage','inventory.setup.manage']:['inventory.check']}/>}</>);
+</aside>{performanceAudit?<main className="inventory-app-shell inventory-portal-refresh"><section className="page"><InventoryOperations view="check" initialApparatusId={rig.id} initialCheckType="daily" onSetup={()=>{}} canCheck canSetup canManageRepairs onRecords={receiveRecords}/></section></main>:<Inventory initialApparatusId={drugAudit?rig.id:undefined} initialCheckType={drugAudit?"drug":undefined} initialResumeId={drugAudit?"fixture-drug":undefined} departmentId="fixture" departmentName="FICTIONAL TEST DEPARTMENT" initialView={inventoryWorkspaceView(new URLSearchParams(location.search).get("view"))} initialEquipmentId={new URLSearchParams(location.search).get('equipment')||''} permissions={admin?['inventory.check','inventory.repairs.manage','inventory.setup.manage']:['inventory.check']}/>}</>);
