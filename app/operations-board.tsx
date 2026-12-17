@@ -278,6 +278,11 @@ export default function OperationsBoard({ device, deviceWarning, onScreenHealth,
   }, [playAlert, stationBoard, tvUnit]);
   const liveConnected = useOperationalUpdates({ scope: 'board', sections: ['dashboard', 'duties', 'fleet'], refresh: load, fallbackMs: 30_000, nextChangeAt, readFailed: Boolean(error) || !data });
   useEffect(() => { onNewActiveCallRef.current = onNewActiveCall; }, [onNewActiveCall]);
+  useEffect(() => {
+    const refresh = () => { void load(['dashboard']); };
+    window.addEventListener("firehouse:check-repair",refresh);
+    return () => window.removeEventListener("firehouse:check-repair",refresh);
+  },[load]);
   useEffect(() => onOperationalPush(() => void load(['dashboard'])), [load]);
   useEffect(() => { const timer = window.setTimeout(() => { if(tvTone){alertEnabledRef.current=tvTone!=='silent';if(tvTone!=='silent')alertToneRef.current=tvTone;setAlertEnabled(alertEnabledRef.current);return;} const storedTone = window.localStorage.getItem("stickney-call-alert-tone") || ""; const selectedTone = alertToneIds.has(storedTone) ? storedTone as AlertTone : "minitor-two-tone"; const enabled = window.localStorage.getItem("stickney-call-alert-enabled") === "true"; setAlertTone(selectedTone); setAlertEnabled(enabled); alertToneRef.current = selectedTone; alertEnabledRef.current = enabled; }, 0); return () => window.clearTimeout(timer); }, [tvTone]);
   useEffect(() => {

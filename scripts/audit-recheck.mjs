@@ -34,7 +34,7 @@ try{
       await text("Check alerts for handoff (4) · Review and fix").click();
       const links=[];
       for(const entry of signout){
-        const card=page.locator("div").filter({has:page.getByText(entry.item,{exact:true})}).filter({has:page.getByText("How to clear · Recheck",{exact:true})}).last();
+        const card=page.locator("div").filter({has:page.getByText(entry.item,{exact:true})}).filter({has:page.getByText("How to clear · Recheck or write up",{exact:true})}).last();
         await card.locator("summary").click();
         const link=card.locator("a[href*='recheck=']");
         await link.waitFor();
@@ -48,6 +48,25 @@ try{
       }
       await text("Check alerts for handoff (4) · Review and fix").scrollIntoViewIfNeeded();
       await shot("log");
+      await page.getByText("How to clear · Recheck or write up",{exact:true}).nth(signout.findIndex(a=>a.recheck.type==="weekly")).click();
+      await click("Still broken · Send to Repairs");
+      const dialog=page.getByRole("dialog",{name:"Write up equipment issue"});
+      await dialog.waitFor();
+      await click("Save to work order");
+      await dialog.getByRole("alert").waitFor();
+      const note=dialog.getByRole("textbox");
+      await note.fill("Switch still fails after changing battery");
+      await page.evaluate(()=>sessionStorage.setItem("demo-save-fail","1"));
+      await click("Save to work order");
+      await dialog.getByText(/Work order not confirmed/).waitFor();
+      assert.equal(await note.inputValue(),"Switch still fails after changing battery");
+      await shot("write-up");
+      await page.evaluate(()=>sessionStorage.removeItem("demo-save-fail"));
+      await click("Save to work order");
+      await page.getByText(/note was added to the existing work order/).waitFor();
+      await click("Done");
+      await page.getByText(/Check alerts for handoff .3/).waitFor();
+      assert.equal(await text(signout.find(a=>a.recheck.type==="weekly").item).count(),0);
       await page.evaluate(()=>sessionStorage.setItem("demo-fail","1"));
       await click("Refresh alerts");
       await page.getByText(/Check alerts unavailable/).waitFor();
@@ -102,10 +121,16 @@ try{
       await page.getByLabel("Show section").selectOption("equipment");
       for(const entry of board)await text(entry.item).waitFor();
       assert.equal(await page.getByText(/Practice medication/).count(),0);
-      await page.getByText("How to clear · Recheck",{exact:true}).first().click();
+      await page.getByText("How to clear · Recheck or write up",{exact:true}).first().click();
       await page.getByText(/Alert below 4100 PSI/).waitFor();
       await page.getByText(/Alert below 4100 PSI/).evaluate(el=>el.scrollIntoView({block:"center"}));
       await shot("board");
+      await click("Still a problem · Send to Repairs");
+      await dialog.getByRole("textbox").fill("Needs a replacement");
+      await click("Save work order");
+      await page.getByText(/Work order saved. The check alert/).waitFor();
+      await click("Done");
+      await text(board.find(a=>a.recheck.type==="air_pack").item).waitFor({state:"hidden"});
       console.log(width,colorScheme,"passed");
     } catch(error) {
       console.log((await page.locator("body").innerText()).slice(0,1000));

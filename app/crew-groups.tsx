@@ -92,6 +92,11 @@ export default function CrewGroups({
     }
   }, []);
   useEffect(() => {
+    const refresh = () => { void load(); };
+    window.addEventListener("firehouse:check-repair",refresh);
+    return () => window.removeEventListener("firehouse:check-repair",refresh);
+  },[load]);
+  useEffect(() => {
     const start = setTimeout(() => void load(), 0);
     return () => clearTimeout(start);
   }, [load]);

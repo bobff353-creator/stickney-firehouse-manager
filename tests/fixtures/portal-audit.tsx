@@ -205,6 +205,19 @@ let fixtureKeyRevision=0;
 window.fetch = async (input, init) => {
   const url = new URL(String(input), location.origin);
   const method = init?.method ?? "GET";
+  if(params.has("alert-audit") && method==="POST" && url.pathname==="/api/check-alerts/repair"){
+    if(sessionStorage.getItem("demo-save-fail"))return Response.json({error:"Work order not confirmed. Retry with the same note."},{status:503});
+    const body=JSON.parse(String(init?.body));
+    const entries=JSON.parse(sessionStorage.getItem("demo-log")||"[]");
+    const match=entries.find((row: {recheck:{row:string}})=>row.recheck.row===body.row);
+    if(!match||!body.note?.trim())return Response.json({error:"Changed alert"},{status:409});
+    const keep=(row:{recheck:{row:string}})=>row.recheck.row!==body.row;
+    sessionStorage.setItem("demo-log",JSON.stringify(entries.filter(keep)));
+    const remaining=JSON.parse(sessionStorage.getItem("demo-board")||"[]").filter(keep);
+    sessionStorage.setItem("demo-board",JSON.stringify(remaining));
+    Object.assign(briefing,{equipmentIssues:remaining});
+    return Response.json({workOrderId:match.recheck.repair||"test-order",reused:!!match.recheck.repair});
+  }
   if (url.pathname==="/api/check-alerts" && url.searchParams.get("view")==="signout") {
     if(params.has("alert-audit") && sessionStorage.getItem("demo-fail"))return Response.json({error:"Unavailable"},{status:503});
     return Response.json(params.has("alert-audit") ? JSON.parse(sessionStorage.getItem("demo-log")||"[]") : []);

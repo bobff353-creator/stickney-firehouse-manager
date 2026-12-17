@@ -123,7 +123,7 @@ export default function StationBoard(p:Props){
   const training={romeoville:classPages(p.providers.romeoville.courses,today),nipsta:classPages(p.providers.nipsta.courses,today),ifsi:classPages(p.providers.ifsi.courses,today)};
   const reports=chunks((memorial?.items||[]).filter(item=>!isMarkedUsfaTestRecord(item)),2);
   const articles=chunks(p.news,2);
-  const repairs=chunks(issues.flatMap(i=>messagePages((i.detail||'')+(i.recheck?' · Open until rechecked':''),96).map(detail=>({...i,detail}))),2);
+  const repairs=chunks(issues.flatMap(i=>messagePages((i.detail||'')+(i.recheck?' · Recheck or send to Repairs':''),96).map(detail=>({...i,detail}))),2);
   const slides=stationSlides(config,{
     notices:Math.max(notices.length,newMembers.length,show('notes')?1:0),schedule:show('schedule')?shiftPages.length:0,
     radar:show('radar')?1:0,gaps:show('gaps')?Math.max(gaps.length,1):0,messages:memos.length,briefing:show('briefing')?1:0,

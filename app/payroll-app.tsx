@@ -47,6 +47,7 @@ import "./today-dashboard.css";
 import ConfirmDialog from "./confirm-dialog";
 import { RecordCredibility, type Revision } from "./record-credibility";
 import OperationsBoard from "./operations-board";
+import { CheckRepairProvider } from "./check-repair-dialog";
 const ActivityTimeline = dynamic(() => import("./activity-timeline"), { loading: () => <ModuleLoading /> });
 const TaskQueue = dynamic(() => import("./task-queue"), { loading: () => <ModuleLoading /> });
 import SmartAlerts from "./smart-alerts";
@@ -1097,6 +1098,7 @@ export default function PayrollApp({
       <ConfirmDialog open={Boolean(employeeToDelete)} title={`Delete ${employeeToDelete ? displayName(employeeToDelete.name) : "employee"}?`} description="This permanently deletes the employee record. This cannot be undone. Employees with payroll or Daily Log history cannot be deleted." confirmLabel="Confirm Delete" tone="danger" busy={deletingEmployee} onCancel={() => setEmployeeToDelete(null)} onConfirm={() => void deleteEmployee()} />
 
       <a className="portal-skip-link" href="#portal-workspace">Skip to workspace</a>
+      <CheckRepairProvider enabled={!testMember && !tvMode && !department?.isolated && viewerPermissions.includes("inventory.check") && viewerPermissions.includes("inventory.view")}>
       <section key={`${access.identity}:${access.revision}:${access.permissions.join(",")}:${activeNav}`} id="portal-workspace" data-page={activeNav} tabIndex={-1} className={`workspace${!["Dashboard", "Operations Board", "Respond", "Daily Log", "Scheduling", "Field Preplans", "Road Closures", "Command Board"].includes(activeNav) ? " bento-rest" : ""}${testMember ? " testing-member-view" : ""}`} onClickCapture={(event) => { if (testMember && (event.target as HTMLElement).closest("button,input,select,textarea") && !(event.target as HTMLElement).closest(".test-view-banner,[data-test-safe],[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }} onSubmitCapture={(event) => { if (testMember && !(event.target as HTMLElement).closest("[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }} onChangeCapture={(event) => { if (testMember && !(event.target as HTMLElement).closest(".test-view-banner,[data-test-safe],[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }}>
         {!tvMode && <nav className="crew-primary-nav" aria-label="Primary crew navigation" data-test-safe>{visibleFeaturedNav.map(item => <button key={item.page} type="button" aria-current={activeNav === item.page ? "page" : undefined} onClick={() => navigate(item.page)}>{item.label}</button>)}<button type="button" onClick={() => setDesktopMenuHidden(false)}>More</button></nav>}
         {!tvMode && <WorkspaceReturn page={activeNav} returnLabel={returnWorkspace ? portalPageLabel(returnWorkspace.page) : undefined} onReturn={() => { if (returnWorkspace) navigate(returnWorkspace.page, returnWorkspace.record, true); }} />}
@@ -1312,6 +1314,7 @@ export default function PayrollApp({
           </fieldset>}
         </>)}
       </section>
+      </CheckRepairProvider>
       <footer className="portal-footer"><div className="footer-identity">{!department?.isolated && <img src="/stickney-fd-patch.png?v=3" alt="Official Stickney Fire Department patch" width="56" height="56" />}<div><strong>{departmentName} Operations Portal</strong>{!department?.isolated && <><span>Stickney, Illinois</span><a href="tel:+17089747721">Cicero Consolidated Dispatch · (708) 974-7721</a></>}</div></div><div className="footer-links"><button onClick={() => navigate(homePage)}>{portalPageLabel(homePage)}</button>{visibleNav.includes("Employee Contacts") && <button onClick={() => navigate("Employee Contacts")}>Employee contacts</button>}{visibleNav.includes("Phone Numbers") && <button onClick={() => navigate("Phone Numbers")}>Important phone numbers</button>}<span>For portal help, contact your department administrator.</span></div><p>© {new Date().getFullYear()} {departmentName} · Authorized use only</p></footer>
     </main></WorkspaceViewMemory>
   );

@@ -38,7 +38,7 @@ export type DailyLogApparatusCheck = {
 
 export type Recheck = {
   type: string; apparatus: string; check: string; open: boolean; row: string; equipment: string | null;
-  at: string; pressure: number | null; fill: string | null; finding: string | null; repair: string | null;
+  at: string; pressure: number | null; fill: string | null; finding: string | null; repair: string | null; transferred?: string | null;
 };
 
 export type FleetEquipmentIssue = {

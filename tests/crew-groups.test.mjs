@@ -812,6 +812,35 @@ test("real SQL adapter transports boolean arguments for workspace, saves and not
     assert.equal((await postAlert(0,rule)).status,200);
     assert.equal((await postAlert(0,rule)).status,409);
     assert.deepEqual((await (await alerts.GET(new Request(url))).json()).defaults.inventory.rule,rule);
+    const transfer=load("../app/api/check-alerts/repair/route.ts",{
+      "../../../lib/inventory-session":{
+        verifyInventoryRequest:async()=>({ok:true,context:{department:{id:dept},user:{id:user},grants}}),
+        sameOriginInventoryRequest:()=>origin,canMutateInventory:(_,permission)=>permission==="inventory.check"&&allowed,
+      },
+      "../../../../db/bootstrap":{ensureDatabase:async()=>db},
+    });
+    const sendRepair=body=>transfer.POST(new Request(url+"/repair",{method:"POST",body:JSON.stringify(body)}));
+    const inspection=(await f.query("insert into public.inventory_checks values(gen_random_uuid(),$1,$2,'inventory','in_progress',null) returning id",[dept,rig]))[0].id;
+    await f.query("insert into public.inventory_check_items(id,department_id,equipment_id,check_id,result,checked_at) values(gen_random_uuid(),$1,$2,$3,'missing',now())",[dept,equipment,inspection]);
+    const source=(await f.query("select firehouse.check_alerts($1,'signout',null) alerts",[dept]))[0].alerts[0].recheck;
+    const input={...source,departmentId:other,apparatus:other,equipment:other,note:"Missing · O'Brien; recheck at shift change"};
+    allowed=false;
+    assert.equal((await sendRepair(input)).status,403);
+    allowed=true;origin=false;
+    assert.equal((await sendRepair(input)).status,403);
+    origin=true;
+    assert.equal((await sendRepair({...input,note:"  "})).status,400);
+    assert.equal((await sendRepair({...input,row:other})).status,409);
+    const created=await sendRepair(input);
+    assert.equal(created.status,200);
+    const saved=await created.json();
+    assert.equal((await (await sendRepair(input)).json()).workOrderId,saved.workOrderId);
+    assert.equal((await sendRepair({...input,note:"New note"})).status,409);
+    const repair=(await f.query("select * from public.inventory_work_orders where id=$1",[saved.workOrderId]))[0];
+    assert.equal(repair.department_id,dept);
+    assert.equal(repair.apparatus_id,rig);
+    assert.equal(repair.equipment_id,equipment);
+    assert.ok(repair.details.includes(input.note));
     assert.equal((await postAlert(1,null)).status,200);
     assert.ok(workspace.employees.find((e) => e.id === "a").eligible);
     assert.ok(workspace.employees.find((e) => e.id === "a").device);
@@ -1255,9 +1284,19 @@ async function installAlertSchema(f){
     await f.pg.exec(`
       create table fixture_signals(section text);
       create function firehouse.notify_operational_change() returns trigger language plpgsql as $$
-      begin insert into fixture_signals values(tg_argv[0]); return null; end $$;
+      begin insert into public.fixture_signals values(tg_argv[0]); return null; end $$;
     `);
     await f.pg.exec(fs.readFileSync("supabase/migrations/20261217195457_check_alert_rechecks.sql","utf8"));
+    await f.pg.exec(`
+      create schema private;
+      create function auth.uid() returns uuid language sql as $$select '${user}'::uuid$$;
+      create function private.portal_server_request() returns boolean language sql as $$select true$$;
+      create function private.inventory_can_write(d uuid) returns boolean language sql as $$select d='${dept}'::uuid$$;
+      create function private.portal_has_permission(p text) returns boolean language sql as $$select p='inventory.check' and current_setting('test.deny',true) is distinct from '1'$$;
+      alter table public.inventory_readiness_exceptions add priority text;
+      alter table public.inventory_work_orders add details text,add priority text,add opened_by text;
+    `);
+    await f.pg.exec(fs.readFileSync("supabase/migrations/20261217220759_check_alert_repair_handoff.sql","utf8"));
 }
 
 test("check alert groups match Employees assignments separately from sign-in access", async () => {
@@ -1368,4 +1407,82 @@ test("four checklist alerts survive shift changes, clear independently and leave
     for(const dst of ["signout","board","duty"])assert.deepEqual(await alerts(dst),[]);
     assert.equal((await q("select drug_response from public.inventory_check_items where id=$1",[data.daily.row]))[0].drug_response,JSON.stringify({value:"half"}));
   } finally { await f.pg.close(); }
+});
+
+test("all five check types transfer only a current alert, preserve original observations and reuse an existing repair",async()=>{
+  const f=await fixture();
+  try{
+    await installAlertSchema(f);
+    await f.join();
+    const q=f.query;
+    const alerts=async(destination="board")=>(await q("select firehouse.check_alerts($1,$2,'a') as a",[dept,destination]))[0].a;
+    const send=async(input,d=dept)=>(await q("select firehouse.transfer_check_alert($1,$2) as a",[d,encoded(input)]))[0].a;
+    const orders=()=>q("select * from public.inventory_work_orders where department_id=$1",[dept]);
+    const hidden=async()=>(await q("select firehouse.handed_off_findings($1) h",[dept]))[0].h;
+    const rule={targets:["signout","board","group","duty"],groupId:f.group.id,missing:true,broken:true,failed:false,expired:true,op:null,level:null,psiBelow:null};
+    let count=0;
+    for(const type of ["weekly","daily","inventory","drug","air_pack"]){
+      const air=type==="air_pack";
+      await q("select firehouse.save_check_default($1,$2,$3,0,$4)",[dept,type,JSON.stringify(air?{...rule,psiBelow:4100}:rule),user]);
+      const check=(await q("insert into public.inventory_checks values(gen_random_uuid(),$1,$2,$3,'completed',now()) returning id",[dept,rig,type]))[0].id;
+      const table=air?"inventory_scba_check_entries":"inventory_check_items";
+      const row=air?(await q("insert into public.inventory_scba_check_entries(id,department_id,check_id,section,label,psi,result,checked_at) values(gen_random_uuid(),$1,$2,'pack','Officer seat',4000,'pass',now()) returning id",[dept,check]))[0].id:
+        (await q("insert into public.inventory_check_items(id,department_id,check_id,equipment_id,result,checked_at,drug_schema,drug_response) values(gen_random_uuid(),$1,$2,$3,$4,now(),$5,$6) returning id",[dept,check,equipment,type==="weekly"?"damaged":type==="drug"?"failed":"missing",type==="drug"?JSON.stringify({mode:"medication",expectedQuantity:1}):null,type==="drug"?JSON.stringify({count:"1",expirations:["2000-01-01"]}):null]))[0].id;
+      const snapshot=async()=>(await q("select to_jsonb(i) data from public."+table+" i where id=$1",[row]))[0].data;
+      const before=await snapshot();
+      if(type==="weekly"){
+        await q("insert into public.inventory_readiness_exceptions(id,department_id,equipment_id,check_item_id,status,issue_categories,result) values($1,$2,$3,$4,'open',array['equipment'],'damaged')",[order,dept,equipment,row]);
+        await q("insert into public.inventory_work_orders(id,department_id,apparatus_id,equipment_id,linked_exception_id,details,status,priority) values($1,$2,$3,$4,$1,'Original note','in_progress','high')",[order,dept,rig,equipment]);
+      }
+      const a=(await alerts())[0];
+      assert.equal(a.recheck.type,type);
+      const input={check,row,at:a.recheck.at,note:"Test issue · keep open"};
+      assert.equal((await send({...input,at:'2001-01-01T00:00:00Z'})).conflict,true);
+      if(!count){
+        await assert.rejects(send(input,other),/permission/);
+        await f.pg.exec("set test.deny='1'");
+        await assert.rejects(send(input),/permission/);
+        await f.pg.exec("set test.deny='0'");
+        await assert.rejects(send({...input,note:" "}),/Invalid/);
+      }
+      if(type==="daily"){
+        await f.pg.exec("alter table firehouse.check_repair_handoffs add constraint fail_receipt check (check_type<>'daily')");
+        await assert.rejects(send(input),/fail_receipt/);
+        assert.equal((await orders()).length,count);
+        assert.equal((await alerts()).length,1);
+        await f.pg.exec("alter table firehouse.check_repair_handoffs drop constraint fail_receipt");
+      }
+      const result=await send(input);
+      assert.ok(result.workOrderId);
+      assert.equal(result.reused,type==="weekly");
+      const retry=await send(input);
+      assert.equal(retry.replayed,true);
+      assert.equal(retry.workOrderId,result.workOrderId);
+      assert.equal((await send({...input,note:"Different note"})).conflict,true);
+      assert.equal((await orders()).length,++count);
+      assert.deepEqual(await snapshot(),before);
+      for(const destination of ["signout","duty","board"])assert.deepEqual(await alerts(destination),[]);
+      assert.ok((await alerts("group")).some(x=>x.recheck.transferred===result.workOrderId));
+      const saved=(await orders()).find(o=>o.id===result.workOrderId);
+      if(type==="weekly"){
+        assert.equal(result.workOrderId,order);
+        assert.equal(saved.status,"in_progress");
+        assert.equal(saved.priority,"high");
+        assert.equal(saved.details,"Original note");
+        assert.equal(saved.crew_log.length,1);
+        assert.match(saved.crew_log[0].note,/Test issue/);
+        assert.deepEqual(await hidden(),[order]);
+        await q("update public.inventory_check_items set checked_at=clock_timestamp() where id=$1",[row]);
+        assert.deepEqual(await hidden(),[]);
+        const next=(await alerts())[0].recheck;
+        assert.equal(next.row,row);
+        assert.equal((await send({...input,at:next.at})).workOrderId,order);
+      }else{
+        assert.match(saved.details,/Test issue/);
+        assert.equal(saved.apparatus_id,rig);
+        assert.equal(saved.equipment_id,air?null:equipment);
+      }
+    }
+    assert.equal((await q("select has_function_privilege('authenticated','firehouse.transfer_check_alert(uuid,text)','execute') or has_table_privilege('authenticated','firehouse.check_repair_handoffs','select') as allowed"))[0].allowed,false);
+  }finally{await f.pg.close()}
 });

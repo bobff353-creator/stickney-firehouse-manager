@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-function routeFixture(permissions, failFleet = false, employee = null) {
+function routeFixture(permissions, failFleet = false, employee = null, transferred = []) {
   const inventoryCalls = [];
   let queries = 0;
   const db = { prepare(sql) {
@@ -27,7 +27,7 @@ function routeFixture(permissions, failFleet = false, employee = null) {
   const dependencies = {
     '../../background-database':{backgroundDatabase:()=>({prepare:()=>({bind:(d,destination)=>({first:async()=>{
       assert.equal(d,'department-fixture');
-      return {alerts:[{id:'issue',item:'Test defect',status:'Combined alert',detail:'Broken'},{id:'new',item:destination,status:'Check alert',detail:'Fill ½'}]};
+      return {transferred,alerts:[...(!transferred.includes('issue')?[{id:'issue',item:'Test defect',status:'Combined alert',detail:'Broken'}]:[]),{id:'new',item:destination,status:'Check alert',detail:'Fill ½'}]};
     }})})})},
     '../../server-permissions': { permissionsForEmail: async()=>new Set(permissions), hasAnyPermission:async(_request,_db,required)=>required.some(value=>permissions.includes(value)) },
     '../../../db/bootstrap': {ensureDatabase:async()=>db},
@@ -105,4 +105,12 @@ test('only the current roster receives on-duty check alerts in Today',async()=>{
     const result=await (await fixture.GET(request())).json();
     assert.equal(result.equipmentIssues.some(row=>row.item==='duty'),employee==='crew');
   }
+});
+
+test('handed-off findings leave Live Ops without hiding unrelated check and shift issues',async()=>{
+  const fixture=routeFixture(['operations_board.view'],false,null,['issue']);
+  const result=await (await fixture.GET(new Request('https://portal.test/api/dashboard?scope=live-operations',{headers:request().headers}))).json();
+  assert.equal(result.equipmentIssues.some(issue=>issue.id==='issue'),false);
+  assert.ok(result.equipmentIssues.some(issue=>issue.item==='board'));
+  assert.ok(result.equipmentIssues.some(issue=>issue.item==='Saw'));
 });

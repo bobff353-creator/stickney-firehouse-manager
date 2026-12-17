@@ -1915,7 +1915,7 @@ export default function InventoryOperations({
               </div>
               {recheckType===activeCheckType && <div className="inspection-menu-note" role="note">
                 <strong>{focusRow ? "Recheck · "+(value(focusRow,"equipment_name") || value(focusRow,"label")) : "This item is not on the current checklist."}</strong>
-                <span>{focusRow ? "Verify the fix and save the actual result. Return to the alert and refresh to confirm. Open repairs need separate follow-up." : "Confirm the rig and item with the officer. Do not use another item to clear this alert."}</span>
+                <span>{focusRow ? "Verify the fix and save the actual result. If the issue remains, return to the alert and choose Send to Repairs." : "Confirm the rig and item with the officer. Do not use another item to clear this alert."}</span>
                 <button type="button" onClick={()=>{setRecheck(null);setCheckResultFilter("all");}}>Show full checklist</button>
               </div>}
               {originalWeeklyItems > 0 && <div className="inspection-menu-note" role="note" aria-label="Earlier weekly checklist"><strong>This open check uses an earlier checklist</strong><p>{originalWeeklyItems} original {originalWeeklyItems === 1 ? "item is" : "items are"} no longer assigned to the weekly template. Saved results and pending entries have been preserved.</p>{canSetup&&canCheck&&<details><summary>Replace with the current mechanical checklist</summary><p>Archive all {activeItems.length} original entries, including {completedItems} saved results, as a read-only unfinished record in Reports &amp; approvals. Open a new check with every result unanswered. The original is kept; it is not submitted or approved.</p><form key={activeCheckId} className="ops-form" onSubmit={event=>{event.preventDefault();void restartWeekly(activeCheck,String(new FormData(event.currentTarget).get('reason')||''));}}><label>Reason for replacing this check<textarea name="reason" required maxLength={2000} rows={3} defaultValue="Weekly checklist changed to mechanical condition, functional testing and maintenance. Preserve the earlier unfinished check and its results in history; keep carried inventory in separate checks."/></label><button type="submit" className="ops-primary" disabled={Boolean(busy)||unsavedCheck}>Archive original &amp; start mechanical check</button>{unsavedCheck&&<p>Save or discard unsaved item entries before replacing this check.</p>}</form></details>}</div>}
@@ -2276,7 +2276,7 @@ export default function InventoryOperations({
             <header><h2>Open work</h2></header>
             <div className="maintenance-open-list">{maintenanceOrders.filter(openRepair).map(item => <article key={value(item, "id")}>
               <h3>{value(item, "summary")}</h3><p>{value(item, "apparatus_name")} · {formatStatus(normalizedRepairStatus(item))}</p>
-              {item.details && <p>{value(item, "details")}</p>}
+              {item.details && <p>{value(item, "details")}</p>}<CheckRepairNotes item={item}/>
               <RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} />
               <RepairCompletionForm item={item} busy={Boolean(busy)} onComplete={action} />
             </article>)}</div>
@@ -2365,7 +2365,7 @@ export default function InventoryOperations({
           </section> : null}
           {!maintenanceMode && (!adminWorkspace || !repairPath) && <>{!adminWorkspace && <section className="ops-card assigned-repairs">
             <header><div><span>MY ASSIGNED REPAIRS</span><h2>Repairs assigned to this employee</h2></div><b>{myOpenRepairs.length} open</b></header>
-            {myOpenRepairs.length ? <div className="ops-list">{myOpenRepairs.map((item) => <article key={value(item, "id")}><div><strong>{value(item, "summary")}</strong><small>{value(item, "apparatus_name")} · Opened {formatDate(item.opened_at)}</small></div><span className={`priority-${value(item, "priority")}`}>{value(item, "priority")} · {formatStatus(normalizedRepairStatus(item))}</span><p>{value(item, "details")}</p>{canManageRepairs ? <><RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} /><RepairCompletionForm item={item} busy={Boolean(busy)} onComplete={action} /></> : null}</article>)}</div> : <div className="ops-empty"><strong>No repairs assigned to you</strong><p>Open notices assigned to this employee will appear here and on the home page.</p></div>}
+            {myOpenRepairs.length ? <div className="ops-list">{myOpenRepairs.map((item) => <article key={value(item, "id")}><div><strong>{value(item, "summary")}</strong><small>{value(item, "apparatus_name")} · Opened {formatDate(item.opened_at)}</small></div><span className={`priority-${value(item, "priority")}`}>{value(item, "priority")} · {formatStatus(normalizedRepairStatus(item))}</span><p>{value(item, "details")}</p><CheckRepairNotes item={item}/>{canManageRepairs ? <><RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} /><RepairCompletionForm item={item} busy={Boolean(busy)} onComplete={action} /></> : null}</article>)}</div> : <div className="ops-empty"><strong>No repairs assigned to you</strong><p>Open notices assigned to this employee will appear here and on the home page.</p></div>}
           </section>}
           <section className="ops-card repair-workspace">
             <header><div><span>ALL REPAIR RECORDS</span><h2>Repair board</h2><p>Find the vehicle or problem, then update its existing repair. {adminWorkspace ? "Find service history and documents in Preventive maintenance." : "Find completed records in Maintenance history."}</p></div><b>{openRepairs.length} open</b></header>
@@ -2387,7 +2387,7 @@ export default function InventoryOperations({
             <p role="status">{filteredRepairs.length} of {data.workOrders.length} repair records shown</p>
             {filteredRepairs.length ? <div className="repair-board repair-board-filtered">{repairStages.filter(([stage]) => repairFilter === "all" || (repairFilter === "open" ? stage !== "closed" : repairFilter === stage)).map(([stage, label]) => {
               const stageItems = filteredRepairs.filter((item) => normalizedRepairStatus(item) === stage);
-              return <section key={stage} className={`repair-column stage-${stage}`}><header><strong>{label}</strong><span>{stageItems.length}</span></header>{stageItems.length ? stageItems.map((item) => <article key={value(item, "id")}><div><strong>{value(item, "summary")}</strong><small>{value(item, "apparatus_name")} · Opened {formatDate(item.opened_at)}</small></div><span className={`priority-${value(item, "priority")}`}>{formatStatus(item.priority)}</span>{value(item, "details") ? <p>{value(item, "details")}</p> : null}{Array.isArray(item.assigned_employee_names) && item.assigned_employee_names.length ? <small>Assigned to {item.assigned_employee_names.join(", ")}</small> : stage !== "closed" && !item.assigned_to ? <small>Unassigned</small> : null}{stage === "closed" ? <p>Repaired {value(item, "repair_date")} · Cost {recordedRepairCost(item.repair_cost)}{value(item, "vendor") ? ` · ${value(item, "vendor")}` : ""}<br />{value(item, "resolution_notes")}</p> : canManageRepairs ? <><RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} /><RepairCompletionForm item={item} busy={Boolean(busy)} onComplete={action} /></> : null}</article>) : <p className="repair-column-empty">No repairs</p>}</section>;
+              return <section key={stage} className={`repair-column stage-${stage}`}><header><strong>{label}</strong><span>{stageItems.length}</span></header>{stageItems.length ? stageItems.map((item) => <article key={value(item, "id")}><div><strong>{value(item, "summary")}</strong><small>{value(item, "apparatus_name")} · Opened {formatDate(item.opened_at)}</small></div><span className={`priority-${value(item, "priority")}`}>{formatStatus(item.priority)}</span>{value(item, "details") ? <p>{value(item, "details")}</p> : null}<CheckRepairNotes item={item}/>{Array.isArray(item.assigned_employee_names) && item.assigned_employee_names.length ? <small>Assigned to {item.assigned_employee_names.join(", ")}</small> : stage !== "closed" && !item.assigned_to ? <small>Unassigned</small> : null}{stage === "closed" ? <p>Repaired {value(item, "repair_date")} · Cost {recordedRepairCost(item.repair_cost)}{value(item, "vendor") ? ` · ${value(item, "vendor")}` : ""}<br />{value(item, "resolution_notes")}</p> : canManageRepairs ? <><RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} /><RepairCompletionForm item={item} busy={Boolean(busy)} onComplete={action} /></> : null}</article>) : <p className="repair-column-empty">No repairs</p>}</section>;
             })}</div> : <div className="ops-empty"><strong>{data.workOrders.length ? "No repairs match these filters" : "No repair records yet"}</strong><p>{data.workOrders.length ? "Change the apparatus, status, or priority, or reset to open repairs." : "Failed inspections and assigned repair notices create records automatically."}</p></div>}
           </section>
           </>}
@@ -2797,6 +2797,14 @@ function EquipmentContainerPicker({ item, equipment, apparatus, busy, onCreate }
     </fieldset>}
     {notice ? <p role={failed ? "alert" : "status"}>{notice}</p> : null}
   </div>;
+}
+
+function CheckRepairNotes({item}:{item:Row}) {
+  if(!Array.isArray(item.crew_log))return null;
+  const notes=(item.crew_log as unknown as Row[]).filter(entry=>entry?.action==="check handoff");
+  return <>{notes.map((entry,index)=><p key={index} style={{overflowWrap:"anywhere",whiteSpace:"pre-wrap"}}>
+    <strong>Check write-up</strong> · {formatDate(entry.at)} · {value(entry,"by")}<br/>{value(entry,"note")}
+  </p>)}</>;
 }
 
 function RepairStatusControl({

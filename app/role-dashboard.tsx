@@ -48,6 +48,11 @@ export default function RoleDashboard({ data, onNavigate, allowedPages }: { data
     }
   }, []);
   useEffect(() => {
+    const refresh = () => { void load(); };
+    window.addEventListener("firehouse:check-repair",refresh);
+    return () => window.removeEventListener("firehouse:check-repair",refresh);
+  },[load]);
+  useEffect(() => {
     const poller = startVisiblePolling(load, 60_000);
     return () => poller.stop();
   }, [load]);
