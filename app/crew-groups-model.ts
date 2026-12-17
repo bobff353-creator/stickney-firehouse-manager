@@ -156,7 +156,7 @@ export function crewMatches(group: CrewGroup, topics: string[]) {
 }
 export type CrewWorkspace = {
   routes?: CrewRoute[] | null;
-  kitAlerts?: { staffed: boolean; items: {
+  kitAlerts?: { staffed: boolean; datedItems: number; items: {
     id: string; name: string; rig: string | null; location: string | null; kit: string;
     pouch: string | null; expires: string; days: number; quantity: number | null;
   }[] } | null;

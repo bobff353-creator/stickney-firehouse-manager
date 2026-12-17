@@ -158,6 +158,11 @@ export default function CrewGroups({
         .toLowerCase()
         .includes(query.toLowerCase()),
   );
+  const emsMembers = new Set(data.groups
+    .filter(group => group.active && group.topics.includes("ems"))
+    .flatMap(group => group.members));
+  const eligibleEMS = data.canManage && data.employees.some(employee =>
+    employee.eligible === true && emsMembers.has(employee.id));
   const memberships = data.groups.filter(
     (g) => g.active && g.members.includes(data.employeeId || ""),
   );
@@ -194,11 +199,18 @@ export default function CrewGroups({
         </p>
       )}
       {preview && <p className="cg-callout">Member preview is read-only.</p>}
-      {data.kitAlerts && (data.kitAlerts.items.length > 0 || !data.kitAlerts.staffed) && (
+      {data.kitAlerts && !stale && (
         <details className="cg-callout" open>
           <summary>EMS · Kit expirations ({data.kitAlerts.items.length})</summary>
           {!data.kitAlerts.staffed && <p role="alert">No current employees belong to an active group covering EMS. Assign members in Groups.</p>}
-          <p>Expired or due in the next 30 days. Refresh after restocking.</p>
+          {data.canManage && data.kitAlerts.staffed && !eligibleEMS && (
+            <p role="alert">No EMS members have a confirmed login with inventory access. Review member accounts and group assignments. Administrators can still review expirations here.</p>
+          )}
+          {data.kitAlerts.datedItems === 0 ? (
+            <p>No kit items have saved expiration dates. Add dates in Equipment &amp; kits → Kits &amp; containers → Open contents.</p>
+          ) : (
+            <p>{data.kitAlerts.datedItems} kit items with dates. {data.kitAlerts.items.length ? "Expired and upcoming batches are listed below." : "No saved dates are past due or within 30 days."} Refresh after restocking.</p>
+          )}
           {data.kitAlerts.items.map((item,index) => <p key={item.id + '-' + index}>
             <strong>{item.days < 0 ? "Expired" : item.days === 0 ? "Expires today" : "Expires soon"} · {item.expires} · {item.name}</strong>
             {item.quantity !== null && <> · Qty {item.quantity}</>}<br/>

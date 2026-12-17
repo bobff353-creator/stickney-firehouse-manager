@@ -1118,6 +1118,7 @@ test("kit expirations follow current EMS staff and Chicago dates, including sepa
   await f.query("insert into public.inventory_equipment(id,department_id,apparatus_id,compartment_id,name,item_type,kit_pouches) values($1,$2,$3,$4,'Fixture case','container',$5)",[kit,dept,rig,location,JSON.stringify([{id:pouch,name:'Side'}])]);
   const alerts=async(employee='a',department=dept,manage=false)=>(await f.query('select firehouse.kit_expirations($1,$2,$3) as result',[department,employee,manage]))[0].result;
   assert.equal((await alerts('a',dept,true)).staffed,false);
+  assert.equal((await alerts('a',dept,true)).datedItems,0);
   await f.query("insert into firehouse.crew_group_members(department_id,group_id,employee_id) select department_id,id,'a' from firehouse.crew_groups where name='EMS'");
   const batches=(await f.query("select jsonb_agg(jsonb_build_object('date',(now() at time zone 'America/Chicago')::date+n,'quantity',case when n=-2 then 0 else 2 end)) rows from unnest(array[-2,-1,0,30,31]) n"))[0].rows;
   const put=(id,rows)=>f.query("update public.inventory_equipment set item_type='consumable',parent_equipment_id=$1,kit_pouch_id=$2,compartment_id=$3,supply_batches=$4 where id=$5",[kit,id,location,JSON.stringify(rows),equipment]);
@@ -1126,6 +1127,7 @@ test("kit expirations follow current EMS staff and Chicago dates, including sepa
   await put(pouch,[...batches,{date:'',quantity:3}]);
   await assert.rejects(f.query("update public.inventory_equipment set kit_pouches='[]' where id=$1",[kit]));
   const result=await alerts();
+  assert.equal(result.datedItems,1);
   assert.deepEqual(result.items.map(i=>i.days),[-1,0,30]);
   assert.equal(result.items[0].pouch,'Side');
   assert.equal(await alerts('b'),null);assert.equal(await alerts('a',other),null);

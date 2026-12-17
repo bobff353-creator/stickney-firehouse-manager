@@ -73,7 +73,11 @@ language sql stable security invoker set search_path='' as $$
       and nullif(b->>'date','')::date<=today+30 and (e.supply_batches is null or (b->>'quantity')::int>0)
   )
   select case when p_manage or exists(select from recipients where employee_id=p_employee) then
-    jsonb_build_object('staffed',exists(select from recipients),'items',coalesce((select jsonb_agg(to_jsonb(d) order by expires,rig,kit,name) from due d),'[]'::jsonb))
+    jsonb_build_object('staffed',exists(select from recipients),
+      'datedItems',(select count(*) from public.inventory_equipment e
+        join public.inventory_equipment k on k.id=e.parent_equipment_id and k.department_id=e.department_id and k.retired_at is null
+        where e.department_id=p_department and e.retired_at is null and e.expiration_date is not null),
+      'items',coalesce((select jsonb_agg(to_jsonb(d) order by expires,rig,kit,name) from due d),'[]'::jsonb))
     end
 $$;
 revoke all on function firehouse.kit_expirations(uuid,text,boolean) from public,anon,authenticated;
