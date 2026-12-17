@@ -32,7 +32,7 @@ type FleetFilter = "all" | "in-service" | "out-impaired" | "digital-twins";
 
 function replaceCheckAddress(apparatusId: string, type?: CheckType, resume?: string) {
   const url = new URL(window.location.href);
-  for (const key of ["apparatus", "check", "resume", "view", "report", "equipment", "workOrder", "adminTask", "bay"]) url.searchParams.delete(key);
+  for (const key of ["apparatus", "check", "resume", "view", "report", "equipment", "workOrder", "recheck", "target", "adminTask", "bay"]) url.searchParams.delete(key);
   if (apparatusId) url.searchParams.set("apparatus", apparatusId);
   if (type) url.searchParams.set("check", type);
   if (resume) url.searchParams.set("resume", resume);

@@ -1252,6 +1252,12 @@ async function installAlertSchema(f){
     `);
     await f.pg.exec(fs.readFileSync("supabase/migrations/20261217171904_check_notification_rules.sql","utf8"));
     await f.pg.exec(fs.readFileSync("supabase/migrations/20261217190820_check_alert_group_roster_counts.sql","utf8"));
+    await f.pg.exec(`
+      create table fixture_signals(section text);
+      create function firehouse.notify_operational_change() returns trigger language plpgsql as $$
+      begin insert into fixture_signals values(tg_argv[0]); return null; end $$;
+    `);
+    await f.pg.exec(fs.readFileSync("supabase/migrations/20261217195457_check_alert_rechecks.sql","utf8"));
 }
 
 test("check alert groups match Employees assignments separately from sign-in access", async () => {
@@ -1286,4 +1292,80 @@ test("check alert groups match Employees assignments separately from sign-in acc
   } finally {
     await f.pg.close();
   }
+});
+
+test("four checklist alerts survive shift changes, clear independently and leave repair history intact",async()=>{
+  const f=await fixture();
+  try {
+    await installAlertSchema(f);
+    const q=f.query;
+    const group=async name=>(await q("select id from firehouse.crew_groups where department_id=$1 and name=$2",[dept,name]))[0].id;
+    const ems=await group("EMS"),fleet=await group("Vehicle maintenance");
+    await q("insert into firehouse.crew_group_members(department_id,employee_id,group_id) values ($1,'a',$2),($1,'b',$3)",[dept,ems,fleet]);
+    const alerts=async(target,member=null)=>(await q("select firehouse.check_alerts($1,$2,$3) as result",[dept,target,member]))[0].result;
+    const data={};
+    for(const type of ["daily","weekly","drug","air_pack"]){
+      const drug=type==="drug",weekly=type==="weekly",air=type==="air_pack";
+      const rule={missing:true,broken:!drug,failed:false,expired:drug,op:air||drug?null:"lt",level:air||drug?null:3,psiBelow:air?4100:null,
+        groupId:drug?ems:weekly?fleet:null,targets:drug?["signout","group"]:weekly?["duty","signout","board","group"]:["duty","signout","board"]};
+      await q("select firehouse.save_check_default($1,$2,$3,0,$4)",[dept,type,JSON.stringify(rule),user]);
+      const id=(await q("insert into public.inventory_checks values(gen_random_uuid(),$1,$2,$3,'in_progress',null) returning id",[dept,rig,type]))[0].id;
+      const name={daily:"Tank level",weekly:"Work light",air_pack:"Officer seat",drug:"Practice medication"}[type];
+      const item=(await q("insert into public.inventory_equipment(id,department_id,apparatus_id,name,quantity_required) values(gen_random_uuid(),$1,$2,$3,2) returning id",[dept,rig,name]))[0].id;
+      if(air){
+        const row=(await q("insert into public.inventory_scba_check_entries(id,department_id,check_id,equipment_id,section,label,result) values(gen_random_uuid(),$1,$2,$3,'pack',$4,'pending') returning id",[dept,id,item,name]))[0].id;
+        data[type]={id,item,row};
+      }else{
+        const schema=drug?{mode:"medication",expectedQuantity:2}:weekly?null:{mode:"fill_level"};
+        const row=(await q("insert into public.inventory_check_items(id,department_id,check_id,equipment_id,result,drug_schema) values(gen_random_uuid(),$1,$2,$3,'pending',$4) returning id",[dept,id,item,schema?JSON.stringify(schema):null]))[0].id;
+        data[type]={id,item,row};
+      }
+    }
+    await q("update firehouse.check_alert_defaults set changed_at=now()-interval '5 days' where department_id=$1",[dept]);
+    assert.deepEqual(await alerts("board"),[]);
+    const change=(type,result,response,old=false)=>q("update public.inventory_check_items set result=$2,drug_response=$3,checked_at=now()-$4::int*interval '1 day' where id=$1",[data[type].row,result,JSON.stringify(response),old?3:0]);
+    await change("daily","pass",{value:"half"},true);
+    await change("weekly","damaged",{},true);
+    await change("drug","failed",{count:"1",expirations:["2000-01-01"]},true);
+    await q("update public.inventory_scba_check_entries set checked_at=now()-interval '3 days',result='pass',psi=4000 where id=$1",[data.air_pack.row]);
+    const finding=(await q("insert into public.inventory_readiness_exceptions(id,department_id,equipment_id,check_item_id,status,issue_categories,result) values(gen_random_uuid(),$1,$2,$3,'open',array['equipment'],'damaged') returning id",[dept,data.weekly.item,data.weekly.row]))[0].id;
+    const repair=(await q("insert into public.inventory_work_orders(id,department_id,equipment_id,apparatus_id,linked_exception_id) values(gen_random_uuid(),$1,$2,$3,$4) returning id",[dept,data.weekly.item,rig,finding]))[0].id;
+    await q("update public.inventory_checks set status='completed',completed_at=now()-interval '3 days' where id=$1",[data.daily.id]);
+    const board=await alerts("board"),signout=await alerts("signout");
+    const types=rows=>rows.map(a=>a.recheck.type).sort();
+    assert.deepEqual(types(board),["air_pack","daily","weekly"]);
+    assert.deepEqual(types(await alerts("duty")),types(board));
+    assert.deepEqual(types(signout),["air_pack","daily","drug","weekly"]);
+    assert.deepEqual(types(await alerts("group","a")),["drug"]);
+    assert.deepEqual(types(await alerts("group","b")),["weekly"]);
+    assert.deepEqual(await alerts("group","ended"),[]);
+    const byType=type=>signout.find(a=>a.recheck.type===type);
+    assert.equal(byType("weekly").recheck.repair,repair);
+    assert.equal(byType("weekly").id,finding);
+    assert.equal(byType("daily").recheck.open,false);
+    assert.equal(byType("daily").recheck.fill,"below ¾");
+    assert.match(byType("drug").detail,/Expired.*Short/);
+    assert.equal(byType("air_pack").recheck.pressure,4100);
+    assert.equal((await q("select * from fixture_signals where section='dashboard'")).length,4);
+    if(process.env.CHECK_ALERT_DEMO==="1"){
+      fs.mkdirSync("outputs/recheck",{recursive:true});
+      fs.writeFileSync("outputs/recheck/fictional.json",JSON.stringify({board,signout}));
+    }
+    await q("update public.inventory_scba_check_entries set psi=4100,checked_at=now() where id=$1",[data.air_pack.row]);
+    assert.deepEqual(types(await alerts("board")),["daily","weekly"]);
+    await change("drug","failed",{count:"2",expirations:["2000-01-01","2099-01-01"]});
+    assert.match((await alerts("group","a"))[0].detail,/Expired/);
+    await change("drug","pass",{count:"2",expirations:["2099-01-01","2099-01-01"]});
+    assert.deepEqual(await alerts("group","a"),[]);
+    await change("weekly","pass",{});
+    assert.deepEqual(await alerts("group","b"),[]);
+    assert.equal((await q("select status from public.inventory_work_orders where id=$1",[repair]))[0].status,"new");
+    assert.deepEqual(types(await alerts("signout")),["daily"]);
+    const next=(await q("insert into public.inventory_checks values(gen_random_uuid(),$1,$2,'daily','in_progress',null) returning id",[dept,rig]))[0].id;
+    await q("insert into public.inventory_check_items(id,department_id,check_id,equipment_id,result,drug_schema) select gen_random_uuid(),department_id,$1,equipment_id,'pending',drug_schema from public.inventory_check_items where id=$2",[next,data.daily.row]);
+    assert.deepEqual(types(await alerts("board")),["daily"]);
+    await q("update public.inventory_check_items set checked_at=now(),result='pass',drug_response=$1 where check_id=$2",[JSON.stringify({value:"three_quarters"}),next]);
+    for(const dst of ["signout","board","duty"])assert.deepEqual(await alerts(dst),[]);
+    assert.equal((await q("select drug_response from public.inventory_check_items where id=$1",[data.daily.row]))[0].drug_response,JSON.stringify({value:"half"}));
+  } finally { await f.pg.close(); }
 });

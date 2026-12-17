@@ -199,11 +199,16 @@ if(params.has('preplan-workflow')){
 }
 const savePreplanFixture=()=>{sessionStorage.setItem('preplan-workflow-fixture',JSON.stringify(preplanFixture));(payloads['/api/field-preplans'] as {preplans:typeof previewPlan[]}).preplans=[preplanFixture];};
 Object.assign(window,{preplanAudit:{reset(){sessionStorage.removeItem('preplan-workflow-fixture');},failReadback(){failPreplanReadback=true;},conflict(){preplanFixture.photos[0].illustrationVersion++;savePreplanFixture();},plan:()=>preplanFixture}});
+if(params.has("alert-audit")) Object.assign(briefing,{equipmentIssues:JSON.parse(sessionStorage.getItem("demo-board")||"[]")});
 const fixtureKeys: Array<{id:string;name:string;mode:string;agency:string;created:string}>=[];
 let fixtureKeyRevision=0;
 window.fetch = async (input, init) => {
   const url = new URL(String(input), location.origin);
   const method = init?.method ?? "GET";
+  if (url.pathname==="/api/check-alerts" && url.searchParams.get("view")==="signout") {
+    if(params.has("alert-audit") && sessionStorage.getItem("demo-fail"))return Response.json({error:"Unavailable"},{status:503});
+    return Response.json(params.has("alert-audit") ? JSON.parse(sessionStorage.getItem("demo-log")||"[]") : []);
+  }
   if (url.pathname==='/api/cad/cis' && params.has('cad-key-check')) {
     const register={keys:fixtureKeys,revision:String(fixtureKeyRevision)};
     if (method==='GET') return Response.json({ register,secretConfigured:!!fixtureKeys.length,hostedSecret:false,liveVerified:false,settings:{revision:'demo',mode:'disabled',agencies:['DEMO'],units:[{agency:'DEMO',apparatus:'1204',external:'DEMO1'}]},fleet:[{name:'Example rig',unitNumber:'1204'}],receipts:[],acceptedCount:0,failedCount:0,webhookUrl:'https://fixture.invalid/api/cad/cis' });

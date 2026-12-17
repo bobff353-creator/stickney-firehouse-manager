@@ -16,3 +16,15 @@
 .actions {display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;}
 @container (max-width:630px) {.columns {grid-template-columns:minmax(0,1fr);}}
 @container (max-width:340px) {.compare {grid-template-columns:minmax(0,1fr);}}
+
+.guide { display:grid; gap:6px; font-size:14px; line-height:1.45; margin:6px 0 12px; text-align:left; overflow-wrap:anywhere; }
+.links { display:flex; flex-wrap:wrap; gap:8px; }
+.links a { display:inline-flex; align-items:center; min-height:42px; font-weight:750; color:inherit; border:1px solid currentColor; padding:6px 10px; border-radius:8px; text-decoration:underline; }
+.fix { grid-column:1/-1; min-width:0; width:100%; }
+.fix summary { padding:8px 0; font-weight:700; text-decoration:underline; cursor:pointer; font-size:14px; }
+.entry { border-top:1px solid #8798ab; padding:10px 0; overflow-wrap:anywhere; }
+.entry p { margin:4px 0; }
+.notice { text-align:left; padding:10px 14px; border:1px solid #b47c2d; border-left-width:5px; border-radius:10px; margin:8px 0; }
+.notice > summary { cursor:pointer; padding:6px 0; font-weight:800; }
+.notice > button { background:transparent; color:inherit; border:1px solid currentColor; padding:8px 12px; border-radius:8px; margin-bottom:8px; cursor:pointer; }
+.notice .entry { text-align:left; }

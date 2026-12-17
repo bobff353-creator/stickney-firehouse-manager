@@ -36,7 +36,13 @@ export type DailyLogApparatusCheck = {
   failedItems: number;
 };
 
+export type Recheck = {
+  type: string; apparatus: string; check: string; open: boolean; row: string; equipment: string | null;
+  at: string; pressure: number | null; fill: string | null; finding: string | null; repair: string | null;
+};
+
 export type FleetEquipmentIssue = {
+  recheck?: Recheck;
   id: string;
   item: string;
   status: string;

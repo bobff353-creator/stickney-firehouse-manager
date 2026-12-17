@@ -61,8 +61,24 @@ const equipment=[
 ];
 const template={id:'fixture-template',apparatus_id:rig.id,active:true,pack_positions:['Officer seat'],include_rit:true,spare_bottle_count:1};
 const initial={configured:true,apparatus:[rig,{...rig,id:'fixture-ambulance',name:'TEST ONLY Ambulance',asset_type:'ambulance'}],compartments:[cabinet],equipment,retiredEquipment:[],checks:[],checkItems:[],exceptions:[],workOrders:[],workOrderDocuments:[],inspectionSchedules:[],stock:[{id:'fixture-stock',name:'TEST Gloves',unit:'boxes',par_level:5,reorder_point:2,lot_id:'fixture-lot',quantity_on_hand:2,lot_number:'TEST-LOT'}],restockRequests:[],locationChanges:[],scbaTemplates:[template],scbaEntries:[],photos:[],hotspots:[]};
+const recheckQuery=new URLSearchParams(location.search);
+const recheckKind=recheckQuery.get("recheck") as "daily"|"weekly"|"air_pack"|"drug"|null;
 const drugAudit = new URLSearchParams(location.search).has('drug-check');
 const data:any=JSON.parse(sessionStorage.getItem(key)||JSON.stringify(initial));
+if (recheckKind==="daily" && !data.checks.length) data.equipment.push({...base,id:recheckQuery.get("target"),name:"Tank level",quantity_required:1,response_type:"equipment_readings",check_fields:["fill_level"],check_types:["daily"]});
+if (recheckKind && recheckQuery.get("resume") && !data.checks.length){
+  const id=recheckQuery.get("resume"),equipment_id=recheckQuery.get("target");
+  data.checks.push({id,apparatus_id:rig.id,check_type:recheckKind,status:"in_progress",started_at:new Date().toISOString()});
+  if (recheckKind==="air_pack") data.scbaEntries.push({id:"fixture-seat",equipment_id,check_id:id,section:"pack",label:"Officer seat",result:"pass",harness_number:"TEST-A",cylinder_number:"TEST-B",psi:4000});
+  else {
+    const drug=recheckKind==="drug";
+    const name=drug?"Practice medication":"Work light";
+    data.equipment.push({...base,id:equipment_id,name,check_types:[recheckKind]});
+    data.checkItems.push({...base,id:"fixture-open",check_id:id,equipment_id,equipment_name:name,result:drug?"failed":"damaged",
+      ...(drug?{drug_schema:JSON.stringify({version:1,title:name,location:"Cabinet",mode:"medication",expectedQuantity:2}),drug_response:JSON.stringify({count:"1",expirations:["2000-01-01"]})}:{})});
+    data.checkItems.push({...base,id:"fixture-pending",check_id:id,equipment_id:"fixture-radio",equipment_name:"Unrelated equipment",result:"pending"});
+  }
+}
 if (drugAudit && !data.checks.length) {
   const check={id:'fixture-drug',apparatus_id:rig.id,check_type:'drug',status:'in_progress',started_at:new Date().toISOString(),started_by:'Fixture'};
   data.checks.push(check);
@@ -334,4 +350,4 @@ createRoot(document.getElementById('root')!).render(<><aside style={{padding:8,b
 <button onClick={()=>{revision++;data.equipment[1].name=`TEST Portable radio revision ${revision}`;refreshFixture();}}>Change saved fixture</button>
 <button onClick={()=>{nextReadStatus=503;refreshFixture();}}>Fail next refresh test</button>
 <button onClick={()=>{nextReadStatus=403;refreshFixture();}}>Deny next refresh test</button></div>}
-</aside>{performanceAudit?<main className="inventory-app-shell inventory-portal-refresh"><section className="page"><InventoryOperations view="check" initialApparatusId={rig.id} initialCheckType="daily" onSetup={()=>{}} canCheck canSetup canManageRepairs onRecords={receiveRecords}/></section></main>:<Inventory initialApparatusId={drugAudit?rig.id:undefined} initialCheckType={drugAudit?"drug":undefined} initialResumeId={drugAudit?"fixture-drug":undefined} departmentId="fixture" departmentName="FICTIONAL TEST DEPARTMENT" initialView={inventoryWorkspaceView(new URLSearchParams(location.search).get("view"))} initialEquipmentId={new URLSearchParams(location.search).get('equipment')||''} permissions={admin?['inventory.check','inventory.repairs.manage','inventory.setup.manage']:['inventory.check']}/>}</>);
+</aside>{performanceAudit?<main className="inventory-app-shell inventory-portal-refresh"><section className="page"><InventoryOperations view="check" initialApparatusId={rig.id} initialCheckType="daily" onSetup={()=>{}} canCheck canSetup canManageRepairs onRecords={receiveRecords}/></section></main>:<Inventory initialApparatusId={drugAudit||recheckKind?rig.id:undefined} initialCheckType={drugAudit?"drug":recheckQuery.has("check")&&recheckKind?recheckKind:undefined} initialResumeId={drugAudit?"fixture-drug":recheckQuery.get("resume")||undefined} departmentId="fixture" departmentName="FICTIONAL TEST DEPARTMENT" initialView={inventoryWorkspaceView(new URLSearchParams(location.search).get("view"))} initialEquipmentId={new URLSearchParams(location.search).get('equipment')||''} permissions={admin?['inventory.check','inventory.repairs.manage','inventory.setup.manage']:['inventory.check']}/>}</>);

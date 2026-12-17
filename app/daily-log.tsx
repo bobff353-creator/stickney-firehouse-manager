@@ -1304,6 +1304,8 @@ export default function DailyLog({
         This date could not be loaded. Editing is disabled; any device draft is kept unchanged. Unlock the portal if requested, then retry.
         <button type="button" onClick={() => void loadLog(logDate)}>Retry loading log</button>
       </div>}
+      {!handoff && !loadError && loadedDate===logDate && logDate===chicagoOperationalContext().operationalDate &&
+        <div className="no-print"><SignoutCheckAlerts summaryOnly/></div>}
       {loadedDate === logDate && saveConflict && !recoveryReview && <section className="log-recovery-banner no-print" aria-label="Recover unsaved changes">
         <div><h2>Your changes need a quick review</h2><p>Your draft is still here. Compare it with the saved log, choose what to keep, then save. You do not need to retype your changes.</p></div>
         <div className="log-recovery-actions"><button type="button" className="recovery-primary" disabled={reviewLoading || saving} onClick={() => void reviewDraftChanges()}>{reviewLoading ? "Loading saved version…" : "Review changes & continue"}</button>

@@ -7,7 +7,7 @@ export function inventoryWorkspaceView(input: unknown): InventoryWorkspaceView |
 
 export function inventoryWorkspaceUrl(href: string, view: InventoryWorkspaceView, apparatusId = "", reportId = "") {
   const url = new URL(href);
-  for (const key of ["check", "resume", "report", "equipment", "workOrder", "adminTask", "view", "apparatus"]) url.searchParams.delete(key);
+  for (const key of ["check", "resume", "report", "equipment", "workOrder", "recheck", "target", "adminTask", "view", "apparatus"]) url.searchParams.delete(key);
   if (view !== "due") url.searchParams.set("view", view);
   if (apparatusId) url.searchParams.set("apparatus", apparatusId);
   if (view === "reports" && reportId) url.searchParams.set("report", reportId);

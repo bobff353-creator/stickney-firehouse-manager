@@ -123,7 +123,10 @@ export async function GET(request: Request) {
           if(!Array.isArray(row?.alerts))throw Error("Check alert refresh failed");
           for(const alert of row.alerts){
             const existing=fleetIssues.find(issue=>issue.id===alert.id);
-            if(existing)existing.detail=alert.status+" · "+alert.detail+" · "+existing.detail;
+            if(existing){
+              existing.recheck=alert.recheck;
+              existing.detail=alert.status+" · "+alert.detail+" · "+existing.detail;
+            }
             else fleetIssues.push(alert);
           }
         }

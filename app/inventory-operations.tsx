@@ -613,6 +613,14 @@ export default function InventoryOperations({
   const [repairPriority, setRepairPriority] = useState("all");
   const [selectedMaintenanceOrder, setSelectedMaintenanceOrder] = useState<Row | null>(null);
 
+  // A recheck link is navigation only. Never start a new inspection on a link click.
+  const [recheck,setRecheck] = useState(() => {
+    if (view !== "check" || typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    const target = params.get("target"), type = params.get("recheck");
+    return type && target && params.get("apparatus")===initialApparatusId && Object.hasOwn(rigCheckLabels,type)
+      ? {type,target,rig:initialApparatusId} : null;
+  });
   const [checkSearch, setCheckSearch] = useState("");
   const [checkResultFilter, setCheckResultFilter] = useState<"pending" | "all" | "completed" | "failed">("pending");
   const [checkCompartmentFilter, setCheckCompartmentFilter] = useState("all");
@@ -1207,18 +1215,24 @@ export default function InventoryOperations({
     const rows = activeChecklistRows.filter(item => activeCheckType === "air_pack" ? value(item, "section") === id : checklistLocation(item, groupJumpBag) === id);
     return { id, label: activeCheckType === "air_pack" ? ({ pack: "SCBA packs", rit: "R.I.T. bag", spare: "Spare bottles" }[id] || id) : id, total: rows.length, pending: rows.filter(item => value(item, "result") === "pending").length };
   }).filter(section => section.total > 0);
+  const recheckType = recheck?.rig === selectedApparatusId ? recheck?.type : null;
+  const focusRow = recheck && recheckType===activeCheckType ? activeChecklistRows.find(row =>
+    row.id===recheck.target || row.equipment_id===recheck.target) : undefined;
+  const focusSection = focusRow && (activeCheckType==="air_pack" ? value(focusRow,"section") : checklistLocation(focusRow,groupJumpBag));
   const checkId = value(activeCheck || {}, "id");
   const currentSection = journey?.checkId === checkId && (["all", "review"].includes(journey.section) || checkSections.some(section => section.id === journey.section))
-    ? journey.section : initialCheckSection(checkSections);
+    ? journey.section : focusSection || initialCheckSection(checkSections);
   // Pin the initial section once; incoming crew results never navigate for the user.
   if (activeCheck && journey?.checkId !== checkId) setJourney({ checkId, section: currentSection });
   const changeCheckSection = (section: string) => {
+    setRecheck(null);
     // Mount a section on first use, then retain it so unsaved meter/drug drafts survive Back/Next.
     setMountedSections(previous => ({checkId, sections:[...new Set([...(previous.checkId === checkId ? previous.sections : []),currentSection,section])]}));
     setJourney({ checkId, section }); setCheckSearch(""); setCheckResultFilter(currentSection === "review" || checkSections.find(item => item.id === section)?.pending === 0 ? "all" : "pending"); setCheckCompartmentFilter("all");
     window.requestAnimationFrame(() => { const heading = document.getElementById("check-step-heading"); heading?.focus({ preventScroll: true }); heading?.scrollIntoView({ block: "start" }); });
   };
   const filteredActiveItems = activeItems.filter((item) => {
+    if (focusRow) return item.id===focusRow.id;
     const result = value(item, "result");
     const failed = ["failed", "missing", "damaged"].includes(result);
     const matchesResult = checkResultFilter === "all"
@@ -1261,7 +1275,7 @@ export default function InventoryOperations({
   const renderActiveItem = (item: Row, preview = false) => {
     const itemCanCheck = canCheck && !preview;
     const itemId = value(item, "id");
-    if(drugSchema(item.drug_schema))return <DrugCheckEditor key={itemId} initialOpen={!preview && item.id === firstPendingMedication?.id} item={item} apparatus={value(selectedApparatus||{},'name')} preview={preview} busy={Boolean(busy)} canCheck={itemCanCheck} onDirty={handleMeterDirty} onSave={(response,version,complete,photo)=>saveDrug(item,response,version,complete,photo)}/>;
+    if(drugSchema(item.drug_schema))return <DrugCheckEditor key={itemId} initialOpen={!preview && (item.id === focusRow?.id || item.id === firstPendingMedication?.id)} item={item} apparatus={value(selectedApparatus||{},'name')} preview={preview} busy={Boolean(busy)} canCheck={itemCanCheck} onDirty={handleMeterDirty} onSave={(response,version,complete,photo)=>saveDrug(item,response,version,complete,photo)}/>;
     if (meterTemplate(item.meter_template) && (!preview || templateType === 'weekly')) return <MeterCheckEditor key={itemId} item={item} apparatus={value(selectedApparatus || {},'name')} employees={employees} busy={Boolean(busy)} preview={preview} canCheck={itemCanCheck} onDirty={handleMeterDirty} onSave={(response,version,complete,photo) => saveMeter(item,response,version,complete,photo)}/>;
     const numericItem = isNumericReadingItem(item);
     const fluidItem = isFluidLevelItem(item);
@@ -1851,7 +1865,8 @@ export default function InventoryOperations({
           {selectedApparatus && inspectionMenuOpen ? (
             <div className="inspection-menu">
               <div className="inspection-menu-note" role="status">
-                <strong>Choose a checklist</strong>
+                <strong>{recheckType ? "Recheck · "+rigCheckLabels[recheckType as CheckType] : "Choose a checklist"}</strong>
+                {recheckType && <span>Use the marked checklist to verify the item. Starting a new check opens the full checklist. Completed reports stay unchanged.</span>}
                 <span>Inspections save item by item. You can leave, answer a call, switch sections, and resume later.</span>
               </div>
               <div className="inspection-choice-grid" aria-label="Inspection choices">
@@ -1876,6 +1891,7 @@ export default function InventoryOperations({
                         }
                       });
                     }}>
+                      {recheckType===id && <b>Recheck here ↓</b>}
                       <small className="inspection-choice-action">{notNeeded ? "Not required" : inProgress && !remaining ? "Review & submit" : inProgress ? "Tap to resume" : "Tap to open"}</small>
                       <strong>{inProgress ? `${remaining ? "Resume" : "Review"} ${label}` : label}</strong>
                       <span>{notNeeded
@@ -1897,6 +1913,11 @@ export default function InventoryOperations({
                 <div><p>{rigCheckLabels[activeCheckType as CheckType]}{activeCheck.weekly_engine_role === "frontline" ? " · First out" : activeCheck.weekly_engine_role === "reserve" ? " · Reserve" : ""}</p><h2>{value(selectedApparatus || {}, "name")}</h2></div>
                 <button type="button" className="crew-refresh-check" disabled={Boolean(busy)} onClick={() => void load({ background: true, fresh: true })}><InventoryWorkIcon name="refresh" />Refresh</button>
               </div>
+              {recheckType===activeCheckType && <div className="inspection-menu-note" role="note">
+                <strong>{focusRow ? "Recheck · "+(value(focusRow,"equipment_name") || value(focusRow,"label")) : "This item is not on the current checklist."}</strong>
+                <span>{focusRow ? "Verify the fix and save the actual result. Return to the alert and refresh to confirm. Open repairs need separate follow-up." : "Confirm the rig and item with the officer. Do not use another item to clear this alert."}</span>
+                <button type="button" onClick={()=>{setRecheck(null);setCheckResultFilter("all");}}>Show full checklist</button>
+              </div>}
               {originalWeeklyItems > 0 && <div className="inspection-menu-note" role="note" aria-label="Earlier weekly checklist"><strong>This open check uses an earlier checklist</strong><p>{originalWeeklyItems} original {originalWeeklyItems === 1 ? "item is" : "items are"} no longer assigned to the weekly template. Saved results and pending entries have been preserved.</p>{canSetup&&canCheck&&<details><summary>Replace with the current mechanical checklist</summary><p>Archive all {activeItems.length} original entries, including {completedItems} saved results, as a read-only unfinished record in Reports &amp; approvals. Open a new check with every result unanswered. The original is kept; it is not submitted or approved.</p><form key={activeCheckId} className="ops-form" onSubmit={event=>{event.preventDefault();void restartWeekly(activeCheck,String(new FormData(event.currentTarget).get('reason')||''));}}><label>Reason for replacing this check<textarea name="reason" required maxLength={2000} rows={3} defaultValue="Weekly checklist changed to mechanical condition, functional testing and maintenance. Preserve the earlier unfinished check and its results in history; keep carried inventory in separate checks."/></label><button type="submit" className="ops-primary" disabled={Boolean(busy)||unsavedCheck}>Archive original &amp; start mechanical check</button>{unsavedCheck&&<p>Save or discard unsaved item entries before replacing this check.</p>}</form></details>}</div>}
               <section className="check-progress-summary crew-check-progress" aria-label="Inspection progress">
                 <span className="rig-check-symbol"><InventoryWorkIcon name="check" /></span>
@@ -1935,7 +1956,7 @@ export default function InventoryOperations({
                 </nav> : <div className="ops-empty" role="status"><strong>This saved air check has no checklist rows.</strong><p>Return to Today’s checks to find the current checklist. Ask your apparatus administrator for help if this check still appears.</p>{onBackToDue && <button type="button" onClick={onBackToDue}>Back to today’s checks</button>}</div>}
                 {checkSections.length > 0 && !checkSections.some(section => section.id === "spare") && <p>No spare bottles on this checklist.</p>}
                 {(["pack", "rit", "spare"] as const).map((section) => {
-                  const entries = activeScbaEntries.filter((entry) => value(entry, "section") === section);
+                  const entries = activeScbaEntries.filter((entry) => value(entry, "section") === section && (!focusRow || entry.id===focusRow.id));
                   if (!entries.length) return null;
                   return <section className="scba-check-section" hidden={currentSection !== "all" && currentSection !== section} key={section}><header><div><span>SCBA CHECK</span><h3>{section === "pack" ? "SCBA packs" : section === "rit" ? "R.I.T. bag" : "Spare bottles"}</h3></div><b>{entries.filter((entry) => value(entry, "result") !== "pending").length} / {entries.length}</b></header><div className="scba-entry-list">{entries.map(entry => <ScbaEntryEditor key={value(entry, "id")} entry={entry} busy={Boolean(busy)} canCheck={canCheck} onDirty={(id, dirty) => setScbaDirty(current => ({ ...current, [id]: dirty }))} onSave={(payload) => recordScbaEntry(`scba-${value(entry, "id")}`, payload)} />)}</div></section>;
                 })}
@@ -1980,7 +2001,7 @@ export default function InventoryOperations({
                       <div><span>LOCATION</span><h3>{label}</h3><small>{items.filter(item => visibleCheckItemIds.has(value(item, "id"))).length} shown</small></div>
                       {value(activeCheck, "check_type") === "inventory" && pendingStandardItems.length > 1 ? <button type="button" disabled={Boolean(busy) || !canCheck} onClick={() => setBulkPassGroup({ label, itemIds: pendingStandardItems.map((item) => value(item, "id")) })}>Review results for this location</button> : null}
                     </header>}
-                    <div className="check-location-items"><InventoryGroupedChecklist key={activeCheckId} items={items} equipment={data.equipment} groupJumpBag={groupJumpBag} visibleIds={visibleCheckItemIds} renderItem={item=>renderActiveItem(item)}/></div>
+                    <div className="check-location-items"><InventoryGroupedChecklist key={activeCheckId} expandVisible={!!focusRow} items={items} equipment={data.equipment} groupJumpBag={groupJumpBag} visibleIds={visibleCheckItemIds} renderItem={item=>renderActiveItem(item)}/></div>
                   </section>
                 );
               }) : null}

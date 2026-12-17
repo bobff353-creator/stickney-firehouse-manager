@@ -1,4 +1,5 @@
 "use client";
+import {CheckAlertActions} from "./check-alert-actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
@@ -201,7 +202,7 @@ export default function CrewGroups({
       {preview && <p className="cg-callout">Member preview is read-only.</p>}
       {!stale && !!data.checkAlerts?.length && <details open className="cg-card">
         <summary>Group check alerts ({data.checkAlerts.length})</summary>
-        {data.checkAlerts.map(a=><p key={a.id}><strong>{a.item}</strong> · {a.status} · {a.detail}</p>)}
+        {data.checkAlerts.map(a=><div key={a.id}><strong>{a.item}</strong> · {a.status} · {a.detail}<CheckAlertActions compact readOnly={!!preview} issue={a}/></div>)}
       </details>}
       {data.kitAlerts && !stale && (
         <details className="cg-callout" open>

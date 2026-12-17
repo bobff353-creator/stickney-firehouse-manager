@@ -558,9 +558,11 @@ export default function DrugCheckEditor({
                     : 'Saved observations stay with this check and its original logging format.')}
             </p>
             <div>
-              <button type="button" disabled={disabled || conflict || !dirty} onClick={() => void save(false)}>
-                Save draft
-              </button>
+              {base.result === 'pending' && (
+                <button type="button" disabled={disabled || conflict || !dirty} onClick={() => void save(false)}>
+                  Save draft
+                </button>
+              )}
               <button
                 type="button"
                 className="ops-primary"

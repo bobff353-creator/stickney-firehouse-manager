@@ -1,10 +1,11 @@
 'use client';
+import {CheckAlertActions} from "./check-alert-actions";
 import { useEffect, useState } from 'react';
 import type { OperationsReadiness } from './operations-readiness';
 import { listenOperationalSignals } from './operational-signals';
 import './station-readiness.css';
 
-export default function StationReadiness({ issues = [], reportsDelayed = false, onSummary }: { onSummary?: (value: OperationsReadiness | null) => void; issues?: Array<{ id?: string; item: string; status: string; detail: string }>; reportsDelayed?: boolean }) {
+export default function StationReadiness({ readOnly=false, issues = [], reportsDelayed = false, onSummary }: { readOnly?:boolean; onSummary?: (value: OperationsReadiness | null) => void; issues?: Array<{ id?: string; item: string; status: string; detail: string; recheck?: import("./lib/fleet-projections").Recheck }>; reportsDelayed?: boolean }) {
   const [summary, setSummary] = useState<OperationsReadiness | null>(null);
   const [failed, setFailed] = useState(false);
   const [confirmedAt, setConfirmedAt] = useState(0);
@@ -54,7 +55,7 @@ export default function StationReadiness({ issues = [], reportsDelayed = false, 
     onSummary?.(failed || clock - confirmedAt > 1_860_000 ? null : summary);
     return () => onSummary?.(null);
   }, [onSummary, summary, failed, clock, confirmedAt]);
-  const reports = issues.length > 0 ? <section className="station-shift-reports" aria-label="Shift equipment reports"><h3>Equipment reports · {issues.length}{reportsDelayed ? ' · update delayed' : ''}</h3>{[...issues].sort((a, b) => Number(/critical|high priority/i.test(b.status)) - Number(/critical|high priority/i.test(a.status))).slice(0, 3).map((issue, index) => <article key={issue.id || `${issue.item}-${index}`}><strong>{issue.item}</strong><span>{issue.status}</span><p>{issue.detail || "No details entered"}</p></article>)}{issues.length > 3 && <p>{issues.length - 3} more reports · review Daily Log and Operations for all details.</p>}</section> : null;
+  const reports = issues.length > 0 ? <section className="station-shift-reports" aria-label="Shift equipment reports"><h3>Equipment reports · {issues.length}{reportsDelayed ? ' · update delayed' : ''}</h3>{[...issues].sort((a, b) => Number(/critical|high priority/i.test(b.status)) - Number(/critical|high priority/i.test(a.status))).slice(0, 3).map((issue, index) => <article key={issue.id || `${issue.item}-${index}`}><strong>{issue.item}</strong><span>{issue.status}</span><p>{issue.detail || "No details entered"}</p><CheckAlertActions issue={issue} compact readOnly={readOnly}/></article>)}{issues.length > 3 && <p>{issues.length - 3} more reports · review Daily Log and Operations for all details.</p>}</section> : null;
   if (!summary) return <div className="station-readiness unconfirmed" role="status"><h3>Operations readiness not confirmed</h3><p>{failed ? 'The records could not be verified. Open Operations to retry.' : 'Loading saved check, asset, repair and stock records.'}</p>{reports}</div>;
   const delayed = failed || clock - confirmedAt > 1_860_000;
   return <div className={`station-readiness${delayed ? ' unconfirmed' : ''}`} aria-label="Station readiness">
