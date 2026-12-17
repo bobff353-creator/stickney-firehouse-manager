@@ -16,6 +16,15 @@ import '../../app/inventory/usability.css';
 import '../../app/inventory/air-systems.css';
 import '../../app/inventory/service-schedule.css';
 import '../../app/suite-theme.css';
+import '../../app/portal-contrast.css';
+import '../../app/readability.css';
+import '../../app/inventory/bento.css';
+import '../../app/inventory/layout-fit.css';
+import '../../app/inventory/readability.css';
+import '../../app/inventory/rig-checks.css';
+import '../../app/inventory/watchline-admin.css';
+import '../../app/inventory/watchline-workspace.css';
+import '../../app/inventory/apparatus-admin.css';
 
 const admin=new URLSearchParams(window.location.search).get('role')!=='member';
 const empty=new URLSearchParams(window.location.search).has('empty');

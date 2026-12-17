@@ -53,3 +53,64 @@
  .air-systems .air-actions button { flex: 1; } .air-systems .air-heading > button { width: 100%; }
  .air-systems dl { grid-template-columns: 1fr; } .air-systems .air-heading { gap: 10px; }
 }
+
+/* Keep the selected rig's form mounted without displaying other rigs' controls. */
+.air-systems .air-check-grid[hidden], .air-systems .air-record[hidden] { display: none; }
+.air-systems .air-check-grid[data-single="true"] { grid-template-columns: minmax(0, 1fr); }
+.air-systems .air-filters { grid-template-columns: minmax(0, 1fr) auto; }
+.air-systems .air-rig-picker {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.air-systems .air-rig-picker label { flex: 1 1 15rem; min-width: 0; }
+.air-systems .air-rig-picker button { max-width: 100%; }
+@media (max-width: 600px) {
+  .air-systems .air-filters { grid-template-columns: minmax(0,1fr); }
+  .air-systems .air-rig-picker button { width: 100%; }
+}
+
+/* The portal supplies light or dark lettering. Use the matching surfaces
+   instead of keeping the old fixed navy backgrounds underneath it. */
+@media screen {
+  .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow.inventory-watchline .air-systems {
+    color: var(--crew-ink);
+    & :is(.air-record,.air-empty,details,fieldset,.scba-template-editor,.air-asset-card) {
+      background: var(--crew-card);
+      border-color: var(--crew-line);
+      color: var(--crew-ink);
+    }
+    & :is(.air-note,.service-schedule-summary,.service-schedule-preview,.scba-template-options label,.scba-template-editor > header > b) {
+      background: var(--crew-soft);
+      color: var(--crew-ink);
+    }
+    & p.air-warning {
+      background: var(--crew-soft);
+      color: var(--crew-warning);
+      border-left-color: currentColor;
+    }
+    & :is(.air-heading,.air-record,.air-empty,.air-form) :is(h2,h3,legend,summary,dd,label,strong) {
+      color: var(--crew-ink);
+    }
+    & :is(label span,label small,.air-asset-card small,.scba-template-editor > header span,dt) {
+      color: var(--crew-muted);
+    }
+    & :is(.air-open-label,a) { color: var(--crew-icon); }
+    & .air-form > h3 { margin: 20px 0 8px; font-weight: 700; }
+    & .air-record > h3 { font-size: 1.35rem; font-weight: 800; }
+    & .air-tabs button[aria-pressed="true"] {
+      color: var(--crew-ink);
+      border-color: var(--crew-icon);
+      background: var(--crew-soft);
+      box-shadow: inset 0 -3px var(--crew-icon);
+    }
+    & .air-rig-picker select { font-weight: 700; border-color: var(--crew-icon); }
+    & .air-rig-picker .ops-primary, & .air-check-grid .ops-primary {
+      font-size: .95rem;
+      letter-spacing: normal;
+      text-transform: none;
+    }
+  }
+}
