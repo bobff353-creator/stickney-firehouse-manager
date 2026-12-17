@@ -33,7 +33,15 @@ try {
    await check('Officer sign-out').check();
    await check('Live Ops board').check();
    await check(/^Group/).check();
-   await page.getByLabel('Department group').selectOption({index:1});
+   const picker=page.getByLabel('Department group');
+   await picker.selectOption({label:'Practice fleet (5)'});
+   await page.getByText('0 of 5',{exact:true}).waitFor();
+   await page.getByText(/Members need a verified sign-in/).scrollIntoViewIfNeeded();
+   await shot('roster');
+   await picker.selectOption({label:'Practice empty (0)'});
+   await page.getByText(/No members assigned/).waitFor();
+   await picker.selectOption({label:'Fixture group (2)'});
+   await page.getByText('1 of 2',{exact:true}).waitFor();
    await page.getByText('Practice member').waitFor();
    await shot('all');
    await page.locator('#fail-save').check();

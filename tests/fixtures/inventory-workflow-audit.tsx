@@ -145,7 +145,11 @@ const alertDefaults:Record<string,{version:number;rule:unknown}>={};
 window.fetch=async(input,init)=>{
  const url=String(input);
  if(!url.startsWith('/api/'))throw Error('External fetch blocked by local inventory audit');
- if(url==='/api/check-alerts'&&init?.method!=='POST')return ok({defaults:alertDefaults,groups:[{id:'10000000-0000-4000-8000-000000000001',name:'Fixture group',eligible:1,names:['Practice member']}]});
+ if(url==='/api/check-alerts'&&init?.method!=='POST')return ok({defaults:alertDefaults,groups:[
+   {id:'10000000-0000-4000-8000-000000000001',name:'Fixture group',assigned:2,eligible:1,names:['Practice member']},
+   {id:'10000000-0000-4000-8000-000000000002',name:'Practice fleet',assigned:5,eligible:0,names:null},
+   {id:'10000000-0000-4000-8000-000000000003',name:'Practice empty',assigned:0,eligible:0,names:null}
+ ]});
  if(init?.method==='POST'){
   if((document.getElementById('slow-save') as HTMLInputElement).checked) await new Promise(resolve=>setTimeout(resolve,2500));
   const fail=document.getElementById('fail-save') as HTMLInputElement;

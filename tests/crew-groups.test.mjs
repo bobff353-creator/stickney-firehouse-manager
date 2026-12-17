@@ -1251,4 +1251,39 @@ async function installAlertSchema(f){
       alter table public.inventory_equipment add response_type text default 'pass_fail';
     `);
     await f.pg.exec(fs.readFileSync("supabase/migrations/20261217171904_check_notification_rules.sql","utf8"));
+    await f.pg.exec(fs.readFileSync("supabase/migrations/20261217190820_check_alert_group_roster_counts.sql","utf8"));
 }
+
+test("check alert groups match Employees assignments separately from sign-in access", async () => {
+  const f = await fixture();
+  try {
+    await installAlertSchema(f);
+    await f.join();
+    const groups = async (manager, department = dept) =>
+      (await f.query("select firehouse.check_alert_setup($1,$2)->'groups' as options", [department, manager]))[0].options;
+    await f.query(
+      "insert into firehouse.crew_group_members(department_id,group_id,employee_id) select department_id,id,'b' from firehouse.crew_groups where department_id=$1 and name in ('Radios','Vehicle maintenance')",
+      [dept],
+    );
+    const roster = (await f.query("select firehouse.crew_workspace($1,null,true)->'groups' as roster", [dept]))[0].roster;
+    const options = await groups(true);
+    for (const group of roster.filter(g => g.active)) {
+      assert.equal(options.find(g => g.id === group.id).assigned, group.members.length);
+    }
+    const radio = options.find(g => g.id === f.group.id);
+    assert.equal(radio.assigned, 2);
+    assert.equal(radio.eligible, 1);
+    assert.deepEqual(radio.names, ["Fixture A"]);
+    const fleet = options.find(g => g.name === "Vehicle maintenance");
+    assert.equal(fleet.assigned, 1);
+    assert.equal(fleet.eligible, 0);
+    assert.equal(options.find(g => g.name === "EMS").assigned, 0);
+    assert.deepEqual(await groups(false), options.map(g => ({...g, names:null})));
+    assert.deepEqual(await groups(true, other), []);
+    assert.equal((await f.query("select has_function_privilege('authenticated','firehouse.check_alert_setup(uuid,boolean)','execute') ok"))[0].ok,false);
+    await f.query("delete from firehouse.crew_group_members where department_id=$1 and group_id=$2 and employee_id='a'", [dept, radio.id]);
+    assert.deepEqual((await groups(true)).find(g => g.id === radio.id), {...radio, assigned:1, eligible:0, names:null});
+  } finally {
+    await f.pg.close();
+  }
+});

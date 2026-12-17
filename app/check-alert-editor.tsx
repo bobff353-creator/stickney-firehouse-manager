@@ -4,7 +4,7 @@ import {checkAlertProblem,type CheckAlert} from "./inventory-drug-model";
 import {useUnsavedWork} from "./use-unsaved-work";
 import styles from "./check-alerts.module.css";
 
-type Group={id:string;name:string;eligible:number;names:string[]|null};
+type Group={id:string;name:string;assigned:number;eligible:number;names:string[]|null};
 type Entry={version:number;rule:CheckAlert|null};
 type Setup={groups:Group[];defaults:Record<string,Entry>};
 const empty:CheckAlert={targets:[],groupId:null,missing:false,broken:false,failed:false,expired:false,op:null,level:null};
@@ -27,7 +27,7 @@ function useSetup(active:boolean) {
     let current=true;
     fetch("/api/check-alerts",{cache:"no-store",signal:AbortSignal.timeout(15000)}).then(async r=>{
       const result=await r.json();
-      if(!r.ok||!Array.isArray(result.groups)||!result.defaults)throw Error();
+      if(!r.ok||!Array.isArray(result.groups)||!result.groups.every((g:Group)=>Number.isInteger(g.assigned)&&Number.isInteger(g.eligible))||!result.defaults)throw Error();
       if(current){setData(result);setError(false);}
     }).catch(()=>{if(current)setError(true);});
     return ()=>{current=false;};
@@ -52,13 +52,18 @@ function Options({rule,change,setup,blanket=false,air=false}:{rule:CheckAlert|nu
             <span>{label}<small>{hint}</small></span></label>)}
           {group&&(setup.error?<p role="alert">Groups unavailable. <button type="button" onClick={setup.retry}>Retry</button></p>
             :!setup.data?<p>Loading groups…</p>:<>
-            <label className={styles.stack}>Department group<select value={rule.groupId||""} onChange={e=>change({...rule,groupId:e.target.value||null})}>
+            <label className={styles.stack}>Department group<small>Assigned members in Employees → Groups</small><select aria-label="Department group" value={rule.groupId||""} onChange={e=>change({...rule,groupId:e.target.value||null})}>
               <option value="">Choose group</option>
               {rule.groupId&&!selected&&<option value={rule.groupId}>Unavailable group</option>}
-              {setup.data.groups.map(g=><option key={g.id} value={g.id}>{g.name} ({g.eligible})</option>)}
+              {setup.data.groups.map(g=><option key={g.id} value={g.id}>{g.name} ({g.assigned})</option>)}
             </select></label>
-            {selected&&(!selected.eligible?<p role="alert">No members can currently sign in to see this group’s alerts.</p>
-              :<p>{selected.names?.join(", ")||selected.eligible+" eligible members"}</p>)}
+            {selected&&<div aria-live="polite">
+              {selected.assigned===0?<p role="alert">No members assigned. Add members in Employees → Groups.</p>:<>
+                <p><strong>{selected.eligible} of {selected.assigned}</strong> can see in-app alerts.</p>
+                {selected.names?.length?<p>{selected.names.join(", ")}</p>:null}
+                {selected.eligible<selected.assigned&&<p role={selected.eligible===0?"alert":undefined}>Members need a verified sign-in and Inventory access.</p>}
+              </>}
+            </div>}
           </>)}
         </fieldset>
         <fieldset><legend>Notify when any apply</legend>
