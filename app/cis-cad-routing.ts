@@ -1,6 +1,37 @@
 import type { CisCadIncident } from './cis-cad';
 
+export const cadFields = {
+  incidentId: "Incident ID", eventId: "Message ID", agency: "Agency ID", status: "Call status",
+  dispatchedAt: "Dispatch date and time", eventAt: "Update date and time", sequence: "Sequence number",
+  callType: "Call type", address: "Address", city: "City", narrative: "Notes",
+  respondingUnits: "Full unit list", unitId: "Single unit ID", unitAction: "Unit action",
+  latitude: "Latitude", longitude: "Longitude", timeIn: "Return time",
+};
+export type CadFields = Partial<Record<keyof typeof cadFields, string>>;
+export function validateCadFields(input: unknown): CadFields {
+  if (input === undefined) return {};
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("Check the CAD field names.");
+  const result: CadFields = {};
+  const used = new Set<string>();
+  for (const [target, source] of Object.entries(input)) {
+    if (!Object.hasOwn(cadFields, target) || typeof source !== "string") throw Error("Unknown CAD field.");
+    const label = source.trim();
+    if (!label) continue;
+    const normalized = label.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!normalized || label.length > 60 || !/^[a-zA-Z0-9 _.#-]+$/.test(label) || used.has(normalized)) {
+      throw Error("Use a unique dispatch field name for each entry, up to 60 characters.");
+    }
+    if (Object.keys(cadFields).some(k => k !== target && k.toLowerCase() === normalized)) {
+      throw Error("That field already has another meaning in Stickney.");
+    }
+    used.add(normalized);
+    result[target as keyof typeof cadFields] = label;
+  }
+  return result;
+}
+
 export type CisSettings = {
+  fields?: CadFields;
   revision: string;
   mode: 'disabled' | 'shadow' | 'live';
   agencies: string[];
@@ -25,7 +56,7 @@ export function validateCisSettings(value: unknown, fleet: string[]): CisSetting
     return { agency, external, apparatus };
   });
   if (raw.mode !== 'disabled' && !agencies.length) throw new Error('Approve at least one department agency identifier first.');
-  return { revision: String(raw.revision || ''), mode: raw.mode, agencies, units };
+  return { revision: String(raw.revision || ''), mode: raw.mode, agencies, units, fields: validateCadFields(raw.fields) };
 }
 
 export type CisState = CisCadIncident & { rawUnits: string[]; mappedUnits: string[]; involvedUnits: string[]; unmappedUnits: string[]; closed: boolean };

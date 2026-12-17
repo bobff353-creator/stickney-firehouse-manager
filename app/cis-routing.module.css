@@ -7,3 +7,16 @@
 .settings .confirm { grid-template-columns: 24px 1fr; align-items: start; }
 .confirm input { min-height: 24px; }
 @media(max-width: 800px) { .mappings fieldset { grid-template-columns: 1fr; } }
+
+.settings { min-width:0; overflow-wrap:anywhere; scroll-margin-top:110px; }
+.settings input,.settings select,.settings textarea,.settings label { min-width:0; max-width:100%; }
+.settings textarea { width:100%; border:1px solid #8298a8; border-radius:6px; padding:10px; resize:vertical; font:14px/1.5 monospace; color:inherit; background:transparent; }
+.row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+.box { padding:14px; min-width:0; border:1px solid #8298a8; border-radius:10px; }
+.box > * + * { margin-top:12px!important; }
+.box summary { padding:6px 0; cursor:pointer; font-weight:700; }
+.box dl { margin:0; }
+.box dt { font-size:13px; font-weight:700; }
+.box dd { margin:0 0 8px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:12px; }
+.token { display:block; white-space:pre-wrap; user-select:all; overflow-wrap:anywhere; font:14px/1.5 monospace; }

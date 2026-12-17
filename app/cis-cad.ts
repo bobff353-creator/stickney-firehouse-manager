@@ -99,60 +99,43 @@ function validDate(value: string) {
   return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
 }
 
+const aliases = {
+  incidentId: ["incidentId", "incidentNumber", "callNumber", "cadNumber", "eventNumber", "caseNumber", "reportNumber"],
+  dispatchedAt: ["dispatchedAt", "dispatchDateTime", "dispatchTime", "callDateTime", "createdAt", "receivedAt"],
+  callType: ["callType", "nature", "problem", "incidentType", "eventTypeDescription", "callNature"],
+  address: ["address", "location", "streetAddress", "incidentAddress", "callLocation"],
+  timeIn: ["timeIn", "clearTime", "clearedAt", "closedAt", "completedAt"],
+  status: ["eventAction", "action", "status", "incidentStatus", "eventType"],
+  unitId: ["unitId", "unitIdentifier"],
+  incidentStatus: ["incidentStatus"],
+  unitAction: ["unitStatus", "unitAction"],
+  eventAt: ["eventAt", "eventTimestamp", "updatedAt", "messageTimestamp"],
+  sequence: ["sequence", "eventSequence", "sequenceNumber"],
+  eventId: ["eventId", "messageId", "transactionId", "sequenceId", "updateId"],
+  agency: ["agencyId", "agencyCode", "agency", "departmentCode"],
+  category: ["category", "serviceType", "discipline", "agencyType"],
+  city: ["city", "municipality", "jurisdiction"],
+  narrative: ["narrative", "comments", "notes", "remarks", "callNotes"],
+  respondingUnits: ["respondingUnits", "units", "assignedUnits", "unitIds", "apparatus"],
+  longitude: ["longitude", "lon", "lng", "xCoordinate"],
+  latitude: ["latitude", "lat", "yCoordinate"],
+  timeOut: ["timeOut", "enrouteTime", "dispatchTimeMilitary"],
+};
+
 function normalize(values: Map<string, string>): CisCadParseResult {
-  const incidentId = field(values, [
-    "incidentId",
-    "incidentNumber",
-    "callNumber",
-    "cadNumber",
-    "eventNumber",
-    "caseNumber",
-    "reportNumber",
-  ]);
-  const rawDispatchedAt = field(values, [
-    "dispatchedAt",
-    "dispatchDateTime",
-    "dispatchTime",
-    "callDateTime",
-    "createdAt",
-    "receivedAt",
-  ]);
+  const incidentId = field(values, aliases.incidentId);
+  const rawDispatchedAt = field(values, aliases.dispatchedAt);
   const dispatchedAt = validDate(rawDispatchedAt);
-  const callType = field(values, [
-    "callType",
-    "nature",
-    "problem",
-    "incidentType",
-    "eventTypeDescription",
-    "callNature",
-  ]);
-  const address = field(values, [
-    "address",
-    "location",
-    "streetAddress",
-    "incidentAddress",
-    "callLocation",
-  ]);
-  const timeIn = field(values, [
-    "timeIn",
-    "clearTime",
-    "clearedAt",
-    "closedAt",
-    "completedAt",
-  ]);
-  const status = field(values, [
-    "eventAction",
-    "action",
-    "status",
-    "incidentStatus",
-    "eventType",
-  ]);
-  const unitId = field(values, ["unitId", "unitIdentifier"]);
-  const explicitIncidentStatus = field(values, ["incidentStatus"]);
-  const unitStatus = field(values, ["unitStatus", "unitAction"]) || status;
+  const callType = field(values, aliases.callType);
+  const address = field(values, aliases.address);
+  const timeIn = field(values, aliases.timeIn);
+  const status = field(values, aliases.status);
+  const unitId = field(values, aliases.unitId);
+  const explicitIncidentStatus = field(values, aliases.incidentStatus);
+  const unitStatus = field(values, aliases.unitAction) || status;
   const kind = explicitIncidentStatus && eventType(explicitIncidentStatus, '') === 'close' ? 'close' : eventType(status, unitId);
-  const eventAt = validDate(field(values, ["eventAt", "eventTimestamp", "updatedAt", "messageTimestamp"]));
-  const sequence = number(field(values, ["sequence", "eventSequence", "sequenceNumber"]));
+  const eventAt = validDate(field(values, aliases.eventAt));
+  const sequence = number(field(values, aliases.sequence));
   const format = "json" as const;
 
   if (!incidentId)
@@ -161,7 +144,7 @@ function normalize(values: Map<string, string>): CisCadParseResult {
       error: "No stable CIS incident or call number was found.",
       format,
     };
-  if (incidentId.length > 128 || field(values, ['eventId', 'messageId', 'transactionId', 'sequenceId', 'updateId']).length > 128)
+  if (incidentId.length > 128 || field(values, aliases.eventId).length > 128)
     return { ok: false, error: 'Incident and event identifiers must be at most 128 characters.', format };
   if (!dispatchedAt && kind === "new")
     return {
@@ -181,53 +164,26 @@ function normalize(values: Map<string, string>): CisCadParseResult {
     format,
     incident: {
       incidentId,
-      eventId: field(values, [
-        "eventId",
-        "messageId",
-        "transactionId",
-        "sequenceId",
-        "updateId",
-      ]),
+      eventId: field(values, aliases.eventId),
       eventType: kind,
       callType,
-      agency: field(values, ["agencyId", "agencyCode", "agency", "departmentCode"]),
+      agency: field(values, aliases.agency),
       eventAt,
       sequence: sequence !== null && Number.isSafeInteger(sequence) && sequence >= 0 ? sequence : null,
       unitId,
       unitAction: unitId && /available|clear|remove|cancel/.test(unitStatus.toLowerCase()) ? "remove" : unitId && /assign|dispatch|add/.test(unitStatus.toLowerCase()) ? "add" : "",
       present: Array.from(values.keys()),
-      category: field(values, [
-        "category",
-        "serviceType",
-        "discipline",
-        "agencyType",
-      ]),
+      category: field(values, aliases.category),
       address,
-      city: field(values, ["city", "municipality", "jurisdiction"]),
-      narrative: field(values, [
-        "narrative",
-        "comments",
-        "notes",
-        "remarks",
-        "callNotes",
-      ]),
-      respondingUnits: field(values, [
-        "respondingUnits",
-        "units",
-        "assignedUnits",
-        "unitIds",
-        "apparatus",
-      ]),
+      city: field(values, aliases.city),
+      narrative: field(values, aliases.narrative),
+      respondingUnits: field(values, aliases.respondingUnits),
       longitude: number(
-        field(values, ["longitude", "lon", "lng", "xCoordinate"]),
+        field(values, aliases.longitude),
       ),
-      latitude: number(field(values, ["latitude", "lat", "yCoordinate"])),
+      latitude: number(field(values, aliases.latitude)),
       dispatchedAt,
-      timeOut: field(values, [
-        "timeOut",
-        "enrouteTime",
-        "dispatchTimeMilitary",
-      ]),
+      timeOut: field(values, aliases.timeOut),
       timeIn,
     },
   };
@@ -261,6 +217,7 @@ function parseText(body: string) {
 export function parseCisCadPayload(
   body: string,
   contentType = "application/json",
+  fields: import("./cis-cad-routing").CadFields = {},
 ): CisCadParseResult {
   const type = contentType.toLowerCase();
   let values: Map<string, string>;
@@ -290,6 +247,18 @@ export function parseCisCadPayload(
       error: "The CIS message body could not be parsed.",
       format,
     };
+  }
+  for (const [target, source] of Object.entries(fields)) {
+    const from = key(source), to = key(target);
+    if (from === to || !values.has(from)) continue;
+    if (Object.entries(aliases).some(([name,labels])=>name!==target && labels.some(label=>key(label)===from))) {
+      return {ok:false, error:"This dispatch label already maps to another field. Check " + target + ".", format};
+    }
+    const value = values.get(from)!;
+    if (aliases[target as keyof typeof aliases].some(label=>values.has(key(label)) && values.get(key(label))!==value)) {
+      return { ok: false, error: "Conflicting values for " + target + ". Check CAD field mapping.", format };
+    }
+    values.set(to, value);
   }
   const result = normalize(values);
   return { ...result, format };

@@ -13,14 +13,14 @@ async function harness(role = 'Lieutenant') {
     CREATE TABLE employee_profiles(employee_id text,is_dpw integer);CREATE TABLE time_entries(employee_id text,period_start text,work_date text,category text,hours numeric);
     CREATE TABLE payroll_settings(id integer,overtime_threshold numeric,acting_officer_premium numeric,dpw_multiplier numeric);
     CREATE TABLE pay_rate_history(pay_scale_id text,effective_date text,regular_rate numeric,overtime_rate numeric,holiday_rate numeric);
-    CREATE TABLE cad_inbound_receipts(provider text,status text,received_at text);`);
+    CREATE TABLE system_meta(key text primary key,value text);CREATE TABLE cad_inbound_receipts(provider text,status text,received_at text);`);
   const queries = [], allowed = new Set(permissions.defaultPermissionsForRank(role));
   const adapter = trainingModules({ [resolve('app/supabase-server.ts')]: {}, [resolve('app/department-portal.ts')]: { getPortalDepartment: async () => ({ id: 'fixture', isolated: false }) } });
   const db = adapter('db/postgres-adapter.ts').createPostgresD1Adapter(async () => ({ rpc: async (name, args) => {
     queries.push(args.p_sql);
     try { const result = await pg.query(args.p_sql); return { data: args.p_mode === 'first' ? result.rows[0] ?? null : result.rows, error: null }; } catch (error) { return { data: null, error: { message: error.message } }; }
   } }));
-  const api = trainingModules({ [resolve('db/bootstrap.ts')]: { ensureDatabase: async () => db }, [resolve('app/server-permissions.ts')]: { hasPermission: async (request, database, key) => request.headers.get('oai-authenticated-user-email') === 'fixture@example.invalid' && allowed.has(key) } })('app/api/command-center/route.ts');
+  const api = trainingModules({ [resolve('app/department-portal.ts')]: { getPortalDepartment: async () => ({ id: 'fixture', isolated: false }) }, [resolve('db/bootstrap.ts')]: { ensureDatabase: async () => db }, [resolve('app/server-permissions.ts')]: { hasPermission: async (request, database, key) => request.headers.get('oai-authenticated-user-email') === 'fixture@example.invalid' && allowed.has(key) } })('app/api/command-center/route.ts');
   const request = (query = '', email = 'fixture@example.invalid') => new Request(`http://localhost/api/command-center${query}`, { headers: { 'oai-authenticated-user-email': email } });
   return { pg, api, request, queries, allowed, close: () => pg.close() };
 }

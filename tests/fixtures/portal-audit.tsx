@@ -199,9 +199,20 @@ if(params.has('preplan-workflow')){
 }
 const savePreplanFixture=()=>{sessionStorage.setItem('preplan-workflow-fixture',JSON.stringify(preplanFixture));(payloads['/api/field-preplans'] as {preplans:typeof previewPlan[]}).preplans=[preplanFixture];};
 Object.assign(window,{preplanAudit:{reset(){sessionStorage.removeItem('preplan-workflow-fixture');},failReadback(){failPreplanReadback=true;},conflict(){preplanFixture.photos[0].illustrationVersion++;savePreplanFixture();},plan:()=>preplanFixture}});
+const fixtureKeys: Array<{id:string;name:string;mode:string;agency:string;created:string}>=[];
+let fixtureKeyRevision=0;
 window.fetch = async (input, init) => {
   const url = new URL(String(input), location.origin);
   const method = init?.method ?? "GET";
+  if (url.pathname==='/api/cad/cis' && params.has('cad-key-check')) {
+    const register={keys:fixtureKeys,revision:String(fixtureKeyRevision)};
+    if (method==='GET') return Response.json({ register,secretConfigured:!!fixtureKeys.length,hostedSecret:false,liveVerified:false,settings:{revision:'demo',mode:'disabled',agencies:['DEMO'],units:[{agency:'DEMO',apparatus:'1204',external:'DEMO1'}]},fleet:[{name:'Example rig',unitNumber:'1204'}],receipts:[],acceptedCount:0,failedCount:0,webhookUrl:'https://fixture.invalid/api/cad/cis' });
+    const body=JSON.parse(String(init?.body));
+    if (body.name==='Failure') return Response.json({error:'Fictional failure'},{status:409});
+    if(body.keyAction==='issue') fixtureKeys.push({id:'example',mode:body.mode,name:body.name,agency:body.agency,created:new Date().toISOString()});
+    if(body.keyAction==='revoke')fixtureKeys.splice(0,1);
+    return Response.json({ register:{keys:fixtureKeys,revision:String(++fixtureKeyRevision)},token:body.keyAction==='issue'?'preview-only':undefined,unlockCode:'example' });
+  }
   startupRequests.push(method + ' ' + url.pathname + url.search);
   if (params.has('three-pass') && ['/api/payroll','/api/logbook'].includes(url.pathname)) {
     if (method === 'GET') {

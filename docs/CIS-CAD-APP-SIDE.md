@@ -4,16 +4,25 @@ Direct CIS delivery is disabled by default. These changes do not configure the h
 
 ## Administrator setup
 
-1. Settings → CIS CAD Integration: enter the department agency identifiers supplied by dispatch. This is an agency scope, not a city or incident-type filter; EMS and out-of-town mutual aid are included.
+1. Administration → CIS CAD Integration, enter the department agency identifiers supplied by dispatch. This is an agency scope, not a city or incident-type filter; EMS and out-of-town mutual aid are included.
 2. Explicitly map each exact CIS unit name to an existing department Fleet apparatus. Do not guess prefixes or use the department-wide STIF identifier as a rig. Unknown units remain unmapped and appear in delivery receipts.
-3. Save **Shadow test** after dispatch has approved the authentication/network contract and the server webhook secret has been configured. Shadow receipts and incident state are separate from live mode: no dispatch/Daily Log records, board call alerts, or push outbox writes.
-4. Test new, partial notes, full unit snapshot, unit assignment/removal, duplicate, older update, full incident close, and a late event after close. Verify two rigs on one call and simultaneous calls, including EMS/mutual aid. Confirm unknown agencies are rejected and unknown units never route to a guessed apparatus.
-5. Only after vendor approval and testing, an authorized administrator may explicitly confirm live writes. The application still labels end-to-end verification as pending; an accepted receipt alone does not prove a real CIS connection or field-device delivery.
-6. Respond Device Modes: select Apparatus Respond, choose the saved Fleet rig, then Save device mode on **each device**. The Live Operations board remains department-wide; Respond and its completed-call history are apparatus-filtered. The board's normal selector and synchronized TV rotation show every active department call. Selecting a call never bypasses the apparatus filter.
+3. Save the agency ID with delivery disabled. Under **CAD field mapping & preview**, enter any alternate field labels and preview de-identified new, update and clear packets together. Field labels apply across this CIS feed. Blank fields keep built-in aliases. This maps labels only. Custom status codes, nested formats, date conversions or append-only notes may require an adapter. Samples stay in browser memory. Compare the preview against vendor expectations, then save settings with live delivery off.
+4. After dispatch IT approves the route and authentication, use **Create dispatch key** and choose the saved agency. Generate a test key for Shadow test mode. Copy the key once and transfer it privately through an approved channel. Set the HTTP Authorization header to the word Bearer followed by a space and the key. Never place credentials in a URL, sample, ticket, or message body. Keep workstation VPN access separate.
+5. Save **Shadow test** after authentication is configured. Shadow receipts and incident state are separate from live mode: no dispatch/Daily Log records, board call alerts, or push outbox writes.
+6. Test new, partial notes, full unit snapshot, unit assignment/removal, duplicate, older update, full incident close, and a late event after close. Verify two rigs on one call and simultaneous calls, including EMS/mutual aid. Confirm unknown agencies are rejected and unknown units never route to a guessed apparatus.
+7. Only after vendor approval and testing, an authorized administrator may create a separate live key for a mapped agency and explicitly confirm live writes. Test keys never authorize live writes. The application still labels end-to-end verification as pending; an accepted receipt alone does not prove a real CIS connection or field-device delivery.
+8. Respond Device Modes, select Apparatus Respond, choose the saved Fleet rig, then Save device mode on **each device**. The Live Operations board remains department-wide; Respond and its completed-call history are apparatus-filtered. The board's normal selector and synchronized TV rotation show every active department call. Selecting a call never bypasses the apparatus filter.
+
+## Key handling
+
+- Keys are separate from routing settings. Each applies to one agency and one mode. The server stores a SHA-256 digest, key ID and audit metadata under the department in system_meta. Only the initial creation response returns the key. The panel removes the copy after five minutes or when dismissed.
+- To rotate, create a replacement for the same agency and mode, coordinate the switch with dispatch and check delivery before revoking the old one. Unlock and type REVOKE. The unlock code is single-use, specific to the requesting administrator and key, and expires after two minutes. Cancel and lock invalidates it immediately.
+- If a response is lost, refresh status and inspect the key list before retrying. Revoke an inaccessible new key. Changing delivery mode does not reset keys. Revocation of a generated key has no effect on independently configured server credentials.
+- Approved dispatch sources must share a unique department incident numbering scheme. Review possible ID collisions with existing email calls before enabling any feed.
 
 ## Prepared receiver contract (must be confirmed with CIS)
 
-`POST /api/cad/cis` accepts a server-held Bearer secret or `x-cis-signature: sha256=<hex HMAC-SHA256 of exact request body>`. The database integration credential remains server-only and is independent of any browser session. Limit: 64 KB UTF-8 per delivery; exceptionally large merged incidents are rejected rather than partially saved.
+`POST /api/cad/cis` accepts a scoped Bearer dispatch key, a separately configured server-held Bearer secret or `x-cis-signature: sha256=<hex HMAC-SHA256 of exact request body>`. The database integration credential remains server-only and is independent of any browser session. Limit: 64 KB UTF-8 per delivery; exceptionally large merged incidents are rejected rather than partially saved.
 
 Preferred canonical JSON fields:
 

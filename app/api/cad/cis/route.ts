@@ -1,3 +1,4 @@
+import { changeDispatchKey, dispatchKeyList, verifyDispatchKey } from "../../../cis-dispatch-keys";
 import { hasPermission } from "../../../server-permissions";
 import { ensureDatabase } from "../../../../db/bootstrap";
 import { parseCisCadPayload } from "../../../cis-cad";
@@ -76,6 +77,9 @@ export async function GET(request: Request) {
         { status: 403 },
       );
     const env = await runtime();
+    const register = await dispatchKeyList(db);
+    const hostedSecret = Boolean(env.CIS_CAD_WEBHOOK_SECRET);
+    const secretConfigured = hostedSecret || Boolean(register?.keys.length);
     const { settings } = await readCisSettings(db);
     const fleet = await routingFleet(request);
     const receipts = await db
@@ -96,10 +100,10 @@ export async function GET(request: Request) {
     return Response.json(
       {
         provider: "CIS / Cicero Consolidated Dispatch",
-        stage: env.CIS_CAD_WEBHOOK_SECRET
+        stage: secretConfigured
           ? "credentials_configured"
           : "prebuilt",
-        secretConfigured: Boolean(env.CIS_CAD_WEBHOOK_SECRET),
+        secretConfigured, hostedSecret, register,
         webhookUrl: new URL("/api/cad/cis", request.url).toString(),
         acceptedCount: Number(accepted?.count ?? 0),
         failedCount: Number(failed?.count ?? 0),
@@ -111,16 +115,8 @@ export async function GET(request: Request) {
       },
       { headers: { "cache-control": "no-store" } },
     );
-  } catch (error) {
-    return Response.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to load CIS CAD status.",
-      },
-      { status: 500 },
-    );
+  } catch {
+    return Response.json({ error: "Unable to load CIS CAD status." }, { status: 503 });
   }
 }
 
@@ -145,11 +141,12 @@ export async function PUT(request: Request) {
         { error: "Sample is larger than 256 KB." },
         { status: 413 },
       );
+    const { settings } = await readCisSettings(db);
     const result = parseCisCadPayload(
       sample,
       String(payload.contentType || "application/json"),
+      settings.fields,
     );
-    const { settings } = await readCisSettings(db);
     const routing = result.ok ? reduceCisEvent(null, result.incident, settings) : null;
     return Response.json({ ...result, routing, writes: false, notifications: false }, {
       status: result.ok ? 200 : 422,
@@ -170,15 +167,24 @@ export async function PATCH(request: Request) {
     const raw = await request.text();
     if (raw.length > 20000) return Response.json({ error: "Configuration is too large." }, { status: 413 });
     const body = JSON.parse(raw);
+    if (body?.keyAction) return changeDispatchKey(request, db, body);
     const fleet = await routingFleet(request);
     const settings = validateCisSettings(body.settings, fleet.map(row => row.unitNumber));
-    if (settings.mode === "live" && (!process.env.CIS_CAD_WEBHOOK_SECRET || body.confirmLive !== true || !settings.units.length)) {
-      return Response.json({ error: "Live delivery requires the hosted webhook secret, approved unit mappings and explicit confirmation after vendor testing." }, { status: 400 });
+    if (settings.mode === "live") {
+      const current = await readCisSettings(db);
+      if (JSON.stringify(current.settings.fields || {}) !== JSON.stringify(settings.fields)) {
+        return Response.json({ error: "Save and test field mapping with live delivery off first." }, { status: 400 });
+      }
+      const authorized = process.env.CIS_CAD_WEBHOOK_SECRET || (await dispatchKeyList(db))?.keys.some(
+        k => k.mode === "live" && settings.units.some(unit => unit.agency === k.agency));
+      if (!authorized || body.confirmLive !== true || !settings.units.length) {
+        return Response.json({ error: "Live delivery requires a live credential, approved unit mappings and confirmation after vendor testing." }, { status: 400 });
+      }
     }
     const saved = await saveCisSettings(db, settings, request.headers.get("oai-authenticated-user-email") || "");
     return Response.json({ settings: saved }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : "Settings were not saved." }, { status: 400 });
+    return Response.json({ error: error instanceof Error && !/database|transaction|sql|fetch/i.test(error.message) ? error.message : "Settings were not saved. Refresh status and try again." }, { status: 400 });
   }
 }
 
@@ -189,12 +195,16 @@ export async function POST(request: Request) {
     const body = await request.text();
     if (!body || Buffer.byteLength(body, "utf8") > 65536) return Response.json({ error: "Payload must be between 1 byte and 64 KB." }, { status: 413 });
     const env = await runtime();
-    if (!env.CIS_CAD_WEBHOOK_SECRET) return Response.json({ error: "CIS CAD delivery is not configured." }, { status: 503 });
-    if (!await authenticated(request, body, env.CIS_CAD_WEBHOOK_SECRET)) return Response.json({ error: "Invalid CIS CAD authentication." }, { status: 401 });
+    const hosted = !!env.CIS_CAD_WEBHOOK_SECRET && await authenticated(request, body, env.CIS_CAD_WEBHOOK_SECRET);
+    const token = request.headers.get("authorization")?.match(/^Bearer (cad_[A-Za-z0-9_-]{43})$/)?.[1];
+    const denied = () => Response.json({ error: "Invalid CIS CAD authentication." }, { status: 401 });
+    if ((!hosted && !token) || (token && body.includes(token))) return denied();
     const databaseSecret = process.env.FIREHOUSE_DATABASE_SECRET?.replace(/[\uFEFF\r\n]/g, '').trim().replace(/^['"]|['"]$/g, '');
     if (!databaseSecret) return Response.json({ error: 'CIS server database access is not configured.' }, { status: 503 });
     const db = createPostgresD1Adapter(getSupabaseSystemClient, 'firehouse_server_sql', databaseSecret);
-    const { httpStatus, pushIncidentId, ...result } = await ingestCisDelivery(db, body, request.headers.get("content-type") || "text/plain");
+    const access = !hosted && token ? await verifyDispatchKey(db, token) : null;
+    if (!hosted && !access) return denied();
+    const { httpStatus, pushIncidentId, ...result } = await ingestCisDelivery(db, body, request.headers.get("content-type") || "text/plain", access);
     if (pushIncidentId) scheduleCadPushDelivery(pushIncidentId);
     return Response.json(result, { status: httpStatus, headers: { "cache-control": "no-store" } });
   } catch {

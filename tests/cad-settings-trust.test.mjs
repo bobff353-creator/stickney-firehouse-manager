@@ -10,7 +10,7 @@ test('initial CAD settings render reports uncertainty without invented zero rece
  const source=readFileSync('app/cad-integration-settings.tsx','utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  const target={exports:{}};
- new Function('require','module','exports',compiled)(name=>name==='./table-viewport'||name==='./cis-routing-settings'?{default:()=>null}:require(name),target,target.exports);
+ new Function('require','module','exports',compiled)(name=>name==='./cis-key-panel'||name==='./table-viewport'||name==='./cis-routing-settings'?{default:()=>null}:require(name),target,target.exports);
  const html=renderToStaticMarkup(React.createElement(target.exports.default));
  assert.match(html,/Checking CIS status/);assert.match(html,/Accepted count not verified/);assert.match(html,/Rejected count not verified/);assert.match(html,/Secret configuration has not been verified/);
  assert.doesNotMatch(html,/0 accepted|0 rejected|No CIS deliveries received|CIS disabled/);

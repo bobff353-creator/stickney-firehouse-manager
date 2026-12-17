@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cisHarness } from "./helpers/cis-cad-harness.mjs";
+
+test("dispatch keys are one-time, agency and mode scoped, locked and revocable", async () => {
+  const h = await cisHarness();
+  const old = process.env.FIREHOUSE_DATABASE_SECRET;
+  process.env.FIREHOUSE_DATABASE_SECRET = "fixture-only";
+  const origin = "https://fixture.invalid";
+  const url = origin + "/api/cad/cis";
+  const headers = {origin, "x-department-id":"fictional-cis-department", "x-authenticated-user-id":"authorized", "x-fixture-role":"admin"};
+  const patch = (body, extra={}) => h.api.PATCH(new Request(url, {method:"PATCH",headers:{...headers,...extra},body:JSON.stringify(body)}));
+  const view = async () => (await h.api.GET(new Request(url,{headers}))).json();
+  const post = (token, payload) => h.api.POST(new Request(url,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify(payload)}));
+  try {
+    const settings = {revision:"",mode:"shadow",fields:{incidentId:"RunNo",narrative:"DetailsText"},agencies:["TEST","OTHER"],units:[{agency:"TEST",external:"T1204",apparatus:"1204"}]};
+    const config = (await (await patch({settings})).json()).settings;
+    const issue = {keyAction:"issue",name:"Fictional Center",agency:"TEST",mode:"shadow",revision:"",routingRevision:config.revision};
+    for (const invalid of [{origin:"https://other.invalid"},{"x-fixture-role":"settings-only"},{"x-fixture-role":"crew"},{"x-department-id":"other"},{"x-authenticated-user-id":""}]) {
+      assert.equal((await patch(issue,invalid)).status,403);
+    }
+    assert.equal((await patch({...issue,agency:"OTHER2"})).status,400);
+    assert.equal((await patch({...issue,mode:"live"})).status,400);
+    h.stats.failBatchAt=2;
+    assert.equal((await patch(issue)).status,503);
+    assert.equal((await view()).register.keys.length,0);
+    const parallel = await Promise.all([patch(issue),patch(issue)]);
+    assert.deepEqual(parallel.map(r=>r.status).sort(),[200,409]);
+    const response=parallel.find(r=>r.ok);
+    assert.match(response.headers.get("cache-control"),/no-store/);
+    const {token,register} = await response.json();
+    assert.ok(/^cad_[A-Za-z0-9_-]{43}$/.test(token));
+    assert.equal((await patch(issue)).status,409);
+    const current=await view();
+    assert.deepEqual(current.register,register);
+    assert.ok(!JSON.stringify(current).includes(token));
+    assert.ok(!JSON.stringify(current).includes("digest"));
+    const records = (await h.pg.query("select value from system_meta")).rows;
+    for(const {value} of records)assert.ok(!Buffer.from(value,"base64").toString().includes(token));
+    const initial = {RunNo:"SIM-1",eventId:"start",agency:"TEST",status:"new",dispatchedAt:"2026-09-01T09:00:00Z",sequence:1,callType:"Fixture",assignedUnits:["T1204"]};
+    assert.equal((await post("cad_"+"a".repeat(43),initial)).status,401);
+    assert.equal((await post(token,{...initial,agency:"OTHER"})).status,403);
+    assert.equal((await (await post(token,initial)).json()).status,"shadow");
+    const update={RunNo:"SIM-1",eventId:"change",status:"update",DetailsText:"Updated",sequence:2};
+    assert.equal((await (await post(token,update)).json()).status,"shadow");
+    assert.equal((await (await post(token,update)).json()).duplicate,true);
+    assert.equal(h.stats.pushes.length,0);
+    assert.equal((await patch({settings:{...config,mode:"live"},confirmLive:true})).status,400);
+    assert.equal((await patch({settings:{...config,fields:{incidentId:"X",eventId:"X"}}})).status,400);
+    assert.equal((await post(token,{...initial,eventId:"ambiguous",incidentId:"SIM-9"})).status,422);
+    const live=await (await patch({...issue,revision:register.revision,mode:"live",confirmLiveKey:true})).json();
+    assert.equal((await post(live.token,initial)).status,403);
+    assert.equal((await patch({settings:{...config,mode:"live",fields:{incidentId:"SomeNewID"}},confirmLive:true})).status,400);
+    assert.equal((await patch({settings:{...config,mode:"live"},confirmLive:true})).status,200);
+    assert.equal((await post(token,initial)).status,403);
+    assert.equal((await (await post(live.token,initial)).json()).status,"accepted");
+    assert.equal((await (await post(live.token,update)).json()).status,"accepted");
+    assert.equal((await (await post(live.token,{...update,eventId:"end",sequence:3,status:"closed"})).json()).status,"accepted");
+    assert.equal((await h.pg.query("select narrative from dispatch_incidents")).rows[0].narrative,"Updated");
+    assert.equal((await h.pg.query("select active from dispatch_incidents")).rows[0].active,0);
+    const id=live.register.keys.find(k=>k.mode==="live").id;
+    const action={id,revision:live.register.revision,keyAction:"revoke",confirm:"REVOKE"};
+    assert.equal((await patch(action)).status,403);
+    const first=await (await patch({...action,keyAction:"unlock"})).json();
+    const lock=await (await patch({...action,keyAction:"lock",revision:first.register.revision})).json();
+    assert.equal((await patch({...action,revision:lock.register.revision,unlockCode:first.unlockCode})).status,403);
+    const unlock=await (await patch({...action,revision:lock.register.revision,keyAction:"unlock"})).json();
+    const revoke={...action,revision:unlock.register.revision,unlockCode:unlock.unlockCode};
+    assert.equal((await patch(revoke,{"x-authenticated-user-id":"different"})).status,403);
+    assert.equal((await patch({...revoke,confirm:""})).status,403);
+    assert.equal((await patch({...revoke,unlockCode:"invalid"})).status,403);
+    assert.equal((await patch(revoke)).status,200);
+    assert.equal((await patch(revoke)).status,409);
+    assert.equal((await post(live.token,initial)).status,401);
+    assert.equal((await view()).register.keys.length,1);
+    assert.equal(h.stats.queries.some(q=>q.includes(token)||q.includes(live.token)||q.includes(unlock.unlockCode)),false);
+  } finally {
+    if(old===undefined)delete process.env.FIREHOUSE_DATABASE_SECRET;
+    else process.env.FIREHOUSE_DATABASE_SECRET=old;
+    await h.close();
+  }
+});

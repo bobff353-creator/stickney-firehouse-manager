@@ -1,3 +1,4 @@
+import { dispatchKeyList } from "../../cis-dispatch-keys";
 import { hasPermission } from '../../server-permissions';
 import { ensureDatabase } from '../../../db/bootstrap';
 import { buildPayrollDetails, buildStaffingDetails } from '../../command-center-analytics';
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
     const sources: AnalyticsSources = { calls: canLog ? 'ready' : 'restricted', staffing: canLog ? 'ready' : 'restricted', equipment: canLog ? 'ready' : 'restricted', payroll: canPayroll ? 'ready' : 'restricted' };
     const map = new Map<string, ReportDay>();
     const metric = (date: string) => { if (!map.has(date)) map.set(date, { date, calls: 0, staffingGaps: 0, equipmentIssues: 0, overtimeHours: 0, aoHours: 0, payrollCost: 0 }); return map.get(date)!; };
-    const [staffingResult, callsResult, equipmentResult, payrollResult, integrationResult] = await Promise.allSettled([
+    const [staffingResult, callsResult, equipmentResult, payrollResult, integrationResult, keyResult] = await Promise.allSettled([
       canLog ? db.prepare("SELECT l.log_date AS date, shifts.shift_key AS shiftKey, COUNT(s.employee_id) AS filled FROM daily_logs l CROSS JOIN (SELECT 'morning' AS shift_key UNION ALL SELECT 'afternoon' UNION ALL SELECT 'overnight') shifts LEFT JOIN daily_log_staffing s ON s.log_date=l.log_date AND s.shift_key=shifts.shift_key AND s.employee_id IS NOT NULL WHERE l.log_date>=? AND l.log_date<=? GROUP BY l.log_date,shifts.shift_key").bind(range.earliest, range.latest).all() : Promise.resolve(null),
       canLog ? Promise.all([
         db.prepare('SELECT log_date AS date,call_type AS callType,COUNT(*) AS count FROM daily_log_calls WHERE log_date>=? AND log_date<=? GROUP BY log_date,call_type').bind(range.earliest, range.latest).all(),
@@ -48,6 +49,7 @@ export async function GET(request: Request) {
         return { details: buildPayrollDetails(entries.results, rates.results, settings).filter(row => row.date >= range.earliest && row.date <= range.latest), settings };
       })() : Promise.resolve(null),
       canIntegrations ? db.prepare("SELECT status,COUNT(*) AS count,MAX(received_at) AS latest FROM cad_inbound_receipts WHERE provider='cis' GROUP BY status").all() : Promise.resolve(null),
+      canIntegrations ? dispatchKeyList(db) : Promise.resolve(null),
     ]);
     const staffingDetails = staffingResult.status === 'fulfilled' && staffingResult.value ? buildStaffingDetails(staffingResult.value.results.map(row => ({ date: String(row.date), shiftKey: String(row.shiftKey), filled: Number(row.filled || 0) }))) : [];
     if (staffingResult.status === 'rejected') sources.staffing = 'unavailable';
@@ -64,7 +66,7 @@ export async function GET(request: Request) {
     const daily = [...map.values()].sort((a, b) => a.date.localeCompare(b.date)), generatedAt = new Date().toISOString();
     const payload = { daily, responseTypes, responseTypeDaily, callTiming, staffingDetails, payrollDetails, sources, coverage: { earliest: range.earliest, latest: range.latest }, payrollSettings: payrollResult.status === 'fulfilled' ? payrollResult.value?.settings ?? null : null,
       fiscalYear: { startDate: range.startDate, endDate: range.endDate, payToDate: sources.payroll === 'ready' ? daily.filter(row => row.date >= range.startDate && row.date <= range.latest).reduce((sum, row) => sum + row.payrollCost, 0) : null }, generatedAt,
-      integrations: { cad: { state: !canIntegrations ? 'restricted' : integrationResult.status === 'rejected' ? 'unavailable' : 'app_receipts_only', credentialsConfigured: canIntegrations ? Boolean(process.env.CIS_CAD_WEBHOOK_SECRET) : null, receipts: integrationResult.status === 'fulfilled' ? integrationResult.value?.results ?? [] : [], liveVerified: false }, neris: { state: 'not_connected', submitted: false, receipt: null }, ai: { state: 'not_enabled', note: 'This report uses saved records and defined calculations. No AI facts or automatic changes.' } },
+      integrations: { cad: { state: !canIntegrations ? 'restricted' : integrationResult.status === 'rejected' ? 'unavailable' : 'app_receipts_only', credentialsConfigured: !canIntegrations ? null : process.env.CIS_CAD_WEBHOOK_SECRET ? true : keyResult.status === 'fulfilled' ? Boolean(keyResult.value?.keys.length) : null, receipts: integrationResult.status === 'fulfilled' ? integrationResult.value?.results ?? [] : [], liveVerified: false }, neris: { state: 'not_connected', submitted: false, receipt: null }, ai: { state: 'not_enabled', note: 'This report uses saved records and defined calculations. No AI facts or automatic changes.' } },
     };
     if (selected) return new Response(chiefCsv(daily, sources, selected.start, selected.end, generatedAt, new URL(request.url).origin), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="chief-report-' + selected.start + '-' + selected.end + '.csv"', 'Cache-Control': 'private, no-store, max-age=0', Vary: 'Cookie' } });
     return json(payload);
