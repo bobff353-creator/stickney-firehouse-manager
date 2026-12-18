@@ -100,10 +100,14 @@ export default function DrugCheckEditor({
     medication && !draft.count
       ? Math.max(draft.expirations.length, draft.locations.length, Math.min(schema.expectedQuantity, 2))
       : count;
+  // Use this check's inventory snapshot. Never replace an edit, even an explicit blank.
+  const listedLocation = medication && schema.location.trim() && schema.location.length <= 240 ? schema.location : '';
+  const locationAt = (response: DrugResponse, index: number) =>
+    response.locations[index] ?? listedLocation;
   const setContainer = (key: 'expirations' | 'locations', index: number, text: string) =>
     update(
       key,
-      Array.from({ length: containers }, (_, i) => (i === index ? text : draft[key][i] || '')),
+      Array.from({ length: containers }, (_, i) => (i === index ? text : key === 'locations' ? locationAt(draft, i) : draft[key][i] || '')),
     );
   const changeCount = (value: string) => {
     if (medication) {
@@ -112,7 +116,7 @@ export default function DrugCheckEditor({
         return;
       }
       if (
-        [...draft.expirations.slice(Number(value)), ...draft.locations.slice(Number(value))].some(Boolean) &&
+        [...draft.expirations.slice(Number(value)), ...draft.locations.slice(Number(value)).filter(location => location !== listedLocation)].some(Boolean) &&
         !window.confirm('Reducing the count removes entries above the new count. Continue?')
       )
         return;
@@ -125,7 +129,7 @@ export default function DrugCheckEditor({
       ...current,
       count: value,
       expirations: Array.from({ length: n }, (_, i) => current.expirations[i] || ''),
-      locations: Array.from({ length: n }, (_, i) => current.locations[i] || ''),
+      locations: Array.from({ length: n }, (_, i) => locationAt(current, i)),
       ...(schema.mode === 'equipment_readings'
         ? {
             pressures: Array.from({ length: n }, (_, i) => current.pressures?.[i] || ''),
@@ -154,7 +158,10 @@ export default function DrugCheckEditor({
   }
   async function save(complete: boolean) {
     if (disabled || conflict) return;
-    const errors = drugErrors(schema, draft, today, complete);
+    const response = medication && count > 0 && draft.condition !== 'not_applicable'
+      ? { ...draft, locations: Array.from({ length: count }, (_, i) => locationAt(draft, i)) }
+      : draft;
+    const errors = drugErrors(schema, response, today, complete);
     if (complete && issues.length && !photo && !base.drug_photo_id)
       errors.push('Attach a photo documenting the issue.');
     if (errors.length) {
@@ -165,7 +172,7 @@ export default function DrugCheckEditor({
     setError('');
     setReceipt('');
     try {
-      const saved = await onSave(draft, version, complete, photo);
+      const saved = await onSave(response, version, complete, photo);
       setBase(saved);
       setDraft(drugResponse(saved.drug_response));
       setPhoto(null);
@@ -359,40 +366,21 @@ export default function DrugCheckEditor({
                           Observed location
                           <input
                             maxLength={240}
-                            value={draft.locations[index] || ''}
-                            placeholder="Enter or confirm below"
+                            value={locationAt(draft, index)}
+                            placeholder="Enter observed location"
                             onChange={(event) => setContainer('locations', index, event.target.value)}
                           />
                         </label>
                       </fieldset>
                     ))}
                   </div>
-                  <button
-                    type="button"
-                    className="drug-location"
-                    aria-pressed={
-                      draft.locations.length === containers &&
-                      draft.locations.every((location) => location === schema.location)
-                    }
-                    disabled={disabled}
-                    onClick={() => {
-                      if (
-                        draft.locations.some((loc) => loc && loc !== schema.location) &&
-                        !window.confirm(
-                          'Replace the different location with the listed location for all containers?',
-                        )
-                      )
-                        return;
-                      update('locations', Array(containers).fill(schema.location));
-                    }}
-                  >
-                    {draft.locations.length === containers &&
-                    draft.locations.every((location) => location === schema.location)
-                      ? '✓ Listed location confirmed'
-                      : containers === 1
-                        ? 'Confirm listed location'
-                        : 'Confirm all at listed location'}
-                  </button>
+                  {listedLocation && (draft.locations.some(loc => loc !== listedLocation) ? (
+                    <button type="button" className="drug-location" disabled={disabled} onClick={() => {
+                      if (draft.locations.some(loc => loc && loc !== listedLocation) &&
+                        !window.confirm('Replace your location entries with the inventory location?')) return;
+                      update('locations', Array(containers).fill(listedLocation));
+                    }}>Restore inventory location{containers > 1 ? ' for all containers' : ''}</button>
+                  ) : <small>From inventory. Check the location and edit it if needed.</small>)}
                 </>
               )}
               {schema.mode === 'equipment_readings' && (

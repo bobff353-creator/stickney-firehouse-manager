@@ -103,7 +103,7 @@ try{
               await click("Satisfactory");
               await click("Counted 2");
               for(const field of await editor.getByPlaceholder("MM/DD/YYYY").all())await field.fill("12/31/2032");
-              await editor.getByRole("button",{name:/Confirm all at listed location/}).click();
+              for (const field of await editor.getByLabel("Observed location").all()) assert.ok(await field.inputValue());
             }
             await click("Save item result");
           }

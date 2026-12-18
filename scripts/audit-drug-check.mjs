@@ -40,10 +40,13 @@ try {
         const status = (row, name) => row.locator('.drug-state').filter({ hasText: name }).waitFor();
         await fits();
 
+        const listed = 'Training engine · Medication - Jump Bag';
+        assert.equal(await first.getByLabel('Observed location').inputValue(), listed);
+        assert.equal(await first.getByLabel('Actual count').inputValue(), '');
+        assert.equal(await date(first).inputValue(), '');
         await click(button(first, 'Satisfactory'));
         await click(button(first, 'Counted 1'));
         await date(first).fill('02/29/2027');
-        await click(button(first, 'Confirm listed location'));
         assert.equal(
           await first.getByLabel('Observed location').inputValue(),
           'Training engine · Medication - Jump Bag',
@@ -69,7 +72,17 @@ try {
         assert.equal(await date(second).first().inputValue(), '11/05/2029');
         await click(button(second, 'Counted 2'));
         await date(second).nth(1).fill('2030-04-30');
-        await click(button(second, 'Confirm all at listed location'));
+        const locations = second.getByLabel('Observed location');
+        assert.equal(await locations.first().inputValue(), listed);
+        assert.equal(await locations.nth(1).inputValue(), listed);
+        await locations.first().fill('Other compartment');
+        await second.getByText(/observed at a different location/).first().waitFor();
+        await click(button(second, 'Counted 2'));
+        assert.equal(await locations.first().inputValue(), 'Other compartment');
+        await locations.first().fill('');
+        assert.equal(await locations.first().inputValue(), '');
+        await click(button(second, 'Restore inventory location for all containers'));
+        assert.equal(await locations.first().inputValue(), listed);
         p.once('dialog', (dialog) => dialog.dismiss());
         await second.getByLabel('Actual count').fill('1');
         assert.equal(await date(second).count(), 2);
