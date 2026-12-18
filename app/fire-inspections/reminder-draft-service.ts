@@ -78,7 +78,19 @@ async function scan(c:ReminderEngineContext,run:Run,policy:ReminderDraftPolicy,p
   const draft:InspectionReminderDraft={id,status:'Draft',draftOnly:true,runId:run.id,runDate:run.date,to:[recipient],...reminderDraftWording(record,trigger,dueDate,findings,run.date),source:{inspectionId:record.id,inspectionVersion:record.version,payloadHash:sourceHash,caseKey,trigger,dueDate,propertyId:record.data.propertyId,operativeSources:findings},createdAt:at};
   statements.push(db.prepare('INSERT INTO system_meta(key,value,updated_at) SELECT ?,'+sqlJson+',? WHERE EXISTS(SELECT 1 FROM system_meta WHERE key=? AND value::jsonb->>\'token\'=?) ON CONFLICT(key) DO NOTHING').bind(draftKey,hex(json(draft)),at,scanKey,token));
  }
- statements.push(db.prepare("UPDATE system_meta SET value=jsonb_set(jsonb_set(value::jsonb,'{counts,created}',to_jsonb((SELECT count(*)::integer FROM system_meta draft WHERE draft.key IN(SELECT jsonb_array_elements_text(?::jsonb)) AND draft.value::jsonb->>'runId'=?))),'{counts,duplicates}',to_jsonb(?::integer-(SELECT count(*)::integer FROM system_meta draft WHERE draft.key IN(SELECT jsonb_array_elements_text(?::jsonb)) AND draft.value::jsonb->>'runId'=?)))::text WHERE key=? AND value::jsonb->>'token'=?").bind(json(draftKeys),run.id,draftKeys.length,json(draftKeys),run.id,scanKey,token));
+ // system_meta also holds plain text. A WHERE clause alone lets PostgreSQL
+ // parse unrelated values before matching the draft keys. Isolate the rows
+ // first and use the same count for both statistics inside the transaction.
+ statements.push(db.prepare(`UPDATE system_meta AS scan SET value=jsonb_set(
+   jsonb_set(scan.value::jsonb,'{counts,created}',to_jsonb(totals.created)),
+   '{counts,duplicates}',to_jsonb(?::integer-totals.created))::text
+   FROM (
+     WITH matching_drafts AS MATERIALIZED (
+       SELECT value FROM system_meta WHERE key IN (SELECT jsonb_array_elements_text(?::jsonb))
+     )
+     SELECT count(*)::integer AS created FROM matching_drafts WHERE value::jsonb->>'runId'=?
+   ) AS totals
+   WHERE scan.key=? AND scan.value::jsonb->>'token'=?`).bind(draftKeys.length,json(draftKeys),run.id,scanKey,token));
  await db.batch(statements);if(!await meta(c,scanKey))throw fail('An inspection, follow-up, contact, proof decision or policy changed during the scan. Retry to use the current saved records.',409,'REMINDER_SOURCE_CHANGED');
 }
 

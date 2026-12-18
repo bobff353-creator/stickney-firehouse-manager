@@ -27,6 +27,23 @@ async function harness(){
  return {pg,service,route,runner,context,now,seed,metadata,call,setRole(value){role=value;},before(hook,match=''){beforeBatch=hook;beforeMatch=match;},lose(){loseAck=true;},fail(index){failAt=index;},count:async prefix=>Number((await pg.query('SELECT count(*) n FROM system_meta WHERE key LIKE $1',[prefix+'%'])).rows[0].n),close:()=>pg.close()};
 }
 
+test('scheduled reminder scans isolate their JSON from unrelated plain-text settings', async () => {
+ const h = await harness();
+ try {
+  await h.pg.exec(`INSERT INTO system_meta VALUES ('other-setting','plain text','2026-11-15');
+    INSERT INTO system_meta VALUES ('inspection-case:department-b:other','unrelated text','2026-11-15');
+    ANALYZE system_meta;`);
+  await h.seed('a-no-draft',{status:'Canceled'});
+  await h.seed('b-appointment');
+  const run = () => h.service.runReminderDraftPage({...h.context(), background:true}, {mode:'cron', now:h.now});
+  assert.equal((await run()).state,'complete');
+  assert.equal((await run()).state,'complete');
+  assert.equal(await h.count('inspection-reminder-draft:department-a:'),1);
+  assert.equal(await h.count('inspection-reminder-scan:department-a:'),2);
+  assert.equal((await h.pg.query("SELECT value FROM system_meta WHERE key='other-setting'")).rows[0].value,'plain text');
+ } finally { await h.pg.close(); }
+});
+
 test('native reminder worker and routes use actual PostgreSQL drafts, live guards and durable checkpoints',async t=>{
  const h=await harness();try{
   await t.test('explicit default authorization enables drafts only and cron uses Chicago DST boundaries',async()=>{const status=await h.service.reminderDraftStatus(h.context());assert.equal(status.policy.enabled,true);assert.equal(status.deliveryMode,'draft-only');assert.equal(status.schedule.verified,false);assert.equal((await h.service.runReminderDraftPage(h.context(),{mode:'cron',now:new Date('2026-03-08T11:59:00Z')})).state,'before-local-time');assert.equal(domain.reminderLocalClock(new Date('2026-03-08T12:00:00Z')).hour,7);assert.equal(domain.reminderLocalClock(new Date('2026-11-01T13:00:00Z')).hour,7);await h.call(h.route.POST,'/api/fire-inspections/reminders',{baseRevision:0,requestId:randomUUID(),policy:{...status.policy,draftOnly:false}},422);});
