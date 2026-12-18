@@ -80,7 +80,7 @@ window.fetch = async (input, init) => {
   if(parameters.has('station')){
     const rosterSize=Math.min(24,Math.max(1,Number(parameters.get('crew'))||(parameters.has('busy')?9:4)));
     const crew=Array.from({length:rosterSize},(_,i)=>({employeeId:'test'+i,name:parameters.has('longcrew')&&i%3===0?'Fixture-Longsurname, Member '+i:'Fixture member '+i,rank:'Firefighter / EMT',timeIn:'0600',timeOut:'1200',actingOfficer:0}));
-    Object.assign(payloads['/api/dashboard'] as object,{onDuty:crew,staffingSource:'daily_log',officerInCharge:crew[0].name,staffing:{required:4,complete:true,filled:crew.length},fleetIssuesAvailable:true,newMembers:[{id:'test0',name:'Fixture Member',rank:'Firefighter',startDate:'2026-12-10',photoUpdatedAt:'fixture'}],roadClosures:parameters.has('busy')?[{roadName:'Fixture Road',reason:'Local test',path:[]}]:[]});
+    Object.assign(payloads['/api/dashboard'] as object,{onDuty:crew,staffingSource:'daily_log',officerInCharge:crew[0].name,staffing:{required:4,complete:true,filled:crew.length},fleetIssuesAvailable:true,newMembers:[{id:'test0',name:'Fixture Member',rank:'Firefighter',startDate:'2026-12-10',photoUpdatedAt:'fixture'}],roadClosures:parameters.has('busy')?[{id:'fixture-road',roadName:'Fixture Road',reason:'Local test',path:[]}]:[]});
     Object.assign(payloads['/api/suite-context'] as object,{apparatus:crew.map((x,i)=>({id:x.employeeId,unitNumber:'T'+i,name:'Test',status:'In Service'}))});
     Object.assign(payloads['/api/daily-duties'] as object,{dailyConfirmed:true,weeklyConfirmed:true,currentDuty:{shiftKey:'morning',duty:'Fixture station duty'},dailyFleetChecks:crew.map((x,i)=>({apparatusId:x.employeeId,unit:'Test '+i,checkType:'daily',startTime:'0600',endTime:'0900',status:'pending'}))});
   }

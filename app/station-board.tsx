@@ -28,7 +28,8 @@ type Props = {
   memorial:UsfaData|null|undefined; weatherLabel:string; memorialLabel:string; newsLabel:string;
   clock:Date; today:string; next:{label:string;remaining:string}; delayed:boolean; connected:boolean; lastRefresh:Date|null;
   retry:()=>void; error:string; paused:boolean; togglePause:()=>void; tv:boolean; preview:boolean;
-  onDetails:()=>void; enter:()=>void; manage?:(()=>void); sound:()=>void; alertEnabled:boolean;
+  detailsPanel:ReactNode; detailsOpen:boolean;
+  onDetails:(target:HTMLButtonElement)=>void; enter:()=>void; manage?:(()=>void); sound:()=>void; alertEnabled:boolean;
 };
 const tz='America/Chicago';
 const time=(d:Date)=>d.toLocaleTimeString('en-US',{timeZone:tz,hour:'numeric',minute:'2-digit'});
@@ -192,7 +193,7 @@ export default function StationBoard(p:Props){
   const countOf=(n:number,label:string)=>n?n+' '+label+(n===1?'':'s'):'No '+label+'s';
   return <div ref={ref} className={'st-live'+(tv?' st-tv':'')+(isDark?' st-night':'')} style={isDark&&screen?{filter:'brightness('+screen.brightness+'%)'}:undefined}>
     {!tv&&<div className="st-actions">
-      <button onClick={p.onDetails}>Details &amp; links</button>
+      <button type="button" aria-controls="station-details" aria-expanded={p.detailsOpen} onClick={event=>p.onDetails(event.currentTarget)}>Details &amp; links</button>
       <button onClick={p.sound}>Call sound · {p.alertEnabled?'On':'Off'}</button>
       {p.manage&&<button onClick={p.manage}><Settings2/> Board Studio</button>}
       <button className="st-primary" onClick={p.enter}><Maximize/> TV full screen</button>
@@ -226,6 +227,7 @@ export default function StationBoard(p:Props){
     {call&&<div className="st-call"><Siren/><b>{calls.length>1?(calls.indexOf(call)+1)+'/'+calls.length+' · ':''}{call.callType||'Open call'} · {call.address||'Address pending'}</b><span>{call.respondingUnits||'Units pending'} · {clockLabel(call.timeOut)} · #{call.reportNumber}</span></div>}
     {road&&<div className="st-warning"><TrafficCone/><b>{roads.length>1?(roads.indexOf(road)+1)+'/'+roads.length+' · ':''}{road.roadName}</b><span>{road.reason} · {road.expectedClearAt?'Expected clear '+date(road.expectedClearAt)+' '+time(new Date(road.expectedClearAt)):'Until reopened'}</span></div>}
     {announcementIsActive(config,now)&&<div className="st-warning"><Megaphone/><b>{config.announcement.title}</b><span>{config.announcement.body}</span></div>}
+    {p.detailsPanel}
     {radarView?<div className="st-radar">
       {radar&&<img src={radar.src} alt="Chicago KLOT radar"/>}
       <div><small>NATIONAL WEATHER SERVICE · CHICAGO</small><strong>{alert?.title||'Chicago radar'}</strong>
