@@ -20,6 +20,14 @@ uses `?display=portal&page=...` routes.
 - Report source changes, test results, pushed commit, database migrations,
   production deployment, and live verification as separate outcomes.
 
+## Stickney design work
+
+For screen layout and styling, start with [the Stickney reference](docs/design-dna/REFERENCE.md).
+When a visual reference is supplied or a design needs to match an existing screen,
+use the `design-dna` skill when available. Reuse the owning screen's styles and
+verify the result with isolated data. Keep existing permissions, save behavior,
+and publishing rules in effect.
+
 ## End-user review and queued work
 
 - Keep every requested task in scope when another message adds work. Track
