@@ -56,7 +56,7 @@ test('Inventory shares concurrent background reads but fetches anew after a save
   let shown=null;const replies=[],records=[];
   const ref=current=>({current});
   const env={useCallback:fn=>fn,document:{visibilityState:'visible'},navigator:{onLine:true},
-    itemSavePending:ref(false),itemSaveGeneration:ref(0),readPending:ref(null),readController:ref(null),readerMounted:ref(true),appliedRevision:ref(null),
+    savedEquipment:ref([]),itemSavePending:ref(false),itemSaveGeneration:ref(0),readPending:ref(null),readController:ref(null),readerMounted:ref(true),appliedRevision:ref(null),
     initialEquipmentId:'',initialWorkOrderId:'',initialApparatusId:'fixture',setLoading(){},setAccessRequired(){},setData(data){shown=data;},setViewerEmployeeId(){},setEmployees(){},setSelectedApparatusId(){},setLastSyncedAt(){},setRefreshError(){},onRecords:r=>records.push(r),
     fetch:async url=>url==='/api/operations'?await new Promise(resolve=>replies.push(resolve)):Response.json({}),
   };
@@ -66,7 +66,7 @@ test('Inventory shares concurrent background reads but fetches anew after a save
   const afterSave=load({background:true,fresh:true});assert.equal(replies.length,1);
   replies[0](Response.json({configured:true,equipment:[{id:'old'}]}));await first;await duplicate;await new Promise(resolve=>setImmediate(resolve));
   assert.equal(shown,null,'A pre-save response replaced the saved preview');assert.equal(replies.length,2);
-  replies[1](Response.json({configured:true,equipment:[{id:'saved'}]}));assert.equal(await afterSave,true);assert.equal(shown.equipment[0].id,'saved');assert.equal(records.length,1);
+  replies[1](Response.json({configured:true,equipment:[{id:'saved'}]}));assert.equal(await afterSave,true);assert.equal(shown.equipment[0].id,'saved');assert.equal(env.savedEquipment.current[0].id,'saved');assert.equal(records.length,1);
   env.document.visibilityState='hidden';assert.equal(await load({background:true}),false);assert.equal(replies.length,2);
   env.document.visibilityState='visible';const closing=load({background:true});env.readerMounted.current=false;env.readController.current.abort();replies[2](Response.json({configured:true,equipment:[{id:'late'}]}));await closing;assert.equal(shown.equipment[0].id,'saved');
 });

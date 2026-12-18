@@ -321,7 +321,7 @@ export function MemberHome({
   const unread = updates.filter((x) => !x.read);
   const total = sums(b, monthStart(now), monthEnd(now)).get(mine) || 0;
   const actions = [
-    ["My schedule", CalendarDays, "Calendar"],
+    ["Shift calendar", CalendarDays, "Calendar"],
     ["Submit availability", CalendarCheck, "Availability"],
     ["Open shifts", UserRoundPlus, "Openings"],
     ["Trades & giveaways", ArrowLeftRight, "Trade"],

@@ -117,6 +117,9 @@ try {
       assert.equal(await btn("Plan this month").count(), 0);
       assert.equal(await alerts.count(), 0);
       await check("member");
+      await btn("Shift calendar").click();
+      await check("member-calendar");
+      await page.goto(url + "?member");
       await btn("Trades & giveaways").click();
       const shift = page.getByLabel("Your shift to trade");
       await shift.selectOption("seat1800");

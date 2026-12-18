@@ -53,11 +53,11 @@ try {
           await capture("choose-rig");
           const search = page.getByRole("searchbox", { name: "Find a rig" });
           await search.fill("no-such-rig");
-          await page.getByText("No rigs match your search.", { exact: true }).waitFor();
+          await page.getByText("No rigs match these filters. Clear filters to see all results.", { exact: true }).waitFor();
           await search.fill("fictional station");
-          assert.equal(await page.getByRole("button", { name: /TEST ONLY Ambulance/ }).count(), 0);
+          assert.equal(await page.getByRole("button", { name: /^TEST ONLY Ambulance/ }).count(), 0);
         }
-        await page.getByRole("button", { name: /TEST ONLY Engine/ }).click();
+        await page.getByRole("button", { name: /^TEST ONLY Engine/ }).click();
         await page.getByRole("heading", { name: "Due checks", exact: true }).waitFor();
         await capture("due");
         if (dueOnly) {
@@ -69,15 +69,15 @@ try {
           await page.getByText("Engine · In Service · Fictional Station", { exact: true }).waitFor();
           if (width === 390) assert.ok(await isUnobscured(button("Continue: Daily check")), "Continue must be reachable on the first phone screen");
           await button("Change rig").click();
-          await button("Back to that rig").click();
+          await button("Last rig · TEST ONLY Engine").click();
           await page.getByText("1 open work order", { exact: true }).waitFor();
           await button("Change rig").click();
-          await page.getByRole("button", { name: /TEST ONLY Ambulance/ }).click();
+          await page.getByRole("button", { name: /^TEST ONLY Ambulance/ }).click();
           assert.deepEqual(await summary.allTextContents(), ["0", "0", "0"]);
           await page.getByText("0 open work orders", { exact: true }).waitFor();
           await page.getByText("No checks due for this vehicle today.", { exact: true }).waitFor();
           await button("Change rig").click();
-          await page.getByRole("button", { name: /TEST ONLY Engine/ }).click();
+          await page.getByRole("button", { name: /^TEST ONLY Engine/ }).click();
           await page.getByRole("button", { name: /Open report: Inventory count/ }).click();
           await page.getByRole("region", { name: "Selected check report" }).getByText("TEST Portable radio", { exact: true }).waitFor();
           assert.equal(new URL(page.url()).searchParams.get("report"), "fixture-today-report");

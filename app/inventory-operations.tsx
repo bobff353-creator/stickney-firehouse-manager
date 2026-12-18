@@ -1496,7 +1496,13 @@ export default function InventoryOperations({
     if (id) setPreviousDueRigId(id);
     setUnitSearch("");
     onRigSelected?.(id);
-    window.requestAnimationFrame(() => document.getElementById(id ? "rig-check-heading" : "rig-picker-heading")?.focus());
+    window.requestAnimationFrame(() => {
+      const heading = document.getElementById(id ? "rig-check-heading" : "rig-picker-heading");
+      heading?.focus();
+      if (id && window.matchMedia("(max-width: 760px)").matches) {
+        heading?.closest(".rig-check-queue")?.scrollIntoView({ block: "start", behavior: "instant" });
+      }
+    });
   }
 
   function rigSubtitle(rig: Row) {
@@ -1650,9 +1656,7 @@ export default function InventoryOperations({
                 <div><small>Current rig</small><h2 id="rig-check-heading" tabIndex={-1}>{value(dueRig, "name")}</h2><p>{rigSubtitle(dueRig)}</p><p>{refreshError ? "Last received: " : ""}{dueRigRepairs} open work order{dueRigRepairs === 1 ? "" : "s"}</p></div>
                 <button type="button" onClick={() => pickRig("")}>Change rig</button>
               </div>
-              <div className="sf-board"><Handoff row={board(data,dueRig)} orders={data.workOrders} canCheck={canCheck&&!refreshError}/>
-              <VisualRig key={dueRigId} id={dueRigId} data={data} initial={typeof window!=="undefined"?new URLSearchParams(window.location.search).get("bay")||"":""}/>
-              <PrintLabel path={"apparatus="+dueRigId} label={value(dueRig,"name")}/></div>
+              <div className="sf-board"><Handoff row={board(data,dueRig)} orders={data.workOrders} canCheck={canCheck&&!refreshError}/></div>
               {!showAllChecks && <>
                 <dl className="rig-check-summary" aria-label={refreshError ? "Last received check summary" : "Current rig check summary"}>
                   <div><dt>Due today</dt><dd>{rigWork.due.length}</dd></div>
@@ -1670,6 +1674,9 @@ export default function InventoryOperations({
                 <h3 id="rig-unfinished-heading">Unfinished checks</h3>
                 {renderRigJobs(rigWork.unfinished)}
               </section>}
+              <div className="sf-board">
+              <VisualRig key={dueRigId} id={dueRigId} data={data} initial={typeof window!=="undefined"?new URLSearchParams(window.location.search).get("bay")||"":""}/>
+              <PrintLabel path={"apparatus="+dueRigId} label={value(dueRig,"name")}/></div>
               {!showAllChecks && todayReports.length > 0 && <section aria-labelledby="rig-saved-heading">
                 <h3 id="rig-saved-heading">Reports saved today</h3>
                 <div className="rig-check-jobs">{todayReports.map(report => {
