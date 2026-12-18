@@ -10,7 +10,7 @@ import { matchesWorkspace } from "./workspace-help";
 
 const workflowUpdates: Partial<Record<PortalPage, string>> = {
   Inventory: "Use View checklist to see the rig, items, air packs and spare bottles before starting a new check.",
-  Scheduling: "Use My next shift, Edit my availability, or Offer a trade. Staffing cards explain when nobody meets a seat’s availability, qualifications or conflict rules.",
+  Scheduling: "Choose Availability to enter dates or Offer a trade beside your next shift. Staffing cards explain when nobody meets a seat’s availability, qualifications or conflict rules.",
   "Field Preplans": "Use the building status views, open an unknown field from the review screen, or set aside hydrants to service during this session.",
   Respond: "The incident status shows the latest CAD change received in the selected call.",
   "Fire Inspections": "Open Corrections & follow-ups and choose the action shown next to a finding or visit.",

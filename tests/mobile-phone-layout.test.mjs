@@ -6,8 +6,8 @@ test("phone layout keeps navigation visible and content above the safe area", as
   const styles = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
   const navigationStyles = await readFile(new URL("../app/today-dashboard.css", import.meta.url), "utf8");
   const shell = await readFile(new URL("../app/payroll-app.tsx", import.meta.url), "utf8");
-  assert.match(navigationStyles, /\.mobile-bottom-tabs[^}]+grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
-  assert.match(shell, /Dashboard[\s\S]+Daily Log[\s\S]+Respond[\s\S]+More/);
+  assert.match(navigationStyles, /\.mobile-bottom-tabs[^}]+grid-auto-flow: column; grid-auto-columns: minmax\(0, 1fr\)/);
+  assert.match(shell, /Dashboard[\s\S]+Daily Log[\s\S]+Respond[\s\S]+<span>Menu<\/span>/);
   assert.match(shell, /\["Dashboard", "Today", "home"\][\s\S]+\["Respond", "Response", "warning"\][\s\S]+\["Inventory", "Apparatus & checks", "box"\][\s\S]+\["Scheduling", "Schedule", "clock"\]/);
   assert.match(styles, /padding-bottom:calc\(94px \+ env\(safe-area-inset-bottom\)\)/);
   assert.match(styles, /\.mobile-brand strong\{display:none\}/);

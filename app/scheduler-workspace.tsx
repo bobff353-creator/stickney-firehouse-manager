@@ -277,6 +277,7 @@ export default function SchedulerWorkspace({
   const showMemberStart = view === "member" && (tab === "shifts" || !memberTabs.some(([id]) => id === tab));
   const offers = incomingTradeOffers(data, employeeId, now);
   const myRequests = workspaceRequests(data, employeeId);
+  const waiting = myRequests.filter(request => ["offered", "pending"].includes(request.status)).length;
   const review = workspaceRequests(data, employeeId, true).filter(
     (r) => r.status === "pending",
   );
@@ -386,14 +387,11 @@ export default function SchedulerWorkspace({
             <p>Trades close when a shift starts.</p>
           </div>}
         </div>
-        <div className="sf-next-actions">
-          <button type="button" className="sf-secondary" disabled={!employeeId || busy} onClick={() => {
-            if (navigate("myAvailability")) focusAvailability.current = true;
-          }}>{stale || testMember ? "View availability" : "Edit availability"}</button>
-          {nextShift && <button type="button" className="sf-offer-trade" disabled={readOnly}
+        {nextShift && <div className="sf-next-actions">
+          <button type="button" className="sf-offer-trade" disabled={readOnly}
             aria-label={`Offer a trade for ${scheduleDayLabel(nextShift.entryDate)} · ${scheduleSpan(nextShift)}`}
-            onClick={() => openSlot(nextShift)}>Offer a trade</button>}
-        </div>
+            onClick={() => openSlot(nextShift)}>Offer a trade</button>
+        </div>}
       </section>}
       <>
         <nav
@@ -404,9 +402,14 @@ export default function SchedulerWorkspace({
             <button
               key={id}
               aria-current={(advanced || tab) === id ? "page" : undefined}
-              onClick={() => navigate(id)}
+              onClick={() => {
+                if (navigate(id) && id === "myAvailability") focusAvailability.current = true;
+              }}
             >
-              {label}
+              {id === "coverage" ? "Trades & open shifts" : label}
+              {id === "requests" && waiting > 0 && (
+                <span className="sf-count" aria-label={`${waiting} awaiting acceptance or review`}>{waiting}</span>
+              )}
               {id === "coverage" && offers.length > 0 && (
                 <span className="sf-count">{offers.length}</span>
               )}
@@ -487,37 +490,6 @@ export default function SchedulerWorkspace({
                   open={openSlot}
                 />
               )}
-              <div className="sf-info-grid">
-                <button
-                  className="sf-link-card"
-                  onClick={() => navigate("coverage")}
-                >
-                  <span className="sf-card-icon" aria-hidden>
-                    ⇄
-                  </span>
-                  <strong>Find coverage</strong>
-                  <span>Eligible trades and open shifts</span>
-                  <b aria-hidden>→</b>
-                </button>
-                <button
-                  className="sf-link-card"
-                  onClick={() => navigate("requests")}
-                >
-                  <span className="sf-card-icon" aria-hidden>
-                    ✓
-                  </span>
-                  <strong>Your requests</strong>
-                  <span>
-                    {
-                      myRequests.filter((r) =>
-                        ["offered", "pending"].includes(r.status),
-                      ).length
-                    }{" "}
-                    awaiting acceptance or review
-                  </span>
-                  <b aria-hidden>→</b>
-                </button>
-              </div>
             </>
           )}
         {view === "member" && tab === "coverage" && (

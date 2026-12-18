@@ -545,9 +545,21 @@ export default function PayrollApp({
       { id: `contact-${employee.id}`, type: "Contact" as const, title: displayName(employee.name), detail: [employee.phone, employee.rank, employee.driverStatus].filter(Boolean).join(" · "), page: "Employee Contacts" as const, record: { query: employee.name } },
     ]);
     const term = globalSearch.trim().toLowerCase();
-    if (!term) return searchCategory==='All'||searchCategory==='Tools' ? screens.slice(0, 12) : [];
+    if (!term) {
+      const destinations = screens.filter((item, index) =>
+        item.record || screens.findIndex(other => !other.record && other.page === item.page) === index
+      );
+      return searchCategory === "All" || searchCategory === "Tools" ? destinations.slice(0, 12) : [];
+    }
     const ranked = [...operationalSearchItems, ...screens, ...employeeItems, ...sharedSearchItems].filter(item => permittedPages.includes(item.page)).map(item => ({item, score: searchScore(item.title,item.detail,term,item.type) || (operationalSearchItems.includes(item) ? 20 : item.type==='Screen' && matchesWorkspace(item.page,term) ? 30 : 0)})).filter(result => result.score>0).sort((a,b)=>b.score-a.score || a.item.title.localeCompare(b.item.title) || a.item.id.localeCompare(b.item.id));
-    const unique = [...new Map(ranked.map(result=>[result.item.id,result.item])).values()];
+    // Prefer the highest-ranked label for a destination. Keep record and setup links distinct.
+    const unique: GlobalSearchItem[] = [];
+    const seen = new Set<string>();
+    for (const { item } of ranked) {
+      const key = item.type === "Screen" || item.type === "Action"
+        ? JSON.stringify([item.page, item.record]) : item.id;
+      if (!seen.has(key)) { seen.add(key); unique.push(item); }
+    }
     return unique.filter(item => searchCategory==='All' || (searchCategory==='People' ? ['Employee','Contact'].includes(item.type) : searchCategory==='Tools' ? ['Screen','Action'].includes(item.type) : searchCategory==='Reports' ? ['Inspection','Training','Incident'].includes(item.type) : searchCategory==='Properties' ? ['Preplan','Hydrant','Box Card'].includes(item.type) : searchCategory==='Equipment' ? item.type==='Equipment' : ['Policy','Important Number'].includes(item.type))).slice(0,30);
   }, [access.canTestMember, data?.employees, data?.viewer, globalSearch, sharedSearchItems, operationalSearchItems, searchCategory, testMember, viewerPermissions]);
 
@@ -887,7 +899,11 @@ export default function PayrollApp({
   useEffect(() => {
     if (sidebarCollapsed) return;
     const outsideMenu = (event: Event) => {
-      if (event.target instanceof Element && !event.target.closest("#desktop-navigation, .desktop-sidebar-toggle")) {
+      // A search result or Clear button may unmount before this listener runs.
+      const insideMenu = event.composedPath().some(node =>
+        node instanceof Element && node.matches("#desktop-navigation, .desktop-sidebar-toggle")
+      );
+      if (!insideMenu) {
         setSidebarCollapsed(true);
       }
     };
@@ -963,6 +979,12 @@ export default function PayrollApp({
     setInventoryError("Apparatus Checks could not verify secure access. Retry, or dismiss this message to keep working here.");
   }
   useEffect(()=>{if(activeNav!=='Payroll')return;const period=new URLSearchParams(window.location.search).get('payrollPeriod');if(period&&validQueueDate(period)&&['11','26'].includes(period.slice(-2)))void Promise.resolve().then(()=>setPeriodStart(period));},[activeNav,navigationVersion]);
+  function selectTool(page: NavItem) {
+    if (page !== activeNav) return navigate(page);
+    // Re-selecting the current tool closes navigation without resetting a draft.
+    setDesktopMenuHidden(true);
+    if (mobileMenuOpen) closeMobileMenu();
+  }
   function navigate(page: NavItem, record?: PortalRecord, fromBack = false) {
     if (!visibleNav.includes(page)) { setNavigationNotice("This account does not have access to that tool. Choose a tool from Home or contact your administrator."); return; }
     if (!confirmLeavingWork()) return;
@@ -1055,10 +1077,10 @@ export default function PayrollApp({
         <nav className="sidebar-nav" aria-label="Primary navigation">
           <h2 className="portal-menu-shift-title">On shift</h2>
           <div className="sidebar-core-nav">
-            {visibleFeaturedNav.map((item) => <button key={item.page} title={item.label} aria-current={activeNav === item.page ? "page" : undefined} className={`nav-featured nav-featured-${item.tone}${activeNav === item.page ? " current" : ""}`} onClick={() => navigate(item.page)}><span className={`sidebar-feature-icon ${item.tone}`}><Icon name={navIcons[item.page]}/></span><span>{item.label}</span></button>)}
+            {visibleFeaturedNav.map((item) => <button key={item.page} title={item.label} aria-current={activeNav === item.page ? "page" : undefined} className={`nav-featured nav-featured-${item.tone}${activeNav === item.page ? " current" : ""}`} onClick={() => selectTool(item.page)}><span className={`sidebar-feature-icon ${item.tone}`}><Icon name={navIcons[item.page]}/></span><span>{item.label}</span></button>)}
           </div>
-          {canOpenAccount && <button type="button" className={activeNav === "My Account" ? "current" : ""} aria-current={activeNav === "My Account" ? "page" : undefined} onClick={() => navigate("My Account")}><Icon name="users"/><span>My Account</span></button>}
-          {!sidebarCollapsed && <PortalToolDirectory groups={toolGroups} shortcuts={visibleFeaturedNav} currentPage={activeNav} onNavigate={navigate} renderIcon={page => <Icon name={navIcons[page]}/>}/>}
+          {canOpenAccount && <button type="button" className={activeNav === "My Account" ? "current" : ""} aria-current={activeNav === "My Account" ? "page" : undefined} onClick={() => selectTool("My Account")}><Icon name="users"/><span>My Account</span></button>}
+          {!sidebarCollapsed && <PortalToolDirectory groups={toolGroups} shortcuts={visibleFeaturedNav} currentPage={activeNav} onNavigate={selectTool} renderIcon={page => <Icon name={navIcons[page]}/>}/>}
           <div className="account-session-bar">
             <span><b>Verified account</b>{accountEmail}</span>
             <button type="button" onClick={onSignOut}>Sign out</button>
@@ -1074,9 +1096,9 @@ export default function PayrollApp({
       </header>
       {mobileMenuOpen && <nav id="mobile-navigation" className="mobile-nav-panel" aria-label="Mobile navigation" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); closeMobileMenu(); } }}>
           <div className="portal-mobile-menu-heading"><strong>Menu</strong><button ref={mobileMenuClose} type="button" aria-label="Close menu" onClick={closeMobileMenu}><Icon name="close"/></button></div>
-          <section className="mobile-core-nav"><h2>On shift</h2>{visibleFeaturedNav.map((item) => <button key={item.page} aria-current={activeNav === item.page ? "page" : undefined} className={activeNav === item.page ? "current" : ""} onClick={() => navigate(item.page)}><span className={`sidebar-feature-icon ${item.tone}`}><Icon name={navIcons[item.page]}/></span>{item.label}</button>)}</section>
-          {canOpenAccount && <button type="button" className={activeNav === "My Account" ? "current" : ""} aria-current={activeNav === "My Account" ? "page" : undefined} onClick={() => navigate("My Account")}><Icon name="users"/><span>My Account</span></button>}
-          <PortalToolDirectory groups={toolGroups} shortcuts={visibleFeaturedNav} currentPage={activeNav} onNavigate={navigate} renderIcon={page => <Icon name={navIcons[page]}/>}/>
+          <section className="mobile-core-nav"><h2>On shift</h2>{visibleFeaturedNav.map((item) => <button key={item.page} aria-current={activeNav === item.page ? "page" : undefined} className={activeNav === item.page ? "current" : ""} onClick={() => selectTool(item.page)}><span className={`sidebar-feature-icon ${item.tone}`}><Icon name={navIcons[item.page]}/></span>{item.label}</button>)}</section>
+          {canOpenAccount && <button type="button" className={activeNav === "My Account" ? "current" : ""} aria-current={activeNav === "My Account" ? "page" : undefined} onClick={() => selectTool("My Account")}><Icon name="users"/><span>My Account</span></button>}
+          <PortalToolDirectory groups={toolGroups} shortcuts={visibleFeaturedNav} currentPage={activeNav} onNavigate={selectTool} renderIcon={page => <Icon name={navIcons[page]}/>}/>
           <div className="account-session-bar mobile-account-session">
             <span><b>Verified account</b>{accountEmail}</span>
             <button type="button" onClick={onSignOut}>Sign out</button>
@@ -1089,8 +1111,8 @@ export default function PayrollApp({
           ["Respond", "Response", "warning"],
           ["Inventory", "Apparatus & checks", "box"],
           ["Scheduling", "Schedule", "clock"],
-        ] as Array<[NavItem, string, IconName]>).filter(([page]) => visibleNav.includes(page)).map(([page,label,icon]) => <button key={page} className={activeNav===page?"current":""} onClick={() => navigate(page)}><Icon name={icon}/><span>{label}</span></button>)}
-        <button className={mobileMenuOpen?"current":""} aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" onClick={event => toggleMobileMenu(event.currentTarget)}><Icon name="menu"/><span>More</span></button>
+        ] as Array<[NavItem, string, IconName]>).filter(([page]) => visibleNav.includes(page)).map(([page,label,icon]) => <button key={page} aria-current={activeNav===page?"page":undefined} className={activeNav===page?"current":""} onClick={() => selectTool(page)}><Icon name={icon}/><span>{label}</span></button>)}
+        <button className={mobileMenuOpen?"current":""} aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation" onClick={event => toggleMobileMenu(event.currentTarget)}><Icon name="menu"/><span>Menu</span></button>
       </nav>
 
       {globalSearchOpen && <div className="global-search-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) setGlobalSearchOpen(false); }}><section ref={searchDialogRef} className="global-search-dialog" role="dialog" aria-modal="true" aria-labelledby="global-search-title"><div className="global-search-head"><div><p className="eyebrow">Department-wide search</p><h2 id="global-search-title">Find anything</h2></div><button aria-label="Close search" onClick={() => setGlobalSearchOpen(false)}><Icon name="close"/></button></div><label className="global-search-input"><Icon name="search"/><input autoFocus maxLength={80} value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} aria-label="Search department records" onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();searchDialogRef.current?.querySelector<HTMLButtonElement>('[data-search-result]')?.focus();}}} placeholder="Name, address, serial number, topic, or tool…" /></label><div className="search-category-choices" role="group" aria-label="Filter search results">{['All','People','Equipment','Properties','Reports','Policies & numbers','Tools'].map(category=><button type="button" key={category} aria-pressed={searchCategory===category} onClick={()=>setSearchCategory(category)}>{category}</button>)}</div><p className="search-result-summary" role="status">{globalSearch.trim() ? `Showing ${globalSearchResults.length===30?'the top 30':globalSearchResults.length} matching results.` : 'Choose a tool or type at least two characters to search saved records.'}</p><div className="global-search-results">{operationalSearchLimited&&<p role="status">Some sources have more matches. Add a name, address or serial number to narrow your search.</p>}{globalSearchError && <div className="global-search-notice" role="status">{globalSearchError}<button onClick={() => void openGlobalSearch()} disabled={globalSearchLoading}>Retry records</button></div>}{operationalSearchBusy&&<p role="status">Searching operational records…</p>}{operationalSearchError&&<p role="status">{operationalSearchError} <button type="button" onClick={()=>setOperationalSearchRetry(n=>n+1)}>Retry search</button></p>}{globalSearchLoading && <p className="global-search-notice" role="status">Loading record results… Screen shortcuts are available now.</p>}{globalSearchResults.length ? <SearchResultButtons items={globalSearchResults} query={globalSearch} onNavigate={navigate} /> : !operationalSearchBusy && !globalSearchLoading ? <div className="global-search-empty">{globalSearch.trim() ? `No matching results in ${searchCategory}. Try fewer words, another category, or a serial number.` : 'Type a search above to find saved records.'}</div> : null}</div></section></div>}
@@ -1100,9 +1122,9 @@ export default function PayrollApp({
       <a className="portal-skip-link" href="#portal-workspace">Skip to workspace</a>
       <CheckRepairProvider enabled={!testMember && !tvMode && !department?.isolated && viewerPermissions.includes("inventory.check") && viewerPermissions.includes("inventory.view")}>
       <section key={`${access.identity}:${access.revision}:${access.permissions.join(",")}:${activeNav}`} id="portal-workspace" data-page={activeNav} tabIndex={-1} className={`workspace${!["Dashboard", "Operations Board", "Respond", "Daily Log", "Scheduling", "Field Preplans", "Road Closures", "Command Board"].includes(activeNav) ? " bento-rest" : ""}${testMember ? " testing-member-view" : ""}`} onClickCapture={(event) => { if (testMember && (event.target as HTMLElement).closest("button,input,select,textarea") && !(event.target as HTMLElement).closest(".test-view-banner,[data-test-safe],[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }} onSubmitCapture={(event) => { if (testMember && !(event.target as HTMLElement).closest("[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }} onChangeCapture={(event) => { if (testMember && !(event.target as HTMLElement).closest(".test-view-banner,[data-test-safe],[data-test-interactive]")) { event.preventDefault(); event.stopPropagation(); } }}>
-        {!tvMode && <nav className="crew-primary-nav" aria-label="Primary crew navigation" data-test-safe>{visibleFeaturedNav.map(item => <button key={item.page} type="button" aria-current={activeNav === item.page ? "page" : undefined} onClick={() => navigate(item.page)}>{item.label}</button>)}<button type="button" onClick={() => setDesktopMenuHidden(false)}>More</button></nav>}
+        {!tvMode && sidebarCollapsed && activeNav !== "Dashboard" && <nav className="crew-primary-nav" aria-label="Primary crew navigation" data-test-safe>{visibleFeaturedNav.map(item => <button key={item.page} type="button" aria-current={activeNav === item.page ? "page" : undefined} onClick={() => selectTool(item.page)}>{item.label}</button>)}{visibleNav.includes("Daily Log") && <button type="button" aria-current={activeNav === "Daily Log" ? "page" : undefined} onClick={() => selectTool("Daily Log")}>Daily Log</button>}</nav>}
         {!tvMode && <WorkspaceReturn page={activeNav} returnLabel={returnWorkspace ? portalPageLabel(returnWorkspace.page) : undefined} onReturn={() => { if (returnWorkspace) navigate(returnWorkspace.page, returnWorkspace.record, true); }} />}
-        {!tvMode && !testMember && !["Scheduling", "Field Preplans", "Safety Inspections", "Command Board"].includes(activeNav) && <AdminTools page={activeNav} permissions={viewerPermissions} allowedPages={visibleNav} onNavigate={navigate} />}
+        {!tvMode && !testMember && !["Dashboard", "Scheduling", "Field Preplans", "Safety Inspections", "Command Board"].includes(activeNav) && <AdminTools page={activeNav} permissions={viewerPermissions} allowedPages={visibleNav} onNavigate={navigate} />}
 
         {navigationNotice && <div className="error-banner" role="alert">{navigationNotice}</div>}
         {department?.isolated && data && !data.payScales.some(scale => scale.regularRate > 0) && <div className="phone-message" role="status">This is a separate department workspace. No employees or operating records were copied. Configure your department’s pay rates and payroll rules before entering payroll.</div>}
@@ -1131,7 +1153,9 @@ export default function PayrollApp({
           <header><div><strong>NEW ACTIVE CALL · RESPOND</strong><span>Returning to Live Operations in {respondAlertSeconds} seconds</span></div><button type="button" onClick={() => setRespondAlertCallId("")}>Return now</button></header><Respond key={respondAlertCallId} initialReportNumber={respondAlertCallId} apparatus={respondDeviceSettings.mode === "apparatus" ? respondDeviceSettings.apparatus : ""} boardTakeover={stationBoard} onNavigate={navigateFromRespond} canOpenCommandBoard={visibleNav.includes("Command Board")} />
         </dialog>}
         {visibleNav.includes(activeNav) && <>
-          {activeNav === "Dashboard" && <TodayDashboard departmentName={departmentName} onNavigate={navigate} allowedPages={visibleNav} showPersonalShift={!testMember} />}
+          {activeNav === "Dashboard" && <TodayDashboard departmentName={departmentName} onNavigate={navigate} allowedPages={visibleNav} showPersonalShift={!testMember}
+          renderIcon={page => <Icon name={page === "Respond" ? "warning" : page === "Daily Duties" ? "document" : page === "My Timesheet" ? "payroll" : navIcons[page]} />}
+          adminTools={!testMember && !tvMode && <AdminTools page={activeNav} permissions={viewerPermissions} allowedPages={visibleNav} onNavigate={navigate} />} />}
           {activeNav === "My Account" && !testMember && <MyAccount email={accountEmail} allowedPages={visibleNav} onNavigate={navigate} onPushSettings={() => {
             pushSettingsButton.current?.focus();
             pushSettingsButton.current?.click();
@@ -1253,7 +1277,7 @@ export default function PayrollApp({
           {activeNav === "Daily Log" && <DailyLog canManage={viewerPermissions.includes("daily_log.manage")} employees={data.employees} onHome={() => navigate(homePage)} onPayrollSynced={() => { void loadPayroll(periodStart); }} />}
           {activeNav === "Employees" && !data.viewer.canManageEmployees && <EmployeeDirectory key={`EmployeeDirectory:${navigationVersion}`} initialSearch={employeeSearch} />}
           {activeNav === "Employees" && data.viewer.canManageEmployees && <section className="employee-page">
-            <div className="standard-page-header"><div><span className="page-icon"><Icon name="users" size={25}/></span><div><p className="eyebrow">Personnel administration</p><h1>Employees</h1><p>Manage employment, contact, access, driver status, and emergency information.</p></div></div><button type="button" className="primary-action" disabled={!access.permissions.includes("permissions.manage")} title="Creating an account requires Manage permissions access." onClick={() => editEmployee()}>Add Employee</button></div>
+            <div className="standard-page-header"><div><span className="page-icon"><Icon name="users" size={25}/></span><div><p className="eyebrow">Personnel administration</p><h1>Employees</h1><p>Manage employment, contact, access, driver status, and emergency information.</p></div></div>{!profileOpen && <button type="button" className="primary-action" disabled={!access.permissions.includes("permissions.manage")} title="Creating an account requires Manage permissions access." onClick={() => editEmployee()}>Add Employee</button>}</div>
             {inviteMessage && <div className="employee-invite-message" role="status">{inviteMessage}<button type="button" aria-label="Dismiss invitation message" onClick={() => setInviteMessage("")}>×</button></div>}
             {profileOpen && <form className="content-card employee-profile-form" onSubmit={(event) => void saveEmployeeProfile(event)}>
               <div className="section-header"><div><h2>{employeeDraft.id ? `Edit ${employeeNameFromParts(employeeDraft.lastName, employeeDraft.firstName)}` : "Add employee"}</h2><p>Personnel, payroll eligibility, and emergency contact information.</p></div><div className="employee-form-actions">{employeeDraft.id && access.permissions.includes("permissions.manage") && <button type="button" className="quiet-button" onClick={() => editEmployee()}>New Employee</button>}<button type="button" className="quiet-button" disabled={employeeSaving} onClick={closeEmployeeEditor}>Cancel · Back to roster</button><button className="primary-action compact" disabled={employeeSaving} type="submit">{employeeSaving ? "Saving…" : employeeDraft.id ? "Save Changes" : "Add Employee"}</button></div></div>
@@ -1294,8 +1318,8 @@ export default function PayrollApp({
               </fieldset><div className="employee-form-footer"><button type="button" className="quiet-button" disabled={employeeSaving} onClick={closeEmployeeEditor}>Cancel · Back to roster</button><button type="submit" className="primary-action" disabled={employeeSaving}>{employeeSaving ? "Saving…" : "Save employee"}</button></div>
             </form>}
             <CrewGroups preview={Boolean(testMember)} />
-            <EmployeeAccountSetup employees={data.employees} {...employeeAccounts} canLink={access.permissions.includes("permissions.manage")} /><section className="content-card employee-roster-card"><div className="section-header"><div><h2>Employee roster</h2><p>Ended employees remain here for payroll history and can be updated or rehired.</p></div><div className="employee-form-actions"><span className="count-badge">{data.employees.length} records</span><button type="button" className="primary-action compact" disabled={!access.permissions.includes("permissions.manage")} title="Creating an account requires Manage permissions access." onClick={() => editEmployee()}>Add Employee</button></div></div>
-              {data.employees.length === 0 && <div className="action-empty-state"><Icon name="users" size={28}/><div><strong>No employees yet</strong><p>Add the first employee to begin staffing, timesheets, and payroll.</p></div><button className="quiet-button" disabled={!access.permissions.includes("permissions.manage")} title="Creating an account requires Manage permissions access." onClick={() => editEmployee()}>Add Employee</button></div>}
+            <EmployeeAccountSetup employees={data.employees} {...employeeAccounts} canLink={access.permissions.includes("permissions.manage")} /><section className="content-card employee-roster-card"><div className="section-header"><div><h2>Employee roster</h2><p>Ended employees remain here for payroll history and can be updated or rehired.</p></div><div className="employee-form-actions"><span className="count-badge">{data.employees.length} records</span></div></div>
+              {data.employees.length === 0 && <div className="action-empty-state"><Icon name="users" size={28}/><div><strong>No employees yet</strong><p>Add the first employee to begin staffing, timesheets, and payroll.</p></div></div>}
               <label className="portal-roster-search"><span>Find an employee</span><input type="search" value={employeeSearch} onChange={event => setEmployeeSearch(event.target.value)} placeholder="Name, employee number, rank, or phone…" /></label>
               {employeeSearch && <p className="portal-inline-status"><button type="button" className="quiet-button" onClick={() => setEmployeeSearch("")}>Clear employee search</button></p>}
               <div className="table-wrap"><table><thead><tr><th>Employee</th><th>Employee #</th><th>Rank / pay scale</th><th>Driver</th><th>Acting Officer</th><th>Phone</th><th>Start</th><th>Last Day</th><th>Status</th><th>App account</th><th></th></tr></thead><tbody>{data.employees.filter(employee => `${employee.name} ${employee.employeeNumber ?? ""} ${employee.rank} ${employee.phone ?? ""}`.toLowerCase().includes(employeeSearch.trim().toLowerCase())).sort((a, b) => compareEmployeeNames(a.name, b.name)).map((employee) => {
@@ -1315,7 +1339,7 @@ export default function PayrollApp({
         </>)}
       </section>
       </CheckRepairProvider>
-      <footer className="portal-footer"><div className="footer-identity">{!department?.isolated && <img src="/stickney-fd-patch.png?v=3" alt="Official Stickney Fire Department patch" width="56" height="56" />}<div><strong>{departmentName} Operations Portal</strong>{!department?.isolated && <><span>Stickney, Illinois</span><a href="tel:+17089747721">Cicero Consolidated Dispatch · (708) 974-7721</a></>}</div></div><div className="footer-links"><button onClick={() => navigate(homePage)}>{portalPageLabel(homePage)}</button>{visibleNav.includes("Employee Contacts") && <button onClick={() => navigate("Employee Contacts")}>Employee contacts</button>}{visibleNav.includes("Phone Numbers") && <button onClick={() => navigate("Phone Numbers")}>Important phone numbers</button>}<span>For portal help, contact your department administrator.</span></div><p>© {new Date().getFullYear()} {departmentName} · Authorized use only</p></footer>
+      <footer className="portal-footer"><div className="footer-identity">{!department?.isolated && <img src="/stickney-fd-patch.png?v=3" alt="Official Stickney Fire Department patch" width="56" height="56" />}<div><strong>{departmentName} Operations Portal</strong>{!department?.isolated && <><span>Stickney, Illinois</span><a href="tel:+17089747721">Cicero Consolidated Dispatch · (708) 974-7721</a></>}</div></div><div className="footer-links">{homePage !== "Dashboard" && homePage !== activeNav && <button onClick={() => navigate(homePage)}>{portalPageLabel(homePage)}</button>}{visibleNav.includes("Employee Contacts") && <button onClick={() => navigate("Employee Contacts")}>Employee contacts</button>}{visibleNav.includes("Phone Numbers") && <button onClick={() => navigate("Phone Numbers")}>Important phone numbers</button>}<span>For portal help, contact your department administrator.</span></div><p>© {new Date().getFullYear()} {departmentName} · Authorized use only</p></footer>
     </main></WorkspaceViewMemory>
   );
 }

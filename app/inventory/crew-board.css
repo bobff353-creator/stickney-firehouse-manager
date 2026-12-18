@@ -26,7 +26,7 @@
 .inventory-app-shell .sf-board :is(button[aria-pressed=true],.sf-job button:enabled){color:white;background:#1b486f;border-color:#1b486f}
 .inventory-app-shell .sf-board :is(button[aria-pressed=true],.sf-job button:enabled):hover{color:white;background:#103554}
 .inventory-app-shell .sf-board .sf-actions button[aria-pressed=true]{background:#a51f34;color:white;border-color:#a51f34}
-.inventory-app-shell .sf-board .sf-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.inventory-app-shell .sf-board .sf-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
 .inventory-app-shell .sf-board .sf-actions button,.inventory-app-shell .sf-board .sf-actions button.rig-check-writeup{min-height:68px}
 .sf-actions svg{height:22px;width:22px;flex:none}
 .sf-board .sf-actions b{background:var(--sf-soft);border-radius:20px;min-width:23px;color:var(--sf-fg);padding:2px 5px}
@@ -47,7 +47,6 @@
 .inventory-app-shell .sf-board .sf-photo button{position:absolute;transform:translate(-50%,-50%);min-height:34px;border:2px solid white;background:#ac2635;color:white;padding:4px;font-size:.8rem}
 .sf-print{display:grid;justify-items:center;max-width:230px;text-align:center;background:white;color:black;padding:10px}
 @media(max-width:780px){
- .inventory-app-shell .sf-board .sf-actions{grid-template-columns:1fr 1fr}
  .inventory-app-shell .sf-board .sf-actions button,.inventory-app-shell .sf-board .sf-actions button.rig-check-writeup{font-size:.88rem;padding:8px 5px;gap:5px}
  .inventory-app-shell .sf-board .sf-tabs button{padding:9px;font-size:.86rem}
  .inventory-app-shell .sf-card{padding:10px}
@@ -59,8 +58,8 @@
  .sf-print[data-print]{position:fixed;top:0;left:0}
 }
 .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .sf-board{
- & .sf-actions button,& .sf-actions button.rig-check-writeup{display:flex!important;flex-direction:column;flex-wrap:nowrap;align-items:center;justify-content:center;position:relative;min-height:82px;padding:9px 5px;gap:5px}
- & .sf-actions b{position:absolute;right:6px;top:6px;font-size:.77rem}
+ & .sf-actions button,& .sf-actions button.rig-check-writeup{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:center;min-height:48px;padding:9px 6px;gap:6px}
+ & .sf-actions b{font-size:.82rem}
  & button[aria-pressed=true],& .sf-job button:enabled{background:#1b486f!important;border-color:#1b486f!important;color:#fff!important}
  & .sf-actions button[aria-pressed=true]{background:#a51f34!important;border-color:#a51f34!important}
  & button[aria-pressed=true] svg{color:inherit!important}
@@ -75,4 +74,20 @@
  .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow :is(.setup-page,.setup-page .builder-live,.setup-page .builder-section,.apparatus-admin-layout,.apparatus-admin-panel){background:#101d2d!important;color:#f3f7fc!important}
  .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .sf-board button[aria-pressed=true]{background:#285f90!important;border-color:#96c9fc!important}
  .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .sf-board .sf-actions button[aria-pressed=true]{background:#af253c!important;border-color:#ffbbc3!important}
+}
+
+
+@media screen and (min-width: 1100px) {
+  /* These tools are already visible in the fixed apparatus sidebar. */
+  .inventory-app-shell.inventory-crew-flow.inventory-watchline .sf-board .sf-actions button:is(.sf-find-equipment,[data-repair-shortcut=same]) { display: none; }
+}
+@media screen and (max-width: 980px) {
+  .inventory-app-shell.inventory-crew-flow.inventory-watchline .sf-board .sf-actions button[data-repair-shortcut=same] { display: none; }
+}
+@media screen and (max-width: 560px) {
+  .inventory-app-shell .sf-board .sf-tabs[aria-label] { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
+  .inventory-app-shell .sf-board .sf-tabs[aria-label] button { padding: 8px 2px; }
+  .inventory-app-shell .sf-board .sf-actions { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+  .inventory-app-shell .sf-board .sf-actions button[data-repair-shortcut=create] { grid-column: 1 / -1; }
+  .inventory-app-shell .sf-board .sf-actions svg { width: 17px; height: 17px; }
 }

@@ -137,7 +137,7 @@ test('Due Now shell keeps its apparatus menu and safety notices without duplicat
   for (const name of ['inventory-secondary-tools','inventory-status-details','inventory-more-tools','rig-check-links','inventory-admin-shortcuts']) {
     assert.ok(!ready.some(({node})=>node.props?.className===name),name);
   }
-  const mobile=ready.find(({node})=>node.props?.className==='mobile-nav');assert.equal(walk(mobile.node).find(({node})=>node.props?.['aria-current']==='page').node.props.children[1],'Today');
+  const mobile=ready.find(({node})=>node.props?.className==='mobile-nav');assert.equal(walk(mobile.node).find(({node})=>node.props?.['aria-current']==='page').node.props.children[1],'Due today');
   const priority=ready.find(({node})=>node.props?.className==='inventory-priority-notice');assert.ok(priority);assert.match(text(priority.node),/1 apparatus out of service or impaired/);assert.match(text(priority.node),/TEST 1/);assert.ok(!priority.parents.some(parent=>parent.type==='details'));
   const failed=render('unavailable').items;assert.ok(failed.some(({node,parents})=>node.props?.className==='inventory-priority-notice'&&text(node).includes('could not be refreshed')&&!parents.some(parent=>parent.type==='details')));
 });

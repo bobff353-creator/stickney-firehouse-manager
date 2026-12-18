@@ -508,3 +508,34 @@
  .sl-log .sl-manager button:disabled {opacity:.65}
  @media(max-width:420px){.sl-log .sl-cal-grid{grid-template-columns:1fr}.sl-log .sl-admin button{width:100%}}
 }
+
+
+@media screen {
+  #portal-workspace .sl-log .sl-board .sl-counts { gap: 8px; padding: 8px; }
+  #portal-workspace .sl-log .sl-board .sl-counts button {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-width: 0;
+    padding: 9px 5px;
+    border-radius: 8px;
+    border: 1px solid #526887;
+    background: #1b2b43;
+    gap: 8px;
+    color: #f1f5f9;
+    white-space: normal;
+  }
+  #portal-workspace .sl-log .sl-board .sl-counts button.sl-primary { background: #2058ad; border-color: #85b7ff; }
+  #portal-workspace .sl-log .sl-board .sl-counts button:hover { background: #28466d; }
+  #portal-workspace .sl-log .sl-counts small { display: block; margin-top: 3px; color: #c8d9ef; font-weight: 500; }
+  #portal-workspace .sl-log .sl-counts .sl-primary small { color: white; }
+  #portal-workspace .sl-log .sl-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #portal-workspace .sl-log .sl-actions button { min-height: 54px; flex-direction: row; }
+  #portal-workspace .sl-log div.sl-item { display: grid; gap: 4px; padding: 10px 0; overflow-wrap: anywhere; }
+  @media (max-width: 600px) {
+    #portal-workspace .sl-log .sl-board .sl-counts { gap: 4px; padding: 4px; }
+    #portal-workspace .sl-log .sl-board .sl-counts button { font-size: 13px; flex-direction: column; gap: 4px; }
+    #portal-workspace .sl-log .sl-counts small { font-size: 12px; }
+    #portal-workspace .sl-log .sl-actions button { flex-direction: column; }
+  }
+}

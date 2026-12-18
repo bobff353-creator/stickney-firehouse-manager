@@ -93,7 +93,7 @@ export default function PhoneNumbers() {
     {loading && <p role="status">Loading directory…</p>}
     {error && <div className="error-banner" role="alert"><span>{error}</span><button type="button" disabled={loading || saving || removing} onClick={() => void load()}>Retry directory</button></div>}
     {message && <div className="phone-message" role="status">{message}</div>}
-    {canEdit && editing && <div className="admin-edit-banner"><div><strong>Edit the shared directory</strong><span>Choose Edit beside a contact, or add a new one. Changes apply only after Save Contact.</span></div><button className="primary-action compact" disabled={saving} onClick={() => editContact(empty)}>+ Add Contact</button></div>}
+    {canEdit && editing && !draft && <div className="admin-edit-banner"><div><strong>Edit the shared directory</strong><span>Choose Edit beside a contact, or add a new one. Changes apply only after Save Contact.</span></div><button className="primary-action compact" disabled={saving} onClick={() => editContact(empty)}>+ Add Contact</button></div>}
     {draft && <form className="content-card phone-form" onSubmit={(event) => void save(event)}>
       <fieldset className="portal-save-fields" disabled={saving}>
       <div className="section-header"><div><h2>{creating ? "Add contact" : "Edit contact"}</h2><p>Use the notes field for extensions, hours, or special instructions.</p></div><button type="button" className="quiet-button" disabled={saving} onClick={() => { if (confirmLeavingWork()) setDraft(null); }}>Cancel</button></div>
@@ -108,13 +108,17 @@ export default function PhoneNumbers() {
       </div><div className="admin-save-bar"><span>{JSON.stringify(draft) !== draftBaseline ? "Unsaved changes" : "Editing contact"}</span><div><button type="button" className="quiet-button" disabled={saving} onClick={() => { if (confirmLeavingWork()) setDraft(null); }}>Cancel editing</button><button className="primary-action compact" disabled={saving} type="submit">{saving ? "Saving…" : "Save Contact"}</button></div></div>
       </fieldset>
     </form>}
-    {(["fire", "hospital", "misc"] as const).map((category) => <section className="phone-section content-card" key={category}>
+    {!loading && !error && search && !filtered.length && <div className="action-empty-state phone-empty" role="status">
+      <strong>No matching contacts</strong>
+      <button className="quiet-button" onClick={() => setSearch("")}>Clear search</button>
+    </div>}
+    {(["fire", "hospital", "misc"] as const).filter(category => !search || filtered.some(entry => entry.category === category)).map((category) => <section className="phone-section content-card" key={category}>
       <div className="phone-section-title"><span className="phone-section-icon" aria-hidden="true">{category === "fire" ? "◆" : category === "hospital" ? "+" : "☎"}</span><div><h2>{sectionNames[category]}</h2><p>{filtered.filter((entry) => entry.category === category).length} contacts</p></div></div>
       <div className="phone-grid">{filtered.filter((entry) => entry.category === category).map((entry) => <article className="phone-entry" key={entry.id}>
         <div className="phone-entry-heading"><h3>{entry.name}</h3>{canEdit && editing && <div><button disabled={saving} onClick={() => editContact(entry)}>Edit</button><button className="danger-link" disabled={saving || removing} onClick={() => { if (confirmLeavingWork()) { setDraft(null); setPendingRemove(entry); } }}>Remove</button></div>}</div>
         <div className="phone-actions">{entry.emergencyNumber && <a className="emergency-call" href={callHref(entry.emergencyNumber)}><span>Emergency</span><strong>{entry.emergencyNumber}</strong></a>}{entry.nonEmergencyNumber && <a href={callHref(entry.nonEmergencyNumber)}><span>{category === "fire" ? "Non-emergency" : "Main number"}</span><strong>{entry.nonEmergencyNumber}</strong></a>}</div>
         {entry.notes && <p className="phone-note">{entry.notes}</p>}
-      </article>)}{!loading && !error && filtered.filter((entry) => entry.category === category).length === 0 && <div className="action-empty-state phone-empty"><span aria-hidden="true">⌕</span><div><strong>No contacts found</strong><p>{search ? "Try a different search or clear the search box." : `No contacts have been added to ${sectionNames[category]}.`}</p></div>{search ? <button className="quiet-button" onClick={() => setSearch("")}>Clear Search</button> : canEdit && editing ? <button className="quiet-button" onClick={() => editContact({ ...empty, category })}>Add Contact</button> : null}</div>}</div>
+      </article>)}{!loading && !error && filtered.filter((entry) => entry.category === category).length === 0 && <div className="action-empty-state phone-empty"><span aria-hidden="true">⌕</span><div><strong>No contacts found</strong><p>No contacts have been added to {sectionNames[category]}.</p></div>{canEdit && editing && !draft ? <button className="quiet-button" onClick={() => editContact({ ...empty, category })}>{category === "fire" ? "Add fire department" : category === "hospital" ? "Add hospital" : "Add department number"}</button> : null}</div>}</div>
     </section>)}
     <p className="phone-disclaimer">Phone numbers can change. Administrators should review this directory regularly and correct any outdated listing.</p>
   </section>;

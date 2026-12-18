@@ -61,7 +61,7 @@ try {
         if (width === 390) {
           const nextShift = page.locator(".sf-next");
           assert.ok(await nextShift.evaluate(el => el.getBoundingClientRect().top < innerHeight), "The next shift starts within the phone viewport");
-          for (const action of [control("Edit availability"), nextShift.getByRole("button", { name: /Offer a trade for/ })]) {
+          for (const action of [control("Availability"), nextShift.getByRole("button", { name: /Offer a trade for/ })]) {
             assert.ok(await action.evaluate(el => {
               const { left, top, width, height, bottom } = el.getBoundingClientRect();
               return top >= 0 && bottom <= innerHeight && height >= 44 && el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
@@ -81,7 +81,7 @@ try {
           await capture("05-trade", ".sf-dialog");
           await trade.getByRole("button", { name: "Close dialog" }).click();
         }
-        await control("Edit availability").click();
+        await control("Availability").click();
         assert.ok(await page.getByRole("heading", { name: "Your availability" }).evaluate(el => el === document.activeElement));
         const saved = page.getByRole("region", { name: "Saved availability entries" });
         await saved.getByText("Fictional saved availability", { exact: true }).waitFor({ state: "attached" });
@@ -113,7 +113,7 @@ try {
             await page.goto(`${origin}/scheduler-workspace.html?member&phone-journey&no-upcoming-shift`);
             await page.getByRole("heading", { name: "No upcoming shifts", exact: true }).waitFor();
             assert.equal(await page.locator(".sf-next").getByRole("button", { name: /Offer a trade/ }).count(), 0);
-            assert.ok(await control("Edit availability").isEnabled());
+            assert.ok(await control("Availability").isEnabled());
             assert.deepEqual(JSON.parse(await page.locator("#fixture-writes").textContent()), []);
           }
           console.log(`${width} ${colorScheme}: next shift, trade, edit availability and started-shift rule; zero writes`);

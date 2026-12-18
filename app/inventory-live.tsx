@@ -696,7 +696,7 @@ export default function Inventory360({
           <div><button type="button" className="rig-check-back" onClick={() => setView("due")}>← Back to checks</button><h1 id="inventory-workspace-title">{view === "setup" ? "Apparatus setup" : "Maintenance"}</h1></div>
           <button type="button" onClick={refreshWorkspace}><InventoryWorkIcon name="refresh" />Refresh</button>
         </div>}
-        {!adminFlow && !["due", "check"].includes(view) && <>
+        {!adminFlow && !crewWriteup && !["due", "check"].includes(view) && <>
           <button className="inventory-command-back" type="button" onClick={() => setView("due")}>← Back to apparatus &amp; checks</button>
           <div className="inventory-command-hero">
             <div>
@@ -727,7 +727,7 @@ export default function Inventory360({
             onRecords={receiveOperations}
             onAir={() => setView("air")}
             onSetup={() => setView("setup")}
-            duePrimaryAction={<button className="rig-check-writeup" type="button" onClick={reportRigProblem}>
+            duePrimaryAction={<button data-repair-shortcut={canManageRepairs ? "create" : "same"} className="rig-check-writeup" type="button" onClick={reportRigProblem}>
               <InventoryWorkIcon name="repair" />{canCheck || canManageRepairs ? "Report a problem" : "View repairs"}
             </button>}
             canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup}
@@ -1059,7 +1059,7 @@ export default function Inventory360({
 
       <nav className="mobile-nav" aria-label="Mobile inventory sections">
         {(crewFlow ? [
-          ["due", "Today"], ["fleet", "Checks"], ["service", canManageRepairs ? "Repairs" : canCheck ? "Report problem" : "Repairs"], ["reports", "Reports"],
+          ["due", "Due today"], ["fleet", "All checks"], ["service", canManageRepairs ? "Repairs" : canCheck ? "Report problem" : "Repairs"], ["reports", "Reports"],
         ] as const : ([
           ["due", "Due"],
           ["fleet", "Checks"],

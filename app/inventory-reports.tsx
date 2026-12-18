@@ -47,6 +47,7 @@ function useHistoryPage(query: string, refresh: number, enabled = true) {
 function Pager({ label, cursors, next, disabled, onChange }: {
   label: string; cursors: string[]; next: string | null; disabled: boolean; onChange: (cursors: string[]) => void;
 }) {
+  if (cursors.length === 1 && !next) return null;
   return <nav className="history-pager" aria-label={label}>
     <button type="button" disabled={disabled || cursors.length === 1} onClick={() => onChange(cursors.slice(0, -1))}>← Previous</button>
     <span>Page {cursors.length} · up to {HISTORY_PAGE_SIZE} reports</span>
@@ -171,7 +172,7 @@ export default function InventoryReports({initialReportId="", apparatus, canRevi
         <button type="button" disabled={history.loading || busy} onClick={() => { setCursors(['']); setReviewCursors(['']); setRefresh(current => current + 1); }}>Refresh history</button>
       </div>
       {stateMessage(history)}
-      <Pager label="History page controls" cursors={cursors} next={history.nextCursor} disabled={unavailable || history.loading} onChange={setCursors}/>
+      {history.reports.length > 5 && <Pager label="History page controls" cursors={cursors} next={history.nextCursor} disabled={unavailable || history.loading} onChange={setCursors}/>}
       {!history.loading && !history.error && <>{history.reports.length ? <div className="inventory-report-list">{history.reports.map(check => <article key={check.id}>
         <div><span>{formatStatus(check.check_type)}</span><h3>{value(check,'apparatus_name')}</h3><small>{archived(check)?`Archived ${formatDate(check.archived_at)}`:formatDate(check.completed_at)} · {check.item_count} items · {check.issue_count} issues</small></div>
         <b className={`review-${archived(check)?'archived':value(check,'review_status')}`}>{archived(check)?'Archived · unfinished':formatStatus(check.review_status)}</b>

@@ -19,6 +19,7 @@ import '../../app/inventory/readability.css';
 import '../../app/inventory/rig-checks.css';
 import '../../app/inventory/watchline-admin.css';
 import '../../app/inventory/watchline-workspace.css';
+import '../../app/inventory/apparatus-admin.css';
 import { chicagoCalendarDate } from '../../app/lib/fleet-projections';
 
 const rig={id:'fixture-engine',name:'Preview Engine',asset_type:'engine',status:'in_service'};

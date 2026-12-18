@@ -168,3 +168,19 @@
 @media (min-width: 580px) and (max-width: 980px) {
   .app-shell .mobile-nav-panel { left: auto; width: min(440px, calc(100vw - 16px)); }
 }
+
+
+/* A filtered list includes the shortcuts, so show each destination only once. */
+:is(.sidebar-nav, .mobile-nav-panel, .portal-module-menu-links):has(.portal-tool-result-count)
+  > :is(.sidebar-core-nav, .portal-menu-shift-title, .mobile-core-nav, .portal-module-core, .portal-module-core-title) {
+  display: none;
+}
+.portal-tool-directory button.portal-clear-filter {
+  display: block;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--tool-border);
+  border-radius: 8px;
+  color: var(--tool-text);
+  background: var(--tool-surface);
+}

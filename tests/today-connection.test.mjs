@@ -27,6 +27,7 @@ function fixture(){
   const mods={react,'react/jsx-runtime':require('react/jsx-runtime'),'./today-dashboard.css':{},
     './portal-status':{readPortalJson:()=>new Promise(resolve=>reads.push(resolve))},
     './visible-poller':{startVisiblePolling(fn){load=fn;return{stop(){}};}},
+    './scheduler-workspace-model':{scheduleDayLabel:day=>day},
     './employee-names':{formatEmployeeName:name=>name},'./workflow-status':{savedTimeLabel:()=> 'Preview receipt'},
     './shift-overview':{shiftPacketStale:(_packet,_clock,error)=>Boolean(error),shiftOverview:()=>({state:'ready',parts:[{id:'checks',label:'Checks',state:'ready',detail:'Saved'}],items:[]})},
   };

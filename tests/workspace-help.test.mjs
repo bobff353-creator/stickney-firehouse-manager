@@ -29,6 +29,14 @@ test('apparatus navigation is clear while saved Inventory links and crew search 
   for (const query of ['apparatus checks', 'inventory', 'operations', 'equipment']) assert.ok(matchesWorkspace('Inventory', query), query);
 });
 
+test('crew search understands check names, repair terms and officer sign-out', () => {
+  for (const query of ['drug check', 'broken rig', 'air pack', 'expired meds', 'kit', 'toolbox', 'write up']) {
+    assert.ok(matchesWorkspace('Inventory', query), query);
+  }
+  assert.ok(matchesWorkspace('Daily Log', 'sign out'));
+  assert.equal(matchesWorkspace('Inventory', 'drug check payroll'), false);
+});
+
 test('ordinary connection guidance distinguishes browser online, saved snapshots and confirmed saves', () => {
   for (const page of ['Dashboard', 'Respond', 'Inventory', 'Scheduling', 'Field Preplans']) {
     const text = workspaceConnectionHelp(page).join(' ');

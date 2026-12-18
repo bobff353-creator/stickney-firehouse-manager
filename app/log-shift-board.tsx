@@ -244,87 +244,45 @@ export function ShiftBoard({
                       : "Review scheduled names, then record who is working."}
             </small>
           </div>
-          {readOnly || finished ? (
-            <button onClick={() => open("staffing")}>View crew</button>
-          ) : !started ? (
-            crew.length ? (
-              <button
-                className="sl-primary"
-                disabled={!ready}
-                onClick={() => approve("in")}
-              >
-                <LogIn /> Officer sign-in
-              </button>
-            ) : (
-              <button className="sl-primary" onClick={() => open("staffing")}>
-                <Users />
-                Review crew
-              </button>
-            )
-          ) : (
-            <button onClick={() => open("checks")}>
-              <ClipboardCheck />
-              Review duties
+          {!readOnly && !finished && !started && crew.length > 0 && (
+            <button className="sl-primary" disabled={!ready} onClick={() => approve("in")}>
+              <LogIn /> Officer sign-in
+            </button>
+          )}
+          {!readOnly && !finished && started && (
+            <button disabled={!ready} onClick={() => approve("out")}>
+              <LogOut /> Officer sign-out
             </button>
           )}
         </div>
-        <div className="sl-counts">
-          <button onClick={() => open("staffing")}>
+        <div className="sl-counts" role="group" aria-label="Review this shift">
+          <button className={!crew.length && !started && !readOnly && !finished ? "sl-primary" : undefined} onClick={() => open("staffing")}>
             <Users />
-            {new Set(crew.map((c) => c.employeeId)).size} on crew
+            <span>{readOnly ? "View crew" : crew.length ? "Edit crew" : "Review crew"}
+              <small>{new Set(crew.map((c) => c.employeeId)).size} on crew</small>
+            </span>
           </button>
           <button onClick={() => open("checks")}>
             <ClipboardCheck />
-            {pending === null
-              ? "Checks unavailable"
-              : pending
-                ? pending + (pending === 1 ? " check due" : " checks due")
-                : "No pending checks"}
+            <span>Checks &amp; duties
+              <small>{pending === null ? "Checks unavailable" : pending
+                ? pending + (pending === 1 ? " check due" : " checks due") : "No pending checks"}</small>
+            </span>
           </button>
           <button onClick={() => open("notes")}>
             <Flag />
-            {outstanding.length} open notes
+            <span>All notes<small>{outstanding.length} open notes</small></span>
           </button>
         </div>
       </section>
       <div className="sl-columns">
         <div className="sl-stack">
-          <h3>{readOnly ? "Review log" : "Quick actions"}</h3>
-          <div className="sl-actions">
-            <button onClick={readOnly ? () => open("calls") : newCall}>
-              <Siren />
-              {readOnly ? "View calls" : "Add call"}
-            </button>
-            <button onClick={() => open("notes", "Station activity")}>
-              <NotebookPen />
-              {readOnly ? "View notes" : "Add activity"}
-            </button>
-            {!readOnly && (
-              <button onClick={() => open("notes", "Equipment issue")}>
-                <Wrench />
-                Equipment issue
-              </button>
-            )}
-            <button onClick={() => open("checks")}>
-              <ClipboardCheck />
-              Checks &amp; duties
-            </button>
-            <button onClick={() => open("staffing")}>
-              <Users />
-              {readOnly ? "Staffing" : "Change staffing"}
-            </button>
-            {!readOnly && started && !finished ? (
-              <button disabled={!ready} onClick={() => approve("out")}>
-                <LogOut />
-                Officer sign-out
-              </button>
-            ) : (
-              <button onClick={() => open("notes", "Handoff item")}>
-                <Flag />
-                {readOnly ? "Handoff" : "Handoff note"}
-              </button>
-            )}
-          </div>
+          {!readOnly && <div className="sl-actions" role="group" aria-label="Add to the log">
+            <button onClick={newCall}><Siren />Add call</button>
+            <button onClick={() => open("notes", "Station activity")}><NotebookPen />Add activity</button>
+            <button onClick={() => open("notes", "Equipment issue")}><Wrench />Equipment issue</button>
+            <button onClick={() => open("notes", "Handoff item")}><Flag />Handoff note</button>
+          </div>}
           <section className="sl-card">
             <div className="sl-between">
               <h3>Calls · full day</h3>
@@ -337,11 +295,7 @@ export function ShiftBoard({
             ) : (
               <>
                 {(active.length ? active : calls.slice(-2)).map((c) => (
-                  <button
-                    key={c.id}
-                    className="sl-item"
-                    onClick={() => open("calls")}
-                  >
+                  <div key={c.id} className="sl-item">
                     <strong>
                       {formatMilitaryTime(c.timeOut)} · {c.callType}{" "}
                       {c.reportNumber}
@@ -352,7 +306,7 @@ export function ShiftBoard({
                         : "Active or draft"}{" "}
                       · {c.address || "Address not entered"}
                     </small>
-                  </button>
+                  </div>
                 ))}
               </>
             )}
@@ -360,10 +314,6 @@ export function ShiftBoard({
           <section className="sl-card">
             <div className="sl-between">
               <h3>Notes &amp; handoff</h3>
-              <button onClick={() => open("notes")}>
-                All notes
-                <ChevronRight />
-              </button>
             </div>
             {entries.text && <p className="sl-copy">{entries.text}</p>}
             {(outstanding.length ? outstanding : entries.entries.slice(-2)).map(
@@ -386,10 +336,6 @@ export function ShiftBoard({
           <section className="sl-card sl-crew" aria-label="Shift crew">
             <div className="sl-between">
               <h3>{shift.label} crew</h3>
-              <button onClick={() => open("staffing")}>
-                {readOnly ? "View staffing" : "Review staffing"}
-                <ChevronRight />
-              </button>
             </div>
             {plan === undefined ? (
               <p>Loading schedule…</p>
@@ -498,10 +444,6 @@ export function ShiftBoard({
           <section className="sl-card">
             <div className="sl-between">
               <h3>Shift duties</h3>
-              <button onClick={() => open("checks")}>
-                Checks
-                <ChevronRight />
-              </button>
             </div>
             <p className="sl-copy">
               {plan === undefined
