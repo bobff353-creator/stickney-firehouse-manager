@@ -117,7 +117,7 @@ export async function GET(request: Request) {
         .eq("department_id", departmentId),
       supabase
         .from("inventory_compartments")
-        .select("id,apparatus_id,label,side,sort_order")
+        .select("id,apparatus_id,label,side,sort_order,created_at")
         .eq("department_id", departmentId)
         .order("sort_order"),
       collectPages((from, to) => supabase

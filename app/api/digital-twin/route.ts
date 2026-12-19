@@ -6,6 +6,7 @@ import {
   sessionFailureResponse,
   verifyInventoryRequest,
 } from "../../lib/inventory-session";
+import { isChecklistLocation, isEmpty1203Placeholder } from "../../inventory-location-filter";
 import { decodeVinWithVpic } from "../../lib/vin-decoder";
 
 const mediaBucket = "stickney-inventory-media";
@@ -101,16 +102,20 @@ export async function GET(request: Request) {
         hotspots: [],
       });
     }
-    if (!(apparatus || []).some((item) => item.id === apparatusId)) {
+    const selectedRig = apparatus.find(item => item.id === apparatusId);
+    if (!selectedRig) {
       return privateJson({ error: "Apparatus not found." }, 404);
     }
 
     const [compartmentsResult, photosResult, hotspotsResult] = await Promise.all([
       supabase
         .from("inventory_compartments")
-        .select("id,apparatus_id,label,side,sort_order")
+        .select("id,apparatus_id,label,side,sort_order,created_at,entries:inventory_equipment(item_type,source_form,check_types,serial_number,barcode,parent_equipment_id,scba_asset_kind)")
         .eq("department_id", session.context.department.id)
         .eq("apparatus_id", apparatusId)
+        .eq("entries.department_id", session.context.department.id)
+        .eq("entries.apparatus_id", apparatusId)
+        .is("entries.retired_at", null)
         .order("sort_order"),
       supabase
         .from("inventory_photo_views")
@@ -134,7 +139,13 @@ export async function GET(request: Request) {
     return privateJson({
       configured: true,
       apparatus: apparatus || [],
-      compartments: compartmentsResult.data || [],
+      compartments: (compartmentsResult.data || []).map(({entries, ...location}) => ({
+        ...location,
+        checklist_only: isChecklistLocation(session.context.department.id, location.label, entries),
+        empty_placeholder: isEmpty1203Placeholder(session.context.department.id, selectedRig.name, location, entries)
+          && !photosResult.data?.some(photo => photo.compartment_id === location.id)
+          && !hotspotsResult.data?.some(pin => pin.compartment_id === location.id),
+      })),
       photos: (photosResult.data || []).map((photo) => ({
         ...photo,
         url: `/api/digital-twin/media/${photo.id}`,

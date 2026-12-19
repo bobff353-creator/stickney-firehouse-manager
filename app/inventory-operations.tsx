@@ -15,7 +15,7 @@ import { kitPouches, kitStatus } from "./inventory-kit-model";
 import InventoryContainerContents from "./inventory-container-contents";
 import { isInventoryContainer } from './inventory-container-picker';
 import InventoryGroupedChecklist from "./inventory-grouped-checklist";
-import { inventoryAdminGroups, inventoryLocationFilter, isChecklistLocation } from "./inventory-location-filter";
+import { inventoryAdminGroups, inventoryLocationFilter, isChecklistLocation, isEmpty1203Placeholder } from "./inventory-location-filter";
 import InventoryBulkReview from './inventory-bulk-review';
 import MeterCheckEditor, { MeterTemplateEditor } from './inventory-meter-check';
 import { meterTemplate, type MeterResponse } from './inventory-meter-model';
@@ -1340,13 +1340,22 @@ export default function InventoryOperations({
   const relocationCurrentApparatus = relocationEquipment
     ? data.apparatus.find((item) => value(item, "id") === value(relocationEquipment, "apparatus_id"))
     : undefined;
+  const { storageLocations, checklistLocations } = useMemo(() => {
+    const entries = groupByKey(data.equipment, row => row.compartment_id);
+    const checklistLocations = data.compartments.filter(location =>
+      !isEmpty1203Placeholder(departmentId, apparatusById.get(value(location, "apparatus_id"))?.name, location, entries.get(location.id) || []));
+    const storageLocations = checklistLocations.filter(location =>
+      !isChecklistLocation(departmentId, location.label, entries.get(location.id)));
+    return { storageLocations, checklistLocations };
+  }, [data.compartments, data.equipment, departmentId, apparatusById]);
   const openRelocation = (item: Row) => {
     const equipment = data.equipment.find((row) => value(row, "id") === value(item, "equipment_id"));
     const apparatusId = equipment ? value(equipment, "apparatus_id") : selectedApparatusId;
-    const availableCompartments = data.compartments.filter((row) => value(row, "apparatus_id") === apparatusId);
+    const availableCompartments = storageLocations.filter((row) => value(row, "apparatus_id") === apparatusId);
     setRelocationItem(item);
     setRelocationApparatusId(apparatusId);
-    setRelocationCompartmentId(equipment ? value(equipment, "compartment_id") : value(availableCompartments[0] || {}, "id"));
+    const assigned = availableCompartments.find(place => place.id === equipment?.compartment_id);
+    setRelocationCompartmentId(assigned ? value(assigned, "id") : "");
   };
   const renderActiveItem = (item: Row, preview = false) => {
     const itemCanCheck = canCheck && !preview;
@@ -1428,7 +1437,10 @@ export default function InventoryOperations({
     ? data.scbaTemplates.find((item) => value(item, "apparatus_id") === value(selectedScbaApparatus, "id"))
     : undefined;
   const selectedEquipment = data.equipment.filter((item) => value(item, "apparatus_id") === selectedApparatusId);
-  const setupLocationFilter = inventoryLocationFilter(data.equipment,data.compartments,selectedApparatusId,setupLocation);
+  const setupLocations = setupSection === "checks" ? checklistLocations : storageLocations;
+  const selectedCompartments = setupLocations.filter(item => item.apparatus_id === selectedApparatusId);
+  const setupLocationFilter = inventoryLocationFilter(data.equipment,setupLocations,selectedApparatusId,setupLocation,
+    setupSection === "equipment" ? data.compartments : setupLocations);
   const setupQuery = setupSearch.trim().toLowerCase();
   const checklistParentIds = new Set(
     (view === "builder" && builderTask === "items" ? selectedEquipment : [])
@@ -1448,10 +1460,6 @@ export default function InventoryOperations({
   }) : [];
   const setupGroups = setupItems.length ? inventoryAdminGroups(setupItems, selectedEquipment) : [];
   const expandContents = Boolean(groupFilter || setupQuery || duplicatesOnly || setupLocationFilter.containerId || setupSection === "checks");
-  const storageLocations = setupSection === "equipment"
-    ? data.compartments.filter(item => !isChecklistLocation(departmentId, data.apparatus.find(rig => rig.id === item.apparatus_id)?.name, item.label))
-    : data.compartments;
-  const selectedCompartments = storageLocations.filter(item => item.apparatus_id === selectedApparatusId);
   const compartmentItems = currentCompartment ? selectedEquipment.filter(item =>
     item.compartment_id === initialSetupCompartment && !item.retired_at) : [];
   const compartmentReady = currentCompartment && selectedApparatus && !refreshError && selectedCompartments.includes(currentCompartment);
@@ -1783,7 +1791,7 @@ export default function InventoryOperations({
       </section>}
       {error ? <div className="ops-message ops-error" role="alert">{error}</div> : null}
       {refreshError ? <div className="ops-message ops-error" role="alert">Live refresh unavailable. Previously loaded records may be out of date. {refreshError} <button type="button" disabled={Boolean(busy)} onClick={() => void load({ background: true, fresh: true })}>Retry refresh</button></div> : null}
-      {view === "air" ? <InventoryAirSystems data={data} adminWorkspace={adminWorkspace} initialAirRecord={initialAirRecord} busy={Boolean(busy)} canSetup={canSetup} canManageRepairs={canManageRepairs} canCheck={canCheck} onSave={action} onOpenCheck={id => onOpenUnit?.(id, "air_pack")} onRepairs={onRepairs}
+      {view === "air" ? <InventoryAirSystems data={{...data, compartments:storageLocations}} adminWorkspace={adminWorkspace} initialAirRecord={initialAirRecord} busy={Boolean(busy)} canSetup={canSetup} canManageRepairs={canManageRepairs} canCheck={canCheck} onSave={action} onOpenCheck={id => onOpenUnit?.(id, "air_pack")} onRepairs={onRepairs}
         renderTemplate={apparatus => { const template = data.scbaTemplates.find(item => item.apparatus_id === apparatus.id); return <ScbaTemplateEditor key={`${apparatus.id}-${template?.updated_at}`} apparatus={apparatus} template={template} busy={Boolean(busy)} onSave={payload => action("air-template", payload)} />; }}
         uploadDocument={uploadMaintenanceDocument} uploadPhoto={async (asset, file) => { await uploadEquipmentPhoto(asset, file); await load({ background: true, fresh: true }); }} /> : null}
       {view === "inventory" ? apparatusSearch : null}
@@ -1819,7 +1827,7 @@ export default function InventoryOperations({
                 {renderRigJobs(rigWork.unfinished)}
               </section>}
               <div className="sf-board">
-              <VisualRig key={dueRigId} id={dueRigId} data={data} initial={typeof window!=="undefined"?new URLSearchParams(window.location.search).get("bay")||"":""}/>
+              <VisualRig storageLocations={storageLocations} key={dueRigId} id={dueRigId} data={data} initial={typeof window!=="undefined"?new URLSearchParams(window.location.search).get("bay")||"":""}/>
               <PrintLabel path={"apparatus="+dueRigId} label={value(dueRig,"name")}/></div>
               {!showAllChecks && todayReports.length > 0 && <section aria-labelledby="rig-saved-heading">
                 <h3 id="rig-saved-heading">Reports saved today</h3>
@@ -2103,7 +2111,7 @@ export default function InventoryOperations({
               <div className="sf-board">
                 {data.viewer?.scope&&canCheck&&<ReadingRecovery key={data.viewer.scope+activeCheckId} scope={data.viewer.scope+":"+activeCheckId} items={activeItems} numeric={numericReadings} vehicle={vehicleReadings} dirty={unsavedReadings||unsavedVehicleReadings} restore={(n,v)=>{setNumericReadings(n);setVehicleReadings(v);changeCheckSection("all")}}/>}
                 {data.workOrders.filter(o=>o.apparatus_id===selectedApparatusId&&o.verification==="pending").map(o=><RepairFollowup o={o} orders={data.workOrders} key={String(o.id)} canCheck={canCheck&&!refreshError}/>)}
-                {activeCheckType!=="air_pack"&&<VisualRig key={activeCheckId} id={selectedApparatusId} data={data} jump={bay=>{
+                {activeCheckType!=="air_pack"&&<VisualRig storageLocations={storageLocations} key={activeCheckId} id={selectedApparatusId} data={data} jump={bay=>{
                   const item=activeItems.find(i=>equipmentById.get(value(i,"equipment_id"))?.compartment_id===bay)
                   if(!item)return false
                   changeCheckSection(checklistLocation(item,groupJumpBag));return true
@@ -2461,11 +2469,11 @@ export default function InventoryOperations({
 
           <section className="ops-card">
             <header><div><span>EQUIPMENT SETUP</span><h2>Add real equipment to an apparatus compartment</h2></div><b>{data.equipment.length} items</b></header>
-            {!data.compartments.length ? <div className="ops-empty"><strong>No compartments configured</strong><p>Create apparatus compartments before adding equipment.</p><button onClick={onSetup}>Manage apparatus setup</button></div> : <form ref={equipmentFormRef} className="ops-form ops-form-wide" onSubmit={(event) => {
+            {!storageLocations.length ? <div className="ops-empty"><strong>No compartments configured</strong><p>Create apparatus compartments before adding equipment.</p><button onClick={onSetup}>Manage apparatus setup</button></div> : <form ref={equipmentFormRef} className="ops-form ops-form-wide" onSubmit={(event) => {
               const form = new FormData(event.currentTarget);
               submit(event, "equipment", { action: "create_equipment", compartmentId: form.get("compartmentId"), name: form.get("name"), manufacturer: form.get("manufacturer"), model: form.get("model"), modelYear:form.get("modelYear"), serialNumber: form.get("serialNumber"), barcode: form.get("barcode"), quantityRequired: form.get("quantityRequired") });
             }}>
-              <label>Compartment<select name="compartmentId" required>{data.compartments.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "label")} · {value(item, "side")}</option>)}</select></label>
+              <label>Compartment<select name="compartmentId" required>{storageLocations.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "label")} · {value(item, "side")}</option>)}</select></label>
               <label>Equipment name<input name="name" required /></label>
               <label>Manufacturer<input name="manufacturer" /></label>
               <label>Model<input name="model" /></label><label>Model year<input name="modelYear" type="number" min={1900} max={2100}/></label>
@@ -2816,11 +2824,11 @@ export default function InventoryOperations({
             <div className="relocation-current-location"><span>Currently assigned</span><strong>{relocationCurrentApparatus ? value(relocationCurrentApparatus, "name") : "Current vehicle"} · {value(relocationItem, "compartment_label") || "Location not assigned"}</strong></div>
             <label>Vehicle where item was found<select value={relocationApparatusId} onChange={(event) => {
               const apparatusId = event.target.value;
-              const firstCompartment = data.compartments.find((item) => value(item, "apparatus_id") === apparatusId);
+              const firstCompartment = storageLocations.find((item) => value(item, "apparatus_id") === apparatusId);
               setRelocationApparatusId(apparatusId);
               setRelocationCompartmentId(firstCompartment ? value(firstCompartment, "id") : "");
             }}>{data.apparatus.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")}</option>)}</select></label>
-            <label>Compartment where item was found<select value={relocationCompartmentId} onChange={(event) => setRelocationCompartmentId(event.target.value)} required><option value="" disabled>Choose a configured compartment</option>{data.compartments.filter((item) => value(item, "apparatus_id") === relocationApparatusId).map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "label")} · {formatStatus(item.side)}</option>)}</select></label>
+            <label>Compartment where item was found<select value={relocationCompartmentId} onChange={(event) => setRelocationCompartmentId(event.target.value)} required><option value="" disabled>Choose a configured compartment</option>{storageLocations.filter((item) => value(item, "apparatus_id") === relocationApparatusId).map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "label")} · {formatStatus(item.side)}</option>)}</select></label>
             <label>Note for the administrator<textarea name="requestNotes" rows={3} placeholder="Optional: where you found it or why it was moved" /></label>
             <button className="ops-primary" disabled={Boolean(busy) || !relocationApparatusId || !relocationCompartmentId}>Submit wrong location for approval</button>
           </form>
@@ -2967,7 +2975,7 @@ export default function InventoryOperations({
               <p>Equipment group helps you find similar items. Issue category distinguishes vehicle, air pack and equipment problems.</p>
               <div className="editor-guide"><h4>Where it’s stored</h4><p>Select the rig and compartment first. For a loose item, leave the container unselected.</p></div>
               <label>Apparatus and compartment<select name="compartmentId" value={editorLocation} required onChange={event=>setEditorLocation(event.target.value)}>
-                {!data.compartments.some(c=>c.id===editorLocation) && <option value="">Choose a compartment</option>}{data.apparatus.flatMap((apparatus) => data.compartments.filter(item => item.apparatus_id === apparatus.id && (item.id === editingEquipment.compartment_id || storageLocations.includes(item))).map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(apparatus, "name")} · {value(item, "label")}</option>))}</select></label>
+                {!data.compartments.some(c=>c.id===editorLocation) && <option value="">Choose a compartment</option>}{data.apparatus.flatMap((apparatus) => data.compartments.filter(item => item.apparatus_id === apparatus.id && (item.id === editingEquipment.compartment_id || setupLocations.includes(item))).map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(apparatus, "name")} · {value(item, "label")}</option>))}</select></label>
               <EquipmentContainerPicker location={editorLocation} key={value(editingEquipment, "id")} item={editingEquipment} equipment={data.equipment} apparatus={data.apparatus} busy={Boolean(busy)} onCreate={async (name, itemType) => {
                 const form = equipmentEditorRef.current;
                 if (!form) throw new Error("Reopen the item editor and try again.");

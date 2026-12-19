@@ -48,9 +48,12 @@ export function RepairFollowup({o,orders,canCheck}:{o:Row;orders:Row[];canCheck:
  <div className="sf-row">{pending?<><button type="button" disabled={busy} onClick={()=>act("verify")}>Confirmed working</button><button type="button" disabled={busy||!note.trim()} onClick={()=>act("return")}>Still an issue · Open follow-up</button></>:<button type="button" disabled={busy||!note.trim()} onClick={()=>act("observe")}>Save observation</button>}</div></>}
  <a target="_blank" rel="noreferrer" href={"/inventory?workOrder="+o.id}>View repair order</a></details>{message&&<p role="status">{message}</p>}</div>
 }
-export function VisualRig({id,data,jump,initial=""}:{id:string;data:RigData;jump?:(bay:string)=>boolean;initial?:string}){
+export function VisualRig({id,data,jump,initial="",storageLocations=data.compartments}:{id:string;data:RigData;storageLocations?:Row[];jump?:(bay:string)=>boolean;initial?:string}){
  const [show,toggle]=useState(!!initial),[bay,select]=useState(initial),[photos,pics]=useState<Row[]>([]),[pins,mark]=useState<Row[]>([]),[status,set]=useState("Loading approved photos…")
- const bays=data.compartments.filter(x=>x.apparatus_id===id)
+ const bays=storageLocations.filter(x=>x.apparatus_id===id)
+ const checkPhotos=data.compartments.filter(x=>x.apparatus_id===id&&!bays.includes(x)
+   && (x.id===initial||photos.some(photo=>photo.compartment_id===x.id&&!photo.equipment_id)))
+ const locations=[...bays,...checkPhotos]
  useEffect(()=>{
    if(!show)return
    const c=new AbortController()
@@ -64,14 +67,14 @@ export function VisualRig({id,data,jump,initial=""}:{id:string;data:RigData;jump
    return ()=>c.abort()
  },[id,show])
  const items=data.equipment.filter(x=>x.apparatus_id===id&&x.compartment_id===bay)
- const name=field(bays.find(b=>b.id===bay),"label")
+ const name=field(locations.find(b=>b.id===bay),"label")
  const [hint,say]=useState("")
  function choose(k:string){select(k);say("");if(jump&&k){if(jump(k))toggle(false);else say("No matching item in this check. You can still review the saved contents.")}}
  return <details open={show} onToggle={e=>{
    if (!e.currentTarget.open) {pics([]);mark([]);set("Loading approved photos…")}
    toggle(e.currentTarget.open)
  }} className="sf-map"><summary><MapPin size={17}/>Compartments & photos · {bays.length}</summary>
- {show&&<><label>Compartment<select value={bay} onChange={e=>choose(e.target.value)}><option value="">Choose a compartment</option>{bays.map(b=><option key={String(b.id)} value={String(b.id)}>{b.label} · {b.side}</option>)}</select></label>
+ {show&&<><label>Compartment<select value={bay} onChange={e=>choose(e.target.value)}><option value="">Choose a compartment</option>{bays.map(b=><option key={String(b.id)} value={String(b.id)}>{b.label} · {b.side}</option>)}{checkPhotos.length>0&&<optgroup label="Checklist sections">{checkPhotos.map(b=><option key={String(b.id)} value={String(b.id)}>{b.label}</option>)}</optgroup>}</select></label>
  {status&&<p role="status">{status}</p>}{hint&&<p>{hint}</p>}
  {photos.filter(p=>!p.equipment_id&&(!p.compartment_id||p.compartment_id===bay)).map(p=><div className="sf-photo" key={String(p.id)}>
  {/* eslint-disable-next-line @next/next/no-img-element -- protected rig photos require a direct authenticated request. */}

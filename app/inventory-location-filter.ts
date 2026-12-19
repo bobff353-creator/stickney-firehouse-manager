@@ -31,8 +31,11 @@ export function inventoryAdminGroups<T extends Row>(matches: T[], rigItems: T[])
 }
 
 /** Scope choices by saved IDs, never by potentially duplicated display names. */
-export function inventoryLocationFilter<T extends Row>(equipment:T[], compartments:Row[], rigId:string, selection:{rigId:string;locationId:string;containerId:string}) {
-  const items=equipment.filter(item=>text(item.apparatus_id)===rigId&&!item.retired_at);
+export function inventoryLocationFilter<T extends Row>(equipment:T[], compartments:Row[], rigId:string, selection:{rigId:string;locationId:string;containerId:string}, allLocations:Row[] = compartments) {
+  // Keep inspection sections in checklist setup. A genuinely orphaned item remains reachable.
+  const hidden = new Set(allLocations === compartments ? [] : allLocations.filter(row => row.apparatus_id === rigId).map(row => row.id));
+  if (hidden.size) for (const row of compartments) hidden.delete(row.id);
+  const items=equipment.filter(item=>text(item.apparatus_id)===rigId&&!item.retired_at&&!hidden.has(item.compartment_id));
   const locations=compartments.filter(row=>text(row.apparatus_id)===rigId).map(row=>({id:text(row.id),label:text(row.label)||'Unnamed location'}));
   // Keep orphaned location IDs reachable rather than hiding saved equipment.
   for(const item of items)if(item.compartment_id&&!locations.some(row=>row.id===text(item.compartment_id)))locations.push({id:text(item.compartment_id),label:text(item.compartment_label)||'Saved location (not configured)'});
@@ -46,10 +49,28 @@ export function inventoryLocationFilter<T extends Row>(equipment:T[], compartmen
   return {locations,locationId,containers,containerId,hasUnassigned:items.some(item=>!item.compartment_id),items:inLocation.filter(item=>!containerId||(containerId==='loose'?!item.parent_equipment_id:text(item.id)===containerId||text(item.parent_equipment_id)===containerId))};
 }
 
-const checkLabels1201 = new Set(["vehicle", "front tires", "rear tires", "pump / booster & foam tank"]);
+// The original Stickney checklists stored inspection headings in the location table.
+// An empty, mixed-use or unrecognized location stays available for storage.
+const stickneyDepartment = "14a76771-4c24-481b-8def-e6cce005c17b";
+const inspectionHeadings = new Set([
+  "vehicle", "front tires", "rear tires", "pump / booster & foam tank", "pump / booster tank",
+  "tools & equipment", "disinfection / cleaning", "engine compartment", "lights & electrical",
+  "oxygen", "cot", "miscellaneous", "mechanical",
+]);
 
-// Legacy inspection groups share the location table. Keep their IDs for checks and history.
-export function isChecklistLocation(departmentId: string, rig: unknown, label: unknown) {
-  return departmentId === "14a76771-4c24-481b-8def-e6cce005c17b" && text(rig).trim() === "1201"
-    && checkLabels1201.has(text(label).trim().replace(/\s+/g, " ").toLowerCase());
+export function isChecklistLocation(departmentId: string, label: unknown, entries: readonly Row[] = []) {
+  if (departmentId !== stickneyDepartment
+    || !inspectionHeadings.has(text(label).trim().replace(/\s+/g, " ").toLowerCase())) return false;
+  return Array.isArray(entries) && entries.length > 0 && entries.every(item =>
+    item.item_type === "individual" && !item.serial_number && !item.barcode && !item.parent_equipment_id && !item.scba_asset_kind
+    && /daily check|weekly check|weekly pump checklist|aladtec form 393/i.test(text(item.source_form))
+    && Array.isArray(item.check_types) && item.check_types.every((type: unknown) => type === "daily" || type === "weekly"));
+}
+
+// Only the nine original 1203 placeholders. A new, renamed or populated location stays visible.
+export function isEmpty1203Placeholder(departmentId: string, rig: unknown, location: Row, entries: readonly Row[]) {
+  return departmentId === stickneyDepartment && text(rig).trim() === "1203"
+    && text(location.created_at).startsWith("2026-07-31T")
+    && /^(?:[1-8]|pump)$/.test(text(location.label))
+    && Array.isArray(entries) && entries.length === 0;
 }

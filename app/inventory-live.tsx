@@ -11,7 +11,6 @@ import InventoryWorkspaceNavigation from "./inventory-workspace-navigation";
 import { inventoryWorkspaceUrl, type InventoryWorkspaceView } from "./inventory-workspace-model";
 import TaskQueueReturn from './task-queue-return';
 import { WorkspaceViewMemory } from "./workspace-view-state";
-import { isChecklistLocation } from "./inventory-location-filter";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import { RequiredConfirmation } from './required-confirmation';
 import InventoryVinProfile from "./inventory-vin-profile";
@@ -126,6 +125,8 @@ type TwinApparatus = {
 };
 
 type TwinCompartment = {
+  checklist_only?: boolean;
+  empty_placeholder?: boolean;
   id: string;
   apparatus_id: string;
   label: string;
@@ -746,6 +747,7 @@ export default function Inventory360({
       {view === "due" ? (
         <section className="page due-now-page">
           <InventoryOperations
+            departmentId={departmentId}
             view="due"
             initialDueRigId={selectedApparatusId}
             onRigSelected={id => { setSelectedApparatusId(id); replaceCheckAddress(id); }}
@@ -774,11 +776,11 @@ export default function Inventory360({
               <p>Each apparatus has its own inventory check, progress, and completion record.</p>
             </div>
           </div>
-          <InventoryOperations onRecords={receiveOperations} view="inventory" onEquipmentRecords={openEquipmentRecords} onSetup={() => setView("setup")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations departmentId={departmentId} onRecords={receiveOperations} view="inventory" onEquipmentRecords={openEquipmentRecords} onSetup={() => setView("setup")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
 
-      {view === "fleet" && <section className="page due-now-page"><InventoryOperations view="due" onEquipmentRecords={openEquipmentRecords} showAllChecks initialDueRigId={selectedApparatusId} onRigSelected={id => { setSelectedApparatusId(id); window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, "fleet", id)); }} onOpenUnit={openRigCheck} onReports={id=>setView("reports",id)} onRecords={receiveOperations} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section>}
+      {view === "fleet" && <section className="page due-now-page"><InventoryOperations departmentId={departmentId} view="due" onEquipmentRecords={openEquipmentRecords} showAllChecks initialDueRigId={selectedApparatusId} onRigSelected={id => { setSelectedApparatusId(id); window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, "fleet", id)); }} onOpenUnit={openRigCheck} onReports={id=>setView("reports",id)} onRecords={receiveOperations} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section>}
 
       {view === "apparatus" ? (
         <section className="page fleet-page">
@@ -934,23 +936,23 @@ export default function Inventory360({
 
       {view === "check" ? (
         <section className="page apparatus-page inventory-check-page">
-          <InventoryOperations onRecords={receiveOperations} key={`${selectedApparatusId}-${selectedCheckType}-${selectedResumeId}`} view="check" onOpenUnit={openRigCheck} onSetup={() => setView("setup")} onRepairs={() => setView("service")} onReports={id => setView("reports", id)} onBackToDue={() => setView("due")} initialApparatusId={selectedApparatusId} initialCheckType={selectedCheckType} initialResumeId={selectedResumeId} onCheckSubmitted={replaceCheckAddress} onCheckOpened={replaceCheckAddress} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations departmentId={departmentId} onRecords={receiveOperations} key={`${selectedApparatusId}-${selectedCheckType}-${selectedResumeId}`} view="check" onOpenUnit={openRigCheck} onSetup={() => setView("setup")} onRepairs={() => setView("service")} onReports={id => setView("reports", id)} onBackToDue={() => setView("due")} initialApparatusId={selectedApparatusId} initialCheckType={selectedCheckType} initialResumeId={selectedResumeId} onCheckSubmitted={replaceCheckAddress} onCheckOpened={replaceCheckAddress} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
 
-      {view === "air" ? <section className="page air-equipment-page"><InventoryOperations onRecords={receiveOperations} view="air" initialAirRecord={airRecord} onSetup={() => setView("setup")} onRepairs={() => setView("service")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section> : null}
+      {view === "air" ? <section className="page air-equipment-page"><InventoryOperations departmentId={departmentId} onRecords={receiveOperations} view="air" initialAirRecord={airRecord} onSetup={() => setView("setup")} onRepairs={() => setView("service")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section> : null}
 
       {view === "equipment" ? (
         <section className="page equipment-page">
           <div className="page-heading compact crew-heading"><div><span className="eyebrow">DEPARTMENT EQUIPMENT</span><h1>Find an asset, compartment, or kit.</h1><p>Search across every apparatus and scan an asset tag without guessing where it is stored.</p></div></div>
-          <InventoryOperations onRecords={receiveOperations} view="equipment" initialApparatusId={selectedApparatusId} initialEquipmentId={equipmentLink} onSetup={() => setView("setup")} onAir={openAirRecord} scanRequest={scanRequest} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations departmentId={departmentId} onRecords={receiveOperations} view="equipment" initialApparatusId={selectedApparatusId} initialEquipmentId={equipmentLink} onSetup={() => setView("setup")} onAir={openAirRecord} scanRequest={scanRequest} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
 
       {view === "reports" ? (
         <section className="page reports-page">
           <div className="page-heading compact crew-heading"><div><span className="eyebrow">CHECK REPORTS &amp; APPROVALS</span><h1>Review, print, and email completed work.</h1><p>Daily, weekly, inventory, and air-pack checks create permanent reports. Administrators approve new completions here.</p></div></div>
-          <InventoryOperations onRecords={receiveOperations} view="reports" initialReportId={selectedReportId} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations departmentId={departmentId} onRecords={receiveOperations} view="reports" initialReportId={selectedReportId} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
 
@@ -1007,7 +1009,7 @@ export default function Inventory360({
               )}
             </section>
           </div>
-          <InventoryOperations onRecords={receiveOperations} view="readiness" onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations departmentId={departmentId} onRecords={receiveOperations} view="readiness" onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
 
@@ -1020,7 +1022,7 @@ export default function Inventory360({
               <p>Repair notices appear on assigned employee home pages and Live Ops until the repair is completed.</p>
             </div>
           </div>}
-          <InventoryOperations onRecords={receiveOperations} key={crewWriteup ? "writeup" : "repairs"} view="service" initialApparatusId={selectedApparatusId} initialRepairNotice={crewWriteup} onMaintenance={canManageRepairs ? () => setView("maintenance") : undefined} onRepairs={() => setView("service")} initialWorkOrderId={initialWorkOrderId} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations departmentId={departmentId} onRecords={receiveOperations} key={crewWriteup ? "writeup" : "repairs"} view="service" initialApparatusId={selectedApparatusId} initialRepairNotice={crewWriteup} onMaintenance={canManageRepairs ? () => setView("maintenance") : undefined} onRepairs={() => setView("service")} initialWorkOrderId={initialWorkOrderId} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
 
@@ -1033,12 +1035,12 @@ export default function Inventory360({
               <p>Track real station supplies without treating controlled medications as ordinary stock.</p>
             </div>
           </div>
-          <InventoryOperations onRecords={receiveOperations} view="stock" onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations departmentId={departmentId} onRecords={receiveOperations} view="stock" onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
 
       {view === "maintenance" && canManageRepairs && <section className="page inventory-check-page">
-        <InventoryOperations view="service" maintenanceMode initialApparatusId={selectedApparatusId} onAir={() => setView("air")} onSetup={() => setView("setup")} onRepairs={() => setView("service")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+        <InventoryOperations departmentId={departmentId} view="service" maintenanceMode initialApparatusId={selectedApparatusId} onAir={() => setView("air")} onSetup={() => setView("setup")} onRepairs={() => setView("service")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
       </section>}
 
       {(view === "setup" && !canSetup || view === "maintenance" && !canManageRepairs || view === "stock" && !canSetup) && <section className="page"><OperationalState title="Administration access is required" kind="unavailable" action={<button type="button" onClick={() => setView("due")}>Back to Today</button>}>Your account can use the crew workspaces. Ask an authorized administrator to manage this setup.</OperationalState></section>}
@@ -1059,7 +1061,6 @@ export default function Inventory360({
               ) : (
                 <DigitalTwinBuilder
                   data={twinData}
-                  departmentId={departmentId}
                   suiteApparatus={suite.apparatus}
                   preferredApparatusId={setupRigId || selectedApparatusId}
                   onApparatusSelected={setSetupRigId}
@@ -1126,7 +1127,6 @@ export default function Inventory360({
 
 function DigitalTwinBuilder({
   data,
-  departmentId,
   suiteApparatus,
   preferredApparatusId,
   onApparatusSelected,
@@ -1137,7 +1137,6 @@ function DigitalTwinBuilder({
   notify,
 }: {
   data: TwinData;
-  departmentId: string;
   suiteApparatus: SuiteApparatus[];
   preferredApparatusId: string;
   onApparatusSelected: (id: string) => void;
@@ -1201,8 +1200,10 @@ function DigitalTwinBuilder({
     item.id === effectiveApparatusId
   ));
   const photos = data.photos.filter((photo) => photo.apparatus_id === effectiveApparatusId);
-  const compartments = data.compartments.filter(item => item.apparatus_id === effectiveApparatusId
-    && !isChecklistLocation(departmentId, selectedApparatus?.name, item.label));
+  const rigLocations = data.compartments.filter(item => item.apparatus_id === effectiveApparatusId);
+  const compartments = rigLocations.filter(item => !item.checklist_only && !item.empty_placeholder);
+  const checklistName = (label: unknown) => rigLocations.some(item => item.checklist_only
+    && item.label.trim().toLowerCase() === String(label).trim().toLowerCase());
   const effectiveHotspotCompartmentId = (
     compartments.some((item) => item.id === hotspotCompartmentId)
       ? hotspotCompartmentId
@@ -1350,8 +1351,12 @@ function DigitalTwinBuilder({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const label = String(form.get("label") || "").trim();
-    if (isChecklistLocation(departmentId, selectedApparatus?.name, label)) {
+    if (checklistName(label)) {
       setError("That name is used for an inspection section. Enter a storage compartment name.");
+      return;
+    }
+    if (rigLocations.some(item => item.empty_placeholder && item.label.trim().toLowerCase() === label.toLowerCase())) {
+      setError("That name belongs to a hidden legacy location. Use a more specific compartment name.");
       return;
     }
     if (compartments.some(item => item.label.trim().toLowerCase() === label.toLowerCase())) {
@@ -1366,7 +1371,7 @@ function DigitalTwinBuilder({
         apparatusId: effectiveApparatusId,
         label,
         side: form.get("side"),
-        sortOrder: compartments.reduce((last, item) => Math.max(last, item.sort_order + 1), 0),
+        sortOrder: rigLocations.reduce((last, item) => Math.max(last, item.sort_order + 1), 0),
       });
       const compartment = record(result.compartment);
       const createdCompartmentId = text(compartment?.id, 80);
@@ -1387,7 +1392,7 @@ function DigitalTwinBuilder({
   async function updateCompartment(event: FormEvent<HTMLFormElement>, compartmentId: string) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    if (isChecklistLocation(departmentId, selectedApparatus?.name, form.get("label"))) {
+    if (checklistName(form.get("label"))) {
       setError("That name is used for an inspection section. Enter a storage compartment name.");
       return;
     }
@@ -1784,7 +1789,7 @@ function DigitalTwinBuilder({
         <form ref={photoFormRef} className="builder-form photo-upload-form" onSubmit={uploadPhoto}>
           {photoFile && <div className="apparatus-photo-draft" role="status">
             {photoPreview && <Image src={photoPreview} alt="Unsaved apparatus photo preview" width={480} height={270} unoptimized />}
-            <strong>Photo ready · not saved yet</strong><span>{titleCase(viewKey)} · {titleCase(doorState)}{photoCompartmentId ? ` · ${compartments.find(item => item.id === photoCompartmentId)?.label || 'Compartment'}` : ''}</span>
+            <strong>Photo ready · not saved yet</strong><span>{titleCase(viewKey)} · {titleCase(doorState)}{photoCompartmentId ? ` · ${rigLocations.find(item => item.id === photoCompartmentId)?.label || 'Compartment'}` : ''}</span>
             <button type="button" className="secondary" onClick={() => { setPhotoFile(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}>Discard photo</button>
           </div>}
           <label>
@@ -1815,7 +1820,8 @@ function DigitalTwinBuilder({
             Compartment
             <select value={photoCompartmentId} onChange={(event) => setPhotoCompartmentId(event.target.value)}>
               <option value="">Whole apparatus / exterior</option>
-              {compartments.map((item) => <option key={item.id} value={item.id}>{item.label} - {item.side}</option>)}
+              {rigLocations.filter(item => (!item.checklist_only && !item.empty_placeholder) || item.id === photoCompartmentId).map(item =>
+                <option key={item.id} value={item.id}>{item.label} - {item.side}</option>)}
             </select>
           </label>
           <label className="file-field">
@@ -1860,7 +1866,7 @@ function DigitalTwinBuilder({
               />
               <div>
                 <b>{photo.view_key} - {photo.door_state}</b>
-                <small>{photo.compartment_id ? compartments.find((item) => item.id === photo.compartment_id)?.label || "Saved compartment" : "Whole apparatus"} · Version {photo.version_number} - {photo.approval_status}</small>
+                <small>{photo.compartment_id ? rigLocations.find((item) => item.id === photo.compartment_id)?.label || "Saved compartment" : "Whole apparatus"} · Version {photo.version_number} - {photo.approval_status}</small>
                 <div className="photo-review-actions">
                 {photo.approval_status !== "approved" ? (
                   <button

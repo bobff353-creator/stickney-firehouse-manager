@@ -13,7 +13,7 @@ test("crew location requests default to the equipment apparatus and its configur
   assert.match(operations, /Compartment where item was found/);
   assert.match(operations, /Currently assigned/);
   assert.match(operations, /Submit wrong location for approval/);
-  assert.match(operations, /data\.compartments\.filter\(\(item\) => value\(item, "apparatus_id"\) === relocationApparatusId\)/);
+  assert.match(operations, /storageLocations\.filter\(\(item\) => value\(item, "apparatus_id"\) === relocationApparatusId\)/);
   assert.match(operations, /request_location_change/);
   assert.match(operations, /Wrong location reported · awaiting administrator review/);
 });
