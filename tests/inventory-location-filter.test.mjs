@@ -1,10 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inventoryLocationFilter} from '../app/inventory-location-filter.ts';
+import {inventoryAdminGroups,inventoryLocationFilter} from '../app/inventory-location-filter.ts';
 const locations=[{id:'cab',apparatus_id:'engine',label:'Cab'},{id:'rear',apparatus_id:'engine',label:'Rear'},{id:'other',apparatus_id:'ambulance',label:'Cab'}];
 const item=(id,location,parent=null,type='individual',rig='engine')=>({id,name:'Same name',apparatus_id:rig,compartment_id:location,parent_equipment_id:parent,item_type:type});
 const items=[item('bag','cab',null,'bag'),item('tool','cab','bag'),item('loose','cab'),item('box','rear',null,'toolbox'),item('wrench','rear','box'),item('foreign','other',null,'bag','ambulance'),item('orphan','gone'),item('unassigned',null),{...item('retired','cab',null,'kit'),retired_at:'2026-01-01'}];
 const run=(locationId='',containerId='',rigId='engine')=>inventoryLocationFilter(items,locations,'engine',{rigId,locationId,containerId});
+test('directory groups by saved parent before paging and keeps child searches in context', () => {
+ const children=[item('battery','cab','bag'),item('detector','cab','bag')];
+ const rows=[...children, ...Array.from({length:25},(_,i)=>item('loose'+i,'cab')),items[0]];
+ const groups=inventoryAdminGroups(rows,rows);
+ assert.equal(groups.length,26);
+ assert.equal(groups[0].item.id,'bag');
+ assert.deepEqual(groups[0].children,children);
+ const hits=inventoryAdminGroups([children[1]],rows);
+ assert.deepEqual(hits,[{item:items[0],children:[children[1]],total:2}]);
+ assert.equal(inventoryAdminGroups([items[0]],rows)[0].children.length,0);
+});
+test('unavailable or mismatched parents do not hide equipment or borrow names from other rigs', () => {
+ const loose=[item('a','cab','retired'),item('b','cab','foreign'),item('c','cab','box'),item('d','cab','gone')];
+ assert.deepEqual(inventoryAdminGroups(loose,[...items,...loose]).map(group=>group.item),loose);
+});
 test('location and container filters use saved IDs and preserve records with duplicate names',()=>{
  const before=structuredClone(items),result=run('cab','bag');
  assert.deepEqual(result.items.map(x=>x.id),['bag','tool']);assert.deepEqual(result.containers.map(x=>x.id),['bag']);assert.deepEqual(items,before);

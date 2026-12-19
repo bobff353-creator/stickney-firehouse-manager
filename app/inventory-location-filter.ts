@@ -2,6 +2,34 @@ type Row = Record<string, unknown>;
 const text = (value: unknown) => value == null ? '' : String(value);
 const containerTypes = new Set(['bag', 'kit', 'toolbox', 'container']);
 
+/** Group before paging. A search hit can bring its parent along for context,
+ * but never bring in siblings that did not match the filters. */
+export function inventoryAdminGroups<T extends Row>(matches: T[], rigItems: T[]) {
+  const byId = new Map(rigItems.filter(row => !row.retired_at).map(row => [text(row.id), row]));
+  const totals = new Map<string, number>();
+  const parentOf = (item: T) => {
+    if (!item.parent_equipment_id) return undefined;
+    const parent = byId.get(text(item.parent_equipment_id));
+    if (!parent || parent.parent_equipment_id || parent.apparatus_id !== item.apparatus_id ||
+        parent.compartment_id !== item.compartment_id) return undefined;
+    return parent;
+  };
+  for (const row of byId.values()) {
+    const parent = parentOf(row);
+    if (parent) totals.set(text(parent.id), (totals.get(text(parent.id)) ?? 0) + 1);
+  }
+  const groups = new Map<string, { item: T; children: T[]; total: number }>();
+  for (const row of matches) {
+    const parent = parentOf(row);
+    const item = parent ?? row;
+    const id = text(item.id);
+    const group = groups.get(id) ?? { item, children: [], total: totals.get(id) ?? 0 };
+    if (parent) group.children.push(row);
+    groups.set(id, group);
+  }
+  return [...groups.values()];
+}
+
 /** Scope choices by saved IDs, never by potentially duplicated display names. */
 export function inventoryLocationFilter<T extends Row>(equipment:T[], compartments:Row[], rigId:string, selection:{rigId:string;locationId:string;containerId:string}) {
   const items=equipment.filter(item=>text(item.apparatus_id)===rigId&&!item.retired_at);

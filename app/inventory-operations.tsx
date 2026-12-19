@@ -14,7 +14,7 @@ import { kitPouches, kitStatus } from "./inventory-kit-model";
 import InventoryContainerContents from "./inventory-container-contents";
 import { isInventoryContainer } from './inventory-container-picker';
 import InventoryGroupedChecklist from "./inventory-grouped-checklist";
-import { inventoryLocationFilter } from "./inventory-location-filter";
+import { inventoryAdminGroups, inventoryLocationFilter } from "./inventory-location-filter";
 import InventoryBulkReview from './inventory-bulk-review';
 import MeterCheckEditor, { MeterTemplateEditor } from './inventory-meter-check';
 import { meterTemplate, type MeterResponse } from './inventory-meter-model';
@@ -1361,9 +1361,16 @@ export default function InventoryOperations({
   );
   const setupItems = view === "builder" && builderTask === "items" ? setupLocationFilter.items.filter(item => {
     if (setupSection !== "equipment" && !showAllTemplateItems && !checklistParentIds.has(value(item, "id")) && !(Array.isArray(item.check_types) && item.check_types.includes(templateType))) return false;
-    if (setupQuery && ![item.name, item.barcode, item.compartment_label].some(field => String(field || "").toLowerCase().includes(setupQuery))) return false;
+    if (setupQuery) {
+      const parent = equipmentById.get(value(item, "parent_equipment_id"));
+      const parentName = parent && !parent.retired_at && !parent.parent_equipment_id &&
+        parent.apparatus_id === item.apparatus_id && parent.compartment_id === item.compartment_id ? parent.name : "";
+      if (![item.name, item.barcode, item.compartment_label, parentName].some(field => String(field || "").toLowerCase().includes(setupQuery))) return false;
+    }
     return !duplicatesOnly || selectedEquipment.some(other => other.id !== item.id && other.compartment_id === item.compartment_id && value(other, "name").trim().toLowerCase() === value(item, "name").trim().toLowerCase());
   }) : [];
+  const setupGroups = setupItems.length ? inventoryAdminGroups(setupItems, selectedEquipment) : [];
+  const expandContents = Boolean(setupQuery || duplicatesOnly || setupLocationFilter.containerId || setupSection === "checks");
   const selectedCompartments = data.compartments.filter((item) => value(item, "apparatus_id") === selectedApparatusId);
   const entryLocation = setupEntry.rig === selectedApparatusId && selectedCompartments.some(item => value(item, "id") === setupEntry.compartment)
     ? setupEntry.compartment : "";
@@ -2182,9 +2189,9 @@ export default function InventoryOperations({
           <label>Find an item<input type="search" value={setupSearch} onChange={event => { setSetupSearch(event.target.value); setSetupLimit(24); }} placeholder="Name, location, or barcode" /></label>
           <div className="inventory-location-filters">
             <label>Compartment / location<select value={setupLocationFilter.locationId} onChange={event=>{setSetupLocation({rigId:selectedApparatusId,locationId:event.target.value,containerId:''});setSetupLimit(24);}}><option value="">All compartments / locations</option>{setupLocationFilter.locations.map(location=><option key={location.id} value={location.id}>{location.label}</option>)}{setupLocationFilter.hasUnassigned&&<option value="unassigned">Location not assigned</option>}</select></label>
-            <label>Bag, kit or tool box<select value={setupLocationFilter.containerId} disabled={!setupLocationFilter.locationId} onChange={event=>{setSetupLocation({rigId:selectedApparatusId,locationId:setupLocationFilter.locationId,containerId:event.target.value});setSetupLimit(24);}}><option value="">{setupLocationFilter.locationId?'All items in this location':'Choose a compartment / location first'}</option><option value="loose">Not inside another item</option>{setupLocationFilter.containers.map(container=><option key={value(container,'id')} value={value(container,'id')}>{value(container,'name')} · {['bag','kit','toolbox','container'].includes(value(container,'item_type'))?formatStatus(container.item_type):'Contains items'}</option>)}</select></label>
+            <label>Bag, kit, case or toolbox<select value={setupLocationFilter.containerId} disabled={!setupLocationFilter.locationId} onChange={event=>{setSetupLocation({rigId:selectedApparatusId,locationId:setupLocationFilter.locationId,containerId:event.target.value});setSetupLimit(24);}}><option value="">{setupLocationFilter.locationId?'All items in this location':'Choose a compartment / location first'}</option><option value="loose">Not inside another item</option>{setupLocationFilter.containers.map(container=><option key={value(container,'id')} value={value(container,'id')}>{value(container,'name')} · {['bag','kit','toolbox','container'].includes(value(container,'item_type'))?formatStatus(container.item_type):'Contains items'}</option>)}</select></label>
           </div>
-          {setupLocationFilter.locationId&&<p className="ops-help">{setupLocationFilter.containers.length?'Choose a bag, kit or tool box to see that container and its contents.':'No bags, kits or tool boxes are saved in this location.'}</p>}
+          {setupLocationFilter.locationId&&<p className="ops-help">{setupLocationFilter.containers.length?'Choose a bag, kit, case or toolbox to see its contents.':'No bags, kits, cases or toolboxes are saved in this location.'}</p>}
           {setupLocationFilter.locations.some(location => location.id === setupLocationFilter.locationId) && setupSection !== "checks" && <button type="button" onClick={() => startSetupEntry(setupLocationFilter.locationId)}>Add item in this compartment</button>}
           <details className="inventory-admin-filters"><summary>Item filters</summary>
             {setupSection !== "equipment" && <label><input type="checkbox" checked={showAllTemplateItems} onChange={event => { setShowAllTemplateItems(event.target.checked); setSetupLimit(24); }} /> Include items from other checklists</label>}
@@ -2192,14 +2199,32 @@ export default function InventoryOperations({
           </details>
           <div className="inventory-filter-summary"><p role="status">{setupItems.length} {setupItems.length===1?'item':'items'} match</p><button type="button" onClick={()=>{setSetupLocation({rigId:selectedApparatusId,locationId:'',containerId:''});setSetupSearch('');setDuplicatesOnly(false);setShowAllTemplateItems(false);setSetupLimit(24);}}>Clear item filters</button></div>
           <div className="inventory-admin-item-list">
-            {setupItems.slice(0, setupLimit).map(item => <article key={value(item, "id")}>
+            {setupGroups.slice(0, setupLimit).map(({item, children, total}) => <article key={value(item, "id")}>
               <div><h3>{value(item, "name")}</h3><p>{value(item, "compartment_label") || "Location not assigned"} · Qty {value(item, "quantity_required") || "1"}</p></div>
               <button type="button" aria-label={`Edit ${value(item, "name")}`} onClick={() => openEquipmentEditor(item, setupSection === "checks" ? "checks" : "basics")}>Edit</button>
-              {isInventoryContainer(item,data.equipment) && <button type="button" aria-label={`Manage contents of ${value(item,'name')}`} onClick={()=>openEquipmentEditor(item,'contents')}>Add / manage contents</button>}
+              {isInventoryContainer(item,data.equipment) && <div className="setup-container-tools">
+                {children.length > 0 ? <details open={expandContents}>
+                  <summary>{children.length === total
+                    ? `${total} ${total === 1 ? "item" : "items"} inside`
+                    : `${children.length} of ${total} items shown`}</summary>
+                  <ul aria-label={`Inside ${value(item, "name")}`}>
+                    {children.map(child => {
+                      const pocket = kitPouches(item).find(p => p.id === child.kit_pouch_id);
+                      return <li key={value(child,"id")}>
+                        <div><strong>{value(child,"name")}</strong>
+                          <p>{pocket ? pocket.name + " · " : ""}Qty {value(child,"quantity_required") || "1"}</p>
+                        </div>
+                        <button type="button" aria-label={`Edit ${value(child,"name")}`} onClick={() => openEquipmentEditor(child, setupSection === "checks" ? "checks" : "basics")}>Edit</button>
+                      </li>;
+                    })}
+                  </ul>
+                </details> : <span>{total ? `${total} inside · hidden by filters` : "No items inside"}</span>}
+                <button type="button" aria-label={`Manage contents of ${value(item,'name')}`} onClick={()=>openEquipmentEditor(item,'contents')}>{total ? "Manage contents" : "Add contents"}</button>
+              </div>}
             </article>)}
           </div>
           {!setupItems.length && <p>No items match this rig and these filters.</p>}
-          {setupItems.length > setupLimit && <button type="button" onClick={() => setSetupLimit(limit => limit + 24)}>Show more items ({setupItems.length - setupLimit})</button>}
+          {setupGroups.length > setupLimit && <button type="button" onClick={() => setSetupLimit(limit => limit + 24)}>Show more items ({setupGroups.length - setupLimit})</button>}
         </section>
         </>
       ) : null}
