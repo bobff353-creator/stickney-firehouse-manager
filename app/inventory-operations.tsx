@@ -1,6 +1,6 @@
 "use client";
 import { announceFleetChange } from "./fleet-check-refresh";
-import { rigQueue, otherRigChecks, rigCheckLabels, rigReportsSavedToday, type CheckType, type RigJob } from "./inventory-rig-queue";
+import { dailyBeforeWeekly, rigQueue, otherRigChecks, rigCheckLabels, rigReportsSavedToday, type CheckType, type RigJob } from "./inventory-rig-queue";
 import {CrewBoard,VisualRig,Handoff,PrintLabel,RepairFollowup} from "./rig-workspace"
 import {Connectivity,ReadingRecovery} from "./rig-extras"
 import {board} from "./rig-workspace-model"
@@ -1205,7 +1205,19 @@ export default function InventoryOperations({
   const unsavedCheck = unsavedReadings || unsavedScba || unsavedMeters || unsavedVehicleReadings;
   useUnsavedWork(stockSetupDirty || setupEntryDirty || unsavedCheck || workOrderDirty || noticeSaveState === "unsaved" || noticeSaveState === "failed" || (equipmentDraft.dirty && equipmentDraft.id === value(editingEquipment || {},'id')), Boolean(busy) || noticeSaveState === "saving");
   const pendingItems = activeChecklistRows.filter((item) => value(item, "result") === "pending").length;
-  const submissionReview = inspectionReviewStatus(activeChecklistRows.length, pendingItems, unsavedCheck, Boolean(refreshError), Boolean(busy), canCheck);
+  const requiredDaily = dailyBeforeWeekly(data, activeCheck);
+  const dailyBlocked = Boolean(requiredDaily && !pendingItems && activeChecklistRows.length && !unsavedCheck && !refreshError && !busy && canCheck);
+  const submissionReview = dailyBlocked
+    ? { heading: "Finish today’s Daily check first", detail: "Your Weekly entries are saved. Return to Weekly after the Daily check is submitted." }
+    : inspectionReviewStatus(activeChecklistRows.length, pendingItems, unsavedCheck, Boolean(refreshError), Boolean(busy), canCheck);
+  const dailyActions = requiredDaily && activeCheck ? <>
+    {canCheck && onOpenUnit && <button type="button" className="ops-primary"
+      disabled={Boolean(busy) || unsavedCheck || Boolean(refreshError) || (!requiredDaily.activeId && !requiredDaily.configured)}
+      onClick={() => onOpenUnit(String(activeCheck.apparatus_id), "daily", requiredDaily.activeId || undefined)}>
+      {requiredDaily.activeId ? "Continue Daily check" : requiredDaily.configured ? "Start Daily check" : "Daily check needs setup"}
+    </button>}
+    <button type="button" disabled={Boolean(busy) || unsavedCheck} onClick={() => void load({ background: true, fresh: true })}>Refresh Daily status</button>
+  </> : null;
   const completedItems = activeChecklistRows.length - pendingItems;
   const checkProgress = activeChecklistRows.length ? Math.round((completedItems / activeChecklistRows.length) * 100) : 0;
   const groupJumpBag = ambulanceJumpBagChecklist(apparatusById.get(selectedApparatusId)?.name, activeCheckType);
@@ -1933,6 +1945,7 @@ export default function InventoryOperations({
                 <button type="button" onClick={()=>{setRecheck(null);setCheckResultFilter("all");}}>Show full checklist</button>
               </div>}
               {originalWeeklyItems > 0 && <div className="inspection-menu-note" role="note" aria-label="Earlier weekly checklist"><strong>This open check uses an earlier checklist</strong><p>{originalWeeklyItems} original {originalWeeklyItems === 1 ? "item is" : "items are"} no longer assigned to the weekly template. Saved results and pending entries have been preserved.</p>{canSetup&&canCheck&&<details><summary>Replace with the current mechanical checklist</summary><p>Archive all {activeItems.length} original entries, including {completedItems} saved results, as a read-only unfinished record in Reports &amp; approvals. Open a new check with every result unanswered. The original is kept; it is not submitted or approved.</p><form key={activeCheckId} className="ops-form" onSubmit={event=>{event.preventDefault();void restartWeekly(activeCheck,String(new FormData(event.currentTarget).get('reason')||''));}}><label>Reason for replacing this check<textarea name="reason" required maxLength={2000} rows={3} defaultValue="Weekly checklist changed to mechanical condition, functional testing and maintenance. Preserve the earlier unfinished check and its results in history; keep carried inventory in separate checks."/></label><button type="submit" className="ops-primary" disabled={Boolean(busy)||unsavedCheck}>Archive original &amp; start mechanical check</button>{unsavedCheck&&<p>Save or discard unsaved item entries before replacing this check.</p>}</form></details>}</div>}
+              {requiredDaily && currentSection !== "review" && <p className="inspection-menu-note" role="note">You can save Weekly entries now. Finish today’s Daily check for this rig before submitting Weekly.</p>}
               <section className="check-progress-summary crew-check-progress" aria-label="Inspection progress">
                 <span className="rig-check-symbol"><InventoryWorkIcon name="check" /></span>
                 <div className="crew-progress-count">
@@ -2036,10 +2049,12 @@ export default function InventoryOperations({
               <div className="check-completion-bar" id="check-completion">
                 <div className="check-review-summary" aria-label="Submission review"><span>{value(selectedApparatus || {}, "name")} · {formatStatus(activeCheck.check_type)}</span><span>{completedItems} of {activeChecklistRows.length} saved</span><span>{activeChecklistRows.filter(item => ["failed", "missing", "damaged"].includes(value(item, "result"))).length} results with issues</span></div>
                 <div role={activeChecklistRows.length === 0 ? "alert" : "status"}><strong>{submissionReview.heading}</strong><small>{submissionReview.detail}</small></div>
-                <p>Next: administrators review the saved report in Reports &amp; approvals. Submission does not change Fleet status or prove a repair is complete. Contact the officer separately about urgent problems.</p>
+                {requiredDaily ? <p>Contact the officer separately about urgent problems.</p> : <p>Next: administrators review the saved report in Reports &amp; approvals. Submission does not change Fleet status or prove a repair is complete. Contact the officer separately about urgent problems.</p>}
                 {pendingItems > 0 && <button type="button" onClick={() => changeCheckSection(initialCheckSection(checkSections))}>Show remaining items ↑</button>}
                 {!canCheck && <span role="status">Check permission is required to record or submit results.</span>}
-                <button className="ops-primary" disabled={!canSubmitInspection(activeChecklistRows.length, pendingItems, unsavedCheck || Boolean(refreshError), Boolean(busy), canCheck)} onClick={() => { if (canSubmitInspection(activeChecklistRows.length, pendingItems, unsavedCheck || Boolean(refreshError), Boolean(busy), canCheck)) void action("complete", { action: "complete_check", checkId: value(activeCheck, "id") }); }}>Submit {formatStatus(activeCheck.check_type)} check</button>
+                {requiredDaily ? dailyActions : (
+                  <button className="ops-primary" disabled={!canSubmitInspection(activeChecklistRows.length, pendingItems, unsavedCheck || Boolean(refreshError), Boolean(busy), canCheck)} onClick={() => { if (canSubmitInspection(activeChecklistRows.length, pendingItems, unsavedCheck || Boolean(refreshError), Boolean(busy), canCheck)) void action("complete", { action: "complete_check", checkId: value(activeCheck, "id") }); }}>Submit {formatStatus(activeCheck.check_type)} check</button>
+                )}
               </div>
               </div>
               {(pendingItems > 0 || currentSection === "review") && <InventoryCheckJourney footer sections={checkSections} current={currentSection} onChange={changeCheckSection} busy={Boolean(busy)} />}
@@ -2238,7 +2253,9 @@ export default function InventoryOperations({
             ) : activeCheck ? (
               <div className="check-worklist">
                 <InventoryGroupedChecklist key={activeCheckId} items={activeItems} equipment={data.equipment} renderItem={item=>renderActiveItem(item)}/>
-                <button className="ops-primary" disabled={!canSubmitInspection(activeChecklistRows.length, pendingItems, unsavedCheck || Boolean(refreshError), Boolean(busy), canCheck)} onClick={() => void action("complete", { action: "complete_check", checkId: value(activeCheck, "id") })}>Submit apparatus check for approval</button>
+                {requiredDaily ? <div className="inspection-menu-note"><p>Finish today’s Daily check for this rig before submitting Weekly.</p>{dailyActions}</div> : (
+                  <button className="ops-primary" disabled={!canSubmitInspection(activeChecklistRows.length, pendingItems, unsavedCheck || Boolean(refreshError), Boolean(busy), canCheck)} onClick={() => void action("complete", { action: "complete_check", checkId: value(activeCheck, "id") })}>Submit apparatus check for approval</button>
+                )}
               </div>
             ) : (
               <form className="ops-form" onSubmit={(event) => {

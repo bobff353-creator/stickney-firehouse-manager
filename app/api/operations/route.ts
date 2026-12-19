@@ -1246,6 +1246,7 @@ export async function POST(request: Request) {
     if (action === "complete_check") {
       const checkId = clean(body.checkId, 80);
       const { data: completed, error } = await supabase.rpc("inventory_complete_check_atomic", { p_department_id: departmentId, p_check_id: checkId });
+      if (error?.code === "P1201") return privateJson({ error: "Finish today’s Daily check for this rig before submitting Weekly. Your saved Weekly entries are still available." }, 409);
       if (error) throw error;
       return privateJson(completed);
     }

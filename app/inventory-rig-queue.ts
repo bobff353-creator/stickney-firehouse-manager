@@ -100,6 +100,11 @@ export function rigQueue(data: QueueRecords, apparatusId: string, now = new Date
   return { due, unfinished, exempt };
 }
 
+export function dailyBeforeWeekly(data: QueueRecords, check: Row | undefined, now = new Date()) {
+  if (check?.check_type !== "weekly" || check.status !== "in_progress" || !check.apparatus_id) return undefined;
+  return rigQueue(data, String(check.apparatus_id), now).due.find(job => job.type === "daily");
+}
+
 export function otherRigChecks(data: QueueRecords, apparatusId: string, now = new Date()): RigJob[] {
   const rig = data.apparatus.find(row => row.id === apparatusId);
   if (!rig) return [];
