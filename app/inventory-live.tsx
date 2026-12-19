@@ -4,13 +4,13 @@ import Image from "next/image";
 import Link from "next/link";
 import PortalModuleMenu from "./components/PortalModuleMenu";
 import InventoryOperations from "./inventory-operations";
-import { ApparatusSetupHeading, ApparatusSetupNavigation, type ApparatusSetupArea } from "./inventory-admin-navigation";
+import { ApparatusSetupNavigation, type ApparatusSetupArea } from "./inventory-admin-navigation";
 import {RigIdentifiers} from "./rig-setup"
 import InventoryWorkspaceNavigation from "./inventory-workspace-navigation";
 import { inventoryWorkspaceUrl, type InventoryWorkspaceView } from "./inventory-workspace-model";
 import TaskQueueReturn from './task-queue-return';
 import { WorkspaceViewMemory } from "./workspace-view-state";
-import { confirmLeavingWork } from "./use-unsaved-work";
+import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import { RequiredConfirmation } from './required-confirmation';
 import InventoryVinProfile from "./inventory-vin-profile";
 import InventoryCapture from './inventory-capture';
@@ -426,6 +426,13 @@ export default function Inventory360({
   const [scanRequest, setScanRequest] = useState(0);
   const [setupRigId, setSetupRigId] = useState(initialApparatusId);
   const [setupWorkspace, setSetupWorkspace] = useState<ApparatusSetupArea>("apparatus");
+  const [setupCompartment, setSetupCompartment] = useState("");
+  function openSetup(area: ApparatusSetupArea, compartmentId = "") {
+    if (area === setupWorkspace || !confirmLeavingWork()) return;
+    setSetupCompartment(compartmentId);
+    setSetupWorkspace(area);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
   const workspaceHeadingRef = useRef<HTMLElement>(null);
   const previousView = useRef(view);
   useEffect(() => {
@@ -1011,11 +1018,8 @@ export default function Inventory360({
       {view === "setup" && canSetup ? (
         <section className="setup-page">
           <div className="apparatus-admin-layout">
-            <ApparatusSetupNavigation current={setupWorkspace} canManageRepairs={canManageRepairs} onSelect={area => {
-              if (area !== setupWorkspace && confirmLeavingWork()) setSetupWorkspace(area);
-            }} />
+            <ApparatusSetupNavigation current={setupWorkspace} canManageRepairs={canManageRepairs} onSelect={openSetup} />
             <div className="apparatus-admin-panel">
-              <ApparatusSetupHeading area={setupWorkspace}/>
               {setupWorkspace === "apparatus" && (twinState === "loading" ? (
                 <OperationalState title="Checking Inventory storage" kind="loading">
                   Verifying the department&apos;s digital-twin database and media bindings.
@@ -1031,6 +1035,8 @@ export default function Inventory360({
                   suiteApparatus={suite.apparatus}
                   preferredApparatusId={setupRigId || selectedApparatusId}
                   onApparatusSelected={setSetupRigId}
+                  onViewEquipment={id => openSetup("equipment", id)}
+                  returnToCompartments={Boolean(setupCompartment)}
                   onReload={loadTwin}
                   onFleetReload={loadSuite}
                   notify={showToast}
@@ -1040,15 +1046,16 @@ export default function Inventory360({
                 <InventoryOperations key={setupWorkspace} adminWorkspace
                   view={setupWorkspace === "repairs" || setupWorkspace === "maintenance" ? "service" : setupWorkspace === "stock" ? "stock" : setupWorkspace === "air" ? "air" : "builder"}
                   setupSection={setupWorkspace === "equipment" || setupWorkspace === "checks" || setupWorkspace === "settings" ? setupWorkspace : undefined}
+                  initialSetupCompartment={setupWorkspace === "equipment" ? setupCompartment : ""}
                   maintenanceMode={setupWorkspace === "maintenance"}
                   initialApparatusId={setupRigId || selectedApparatusId}
                   onOpenUnit={setupWorkspace === "air" ? openRigCheck : undefined}
                   onRigSelected={setSetupRigId}
                   onRecords={receiveOperations}
-                  onSetup={() => { if (confirmLeavingWork()) setSetupWorkspace(setupWorkspace === "maintenance" ? "equipment" : "apparatus"); }}
-                  onAir={() => { if (confirmLeavingWork()) setSetupWorkspace("air"); }}
-                  onMaintenance={() => { if (confirmLeavingWork()) setSetupWorkspace("maintenance"); }}
-                  onRepairs={() => { if (confirmLeavingWork()) setSetupWorkspace("repairs"); }}
+                  onSetup={() => openSetup(setupWorkspace === "maintenance" ? "equipment" : "apparatus", setupWorkspace === "equipment" ? setupCompartment : "")}
+                  onAir={() => openSetup("air")}
+                  onMaintenance={() => openSetup("maintenance")}
+                  onRepairs={() => openSetup("repairs")}
                   canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup}
                 />
               )}
@@ -1090,6 +1097,8 @@ function DigitalTwinBuilder({
   suiteApparatus,
   preferredApparatusId,
   onApparatusSelected,
+  onViewEquipment,
+  returnToCompartments,
   onReload,
   onFleetReload,
   notify,
@@ -1098,6 +1107,8 @@ function DigitalTwinBuilder({
   suiteApparatus: SuiteApparatus[];
   preferredApparatusId: string;
   onApparatusSelected: (id: string) => void;
+  onViewEquipment: (id: string) => void;
+  returnToCompartments: boolean;
   onReload: (apparatusId?: string, signal?: AbortSignal) => Promise<void>;
   onFleetReload: () => Promise<void>;
   notify: (message: string) => void;
@@ -1118,7 +1129,7 @@ function DigitalTwinBuilder({
     yBasisPoints: number;
   } | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [builderStep, setBuilderStep] = useState<"identity" | "compartments" | "photos" | "hotspots">("identity");
+  const [builderStep, setBuilderStep] = useState<"identity" | "compartments" | "photos" | "hotspots">(returnToCompartments ? "compartments" : "identity");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoFormRef = useRef<HTMLFormElement>(null);
   useEffect(() => () => { if (photoDraft) URL.revokeObjectURL(photoDraft.preview); }, [photoDraft]);
@@ -1142,6 +1153,10 @@ function DigitalTwinBuilder({
     };
   }, [effectiveApparatusId, loadingLocations, onReload]);
   const photoFile = photoDraft?.apparatusId === effectiveApparatusId ? photoDraft.file : null;
+  const [newCompartmentDirty, setNewCompartmentDirty] = useState(false);
+  const [statusDirty, setStatusDirty] = useState(false);
+  const [weeklyDirty, setWeeklyDirty] = useState(false);
+  useUnsavedWork(Boolean(photoFile || pendingHotspot || editingCompartmentId || newCompartmentDirty || statusDirty || weeklyDirty), Boolean(busy));
   const photoPreview = photoFile ? photoDraft?.preview : '';
   function setPhotoFile(file: File | null) {
     setPhotoDraft(file ? { file, preview: URL.createObjectURL(file), apparatusId: effectiveApparatusId } : null);
@@ -1246,6 +1261,7 @@ function DigitalTwinBuilder({
         onReload(effectiveApparatusId),
         onFleetReload(),
       ]);
+      setStatusDirty(false);
       notify("Fleet status updated.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Fleet status could not be updated.");
@@ -1267,6 +1283,7 @@ function DigitalTwinBuilder({
         weeklyDueDay: form.get("weeklyDueDay"),
       });
       await onReload(effectiveApparatusId);
+      setWeeklyDirty(false);
       notify("Weekly check due day updated.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Weekly check due day could not be updated.");
@@ -1278,7 +1295,7 @@ function DigitalTwinBuilder({
   async function createCompartment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!effectiveApparatusId) {
-      setError("Save the apparatus in Step 1 before adding a compartment.");
+      setError("Save the apparatus under Details before adding a compartment.");
       window.document.getElementById("apparatus-name")?.focus();
       return;
     }
@@ -1307,6 +1324,7 @@ function DigitalTwinBuilder({
       }
       await onReload(effectiveApparatusId);
       formElement.reset();
+      setNewCompartmentDirty(false);
       notify("Compartment created with a stable ID.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Compartment could not be created.");
@@ -1396,7 +1414,7 @@ function DigitalTwinBuilder({
 
   async function openCamera(nextViewKey?: string, nextDoorState?: string, nextCompartmentId?: string) {
     if (!effectiveApparatusId) {
-      setError("Save the apparatus in Step 1 before taking photographs.");
+      setError("Save the apparatus under Details before taking photographs.");
       window.document.getElementById("apparatus-name")?.focus();
       return;
     }
@@ -1477,38 +1495,24 @@ function DigitalTwinBuilder({
 
   return (
     <div className="builder-live">
-      <div className="capture-head">
-        <div>
-          <span>APPARATUS ADMINISTRATION</span>
-          <h2>
-            {effectiveApparatusId
-              ? `${selectedApparatus?.name || "Apparatus"} · details & locations`
-              : "Add the first department apparatus"}
-          </h2>
-        </div>
-        <div className="builder-status-pills">
-          {selectedApparatus ? (
-            <StatePill tone={statusTone(selectedApparatus.status)}>
-              Fleet: {titleCase(selectedApparatus.status)}
-            </StatePill>
-          ) : null}
-          <StatePill tone="success">DURABLE STORAGE READY</StatePill>
-        </div>
-      </div>
       {error ? (
         <div className="builder-error" role="alert">
           {error}<button onClick={() => setError("")}>Dismiss</button>
         </div>
       ) : null}
 
-      {data.apparatus.length > 0 ? (
+      <div className="setup-rig-bar">
+        {data.apparatus.length > 0 ? (
           <label className="builder-apparatus-picker">
             Working apparatus
             <select
               value={effectiveApparatusId}
               disabled={Boolean(busy)}
               onChange={(event) => {
-                if (photoFile && !window.confirm('Discard the unsaved photo and switch apparatus?')) return;
+                if (!confirmLeavingWork()) return;
+                setNewCompartmentDirty(false);
+                setStatusDirty(false);
+                setWeeklyDirty(false);
                 onApparatusSelected(event.target.value);
                 setPhotoFile(null); setCameraOpen(false); setPhotoCompartmentId('');
                 setHotspotCompartmentId("");
@@ -1520,28 +1524,24 @@ function DigitalTwinBuilder({
             >
               {data.apparatus.map((unit) => (
                 <option key={unit.id} value={unit.id}>
-                  {unit.name} - {titleCase(unit.status)}
+                  {unit.name}
                 </option>
               ))}
             </select>
           </label>
-      ) : null}
-
-      <nav className="builder-section-nav" aria-label="Apparatus configuration steps">
+        ) : <h2>Add an apparatus</h2>}
+      <nav className="builder-section-nav" aria-label="Apparatus details and locations">
         {([
-          ["identity", "Apparatus", selectedApparatus ? selectedApparatus.name : "Add unit"],
+          ["identity", "Details", selectedApparatus ? titleCase(selectedApparatus.status) : "Add unit"],
           ["compartments", "Compartments", loadingLocations ? "Loading…" : `${compartments.length} saved`],
           ["photos", "Photos", loadingLocations ? "Loading…" : `${captured} of ${requiredPhotoViews.length}`],
           ["hotspots", "Hotspots", loadingLocations ? "Loading…" : `${hotspotCount} mapped`],
-        ] as const).map(([id, label, detail], index) => <button key={id} type="button" className={builderStep === id ? "active" : ""} aria-current={builderStep === id ? "step" : undefined} onClick={() => setBuilderStep(id)}><span>{index + 1}</span><b>{label}</b><small>{detail}</small></button>)}
+        ] as const).map(([id, label, detail]) => <button key={id} type="button" className={builderStep === id ? "active" : ""} aria-current={builderStep === id ? "step" : undefined} onClick={() => setBuilderStep(id)}><b>{label}</b><small>{detail}</small></button>)}
       </nav>
 
+      </div>
       <section className="builder-section" hidden={builderStep !== "identity"}>
-        <div>
-          <span className="eyebrow">1 - APPARATUS IDENTITY</span>
-          <h3>Add and manage department apparatus</h3>
-          <p>Only real department apparatus entered here will be displayed. Operational status always comes from Fleet.</p>
-        </div>
+        <h2>{selectedApparatus ? selectedApparatus.name + " · Status & schedule" : "Apparatus details"}</h2>
         {selectedApparatus ? (
           <div className="builder-fleet-settings">
           <form className="builder-form fleet-status-form" onSubmit={updateFleetStatus}>
@@ -1550,6 +1550,8 @@ function DigitalTwinBuilder({
               <select
                 key={`${selectedApparatus.id}-${selectedApparatus.status}`}
                 name="status"
+                disabled={Boolean(busy)}
+                onChange={event => setStatusDirty(event.target.value !== selectedApparatus.status)}
                 defaultValue={selectedApparatus.status}
               >
                 <option value="in_service">In Service</option>
@@ -1557,7 +1559,7 @@ function DigitalTwinBuilder({
                 {/trailer/i.test(selectedApparatus.asset_type) ? <option value="deployed">Deployed</option> : <option value="impaired">Impaired</option>}
               </select>
             </label>
-            <button className="primary" disabled={busy === "fleet-status"}>
+            <button className="primary" disabled={Boolean(busy)}>
               {busy === "fleet-status" ? "Saving..." : "Save Fleet status"}
             </button>
           </form>
@@ -1568,8 +1570,9 @@ function DigitalTwinBuilder({
               <select
                 key={`${selectedApparatus.id}-${selectedApparatus.weekly_due_day ?? "none"}`}
                 name="weeklyDueDay"
+                onChange={event => setWeeklyDirty(event.target.value !== String(selectedApparatus.weekly_due_day ?? ""))}
                 defaultValue={selectedApparatus.weekly_due_day ?? ""}
-                disabled={normalize(selectedApparatus.status) === "outofservice"}
+                disabled={Boolean(busy) || normalize(selectedApparatus.status) === "outofservice"}
               >
                 <option value="">No weekly check scheduled</option>
                 <option value="0">Sunday</option>
@@ -1580,11 +1583,11 @@ function DigitalTwinBuilder({
                 <option value="5">Friday</option>
                 <option value="6">Saturday</option>
               </select>
-              <small>{normalize(selectedApparatus.status) === "outofservice" ? "Not needed while this apparatus is Out of Service." : "The weekly check appears in Duties and Live Operations on this day."}</small>
             </label>
-            <button className="primary" disabled={busy === "weekly-due-day" || normalize(selectedApparatus.status) === "outofservice"}>
+            <button className="primary" disabled={Boolean(busy) || normalize(selectedApparatus.status) === "outofservice"}>
               {busy === "weekly-due-day" ? "Saving..." : "Save weekly due day"}
             </button>
+            <small>{normalize(selectedApparatus.status) === "outofservice" ? "Not needed while this apparatus is Out of Service." : "The weekly check appears in Duties and Live Operations on this day."}</small>
           </form>
           </div>
         ) : null}
@@ -1625,30 +1628,28 @@ function DigitalTwinBuilder({
               {busy === "apparatus" ? "Saving..." : "Save apparatus"}
             </button>
           </form>
-        ) : (
-          <p>Every department apparatus has an Inventory record.</p>
-        )}
+        ) : null}
         {selectedApparatus&&<RigIdentifiers key={effectiveApparatusId} id={effectiveApparatusId} base={(selectedApparatus as unknown as {rig_references?:Record<string,string>}).rig_references||{}}/>}
-        {selectedApparatus ? <InventoryVinProfile
+        {selectedApparatus ? <details className="setup-vin" key={`vin-${effectiveApparatusId}`}><summary>VIN, specifications &amp; service information</summary><InventoryVinProfile
           apparatus={selectedApparatus}
           onReload={() => onReload(effectiveApparatusId)}
           notify={notify}
-        /> : null}
+        /></details> : null}
       </section>
 
       <section className="builder-section" hidden={builderStep !== "compartments"}>
         <div>
-          <span className="eyebrow">2 - COMPARTMENTS</span>
-          <h3>Inventory compartments</h3>
-          <p>These are the saved locations used by this rig’s inventory. Add a compartment when the rig needs a new storage location.</p>
+          <h2>{selectedApparatus?.name} · Compartments</h2>
           {!effectiveApparatusId ? (
             <p className="builder-prerequisite" role="status">
-              Save the apparatus in Step 1 first. Every compartment must be attached to a saved unit.
+              Save the apparatus under Details first. Every compartment must be attached to a saved unit.
             </p>
           ) : null}
         </div>
-        <form className="builder-form" onSubmit={createCompartment}>
-          <label>Compartment ID / label<input name="label" required placeholder="Compartment label" /></label>
+        <details className="setup-add-location">
+          <summary>Add compartment</summary>
+        <form key={effectiveApparatusId} className="builder-form setup-new-location" onChange={() => setNewCompartmentDirty(true)} onSubmit={createCompartment}>
+          <label>New compartment<input name="label" required placeholder="Compartment label" /></label>
           <label>
             Side
             <select name="side">
@@ -1666,7 +1667,7 @@ function DigitalTwinBuilder({
             onClick={(event) => {
               if (effectiveApparatusId) return;
               event.preventDefault();
-              setError("Save the apparatus in Step 1 before adding a compartment.");
+              setError("Save the apparatus under Details before adding a compartment.");
               window.document.getElementById("apparatus-name")?.focus();
             }}
           >
@@ -1677,6 +1678,7 @@ function DigitalTwinBuilder({
                 : "Save apparatus first"}
           </button>
         </form>
+        </details>
         <div className="compartment-manager" aria-label="Saved compartments">
           {loadingLocations ? <p role="status">Loading saved compartments…</p> : compartments.length ? compartments.map((item) => {
             const compartmentPhotos = photos.filter((photo) => photo.compartment_id === item.id);
@@ -1690,7 +1692,12 @@ function DigitalTwinBuilder({
                 <label>Order<input name="sortOrder" type="number" min="0" defaultValue={item.sort_order} /></label>
                 <div><button className="primary" disabled={busy === `compartment-${item.id}`}>{busy === `compartment-${item.id}` ? "Saving..." : "Save changes"}</button><button type="button" className="secondary" onClick={() => setEditingCompartmentId("")}>Cancel</button></div>
               </form> : <>
-                <header><div><strong>{item.label}</strong><span>{titleCase(item.side)} · {[closedPhoto,openPhoto].filter(Boolean).length} of 2 required photos</span></div><b className={closedPhoto && openPhoto ? "complete" : "incomplete"}>{closedPhoto && openPhoto ? "PHOTO SET COMPLETE" : "PHOTOS NEEDED"}</b></header>
+                <header>
+                  <div><strong>{item.label}</strong><span>{titleCase(item.side)} · {[closedPhoto,openPhoto].filter(Boolean).length} of 2 required photos</span></div>
+                  <button type="button" className="setup-view-items" aria-label={`View equipment in ${item.label}`} onClick={() => onViewEquipment(item.id)}>View equipment <InventoryWorkIcon name="next" /></button>
+                </header>
+                <details className="setup-location-options">
+                  <summary>Photos &amp; settings</summary>
                 <div className="compartment-photo-pair">
                   {([{"state":"closed","label":"Closed","photo":closedPhoto},{"state":"open","label":"Open","photo":openPhoto}] as const).map((slot) => <div className={slot.photo ? "saved" : "required"} key={slot.state}>
                     {slot.photo ? <Image src={slot.photo.url} alt={`${item.label} ${slot.label.toLowerCase()}`} width={240} height={150} unoptimized /> : <span>PHOTO REQUIRED</span>}
@@ -1698,7 +1705,8 @@ function DigitalTwinBuilder({
                     <button type="button" onClick={() => void openCamera("interior", slot.state, item.id)}>{slot.photo ? `Replace ${slot.label.toLowerCase()} photo` : `Take ${slot.label.toLowerCase()} photo`}</button>
                   </div>)}
                 </div>
-                <div className="compartment-actions"><button type="button" onClick={() => setEditingCompartmentId(item.id)}>Edit compartment</button><button type="button" className="danger" onClick={() => void deleteCompartment(item)} disabled={busy === `compartment-${item.id}`}>Delete compartment</button></div>
+                <div className="compartment-actions"><button type="button" disabled={Boolean(busy || editingCompartmentId)} onClick={() => setEditingCompartmentId(item.id)}>Edit compartment</button><button type="button" className="danger" onClick={() => void deleteCompartment(item)} disabled={busy === `compartment-${item.id}`}>Delete compartment</button></div>
+                </details>
               </>}
             </article>;
           }) : <em>No compartments configured.</em>}
@@ -1707,7 +1715,6 @@ function DigitalTwinBuilder({
 
       <section className="builder-section" hidden={builderStep !== "photos"}>
         <div>
-          <span className="eyebrow">3 - PHOTO CAPTURE</span>
           <h3>Capture matching closed and open views</h3>
           <p>On a phone or iPad, this opens the rear camera. Originals are preserved; replacements create a new version.</p>
         </div>
@@ -1831,7 +1838,6 @@ function DigitalTwinBuilder({
 
       <section className="builder-section" hidden={builderStep !== "hotspots"}>
         <div>
-          <span className="eyebrow">4 - HOTSPOTS</span>
           <h3>Connect a photograph to a saved compartment</h3>
           <p>Select an approved photo and compartment, then tap the storage area.</p>
         </div>

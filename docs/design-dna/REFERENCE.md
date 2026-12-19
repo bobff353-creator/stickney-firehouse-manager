@@ -73,3 +73,24 @@ At 320, 390, 820 and 1388 CSS px in light and dark mode, the largest relative
 position or size difference was 0 px. Text and surface colors matched, with
 no horizontal overflow. This covers the summary component in isolation.
 Recheck the actual screen whenever its UI changes.
+
+## Decision, December 18, 2026 — Apparatus setup
+
+Use one navigation rail and a full-width setup panel. This supersedes the
+second setup sidebar and stacked introductory cards. First Due's unit
+overview paired counts with expandable sections. Vector Check It used task
+tabs over one list. Their table headers measured 44 and 45 CSS px high,
+respectively. Stickney keeps its own crew palette and touch targets.
+Use a divider and selected underline for navigation, then a 12 px radius
+card for the active form. Switch to native task selection on narrow screens.
+Keep the current rig and open a compartment by saved ID. Keep photo counts
+visible even while the individual photo controls are collapsed.
+
+In the fictional Chromium fixture at 1180 × 721 the work panel grew from
+618 to 892 CSS px and the status field from 84 to 419 px. The header now
+clears the fixed rail. At 390 × 850 the equipment search input moved from
+972 to 681 px from the top during the layout iterations. Verified the rig,
+compartments, equipment and checklist views with no page overflow at 320,
+390, 820, 1100, 1180 and 1388 px in both themes. These are emulated sizes.
+Run `node scripts/audit-apparatus-setup.mjs` for the main navigation,
+filtering and draft protection checks on fictional records.

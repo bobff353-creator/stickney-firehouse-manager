@@ -1,53 +1,264 @@
-.inventory-app-shell .apparatus-admin-layout {
-  display: grid;
-  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
-  gap: 1rem;
-  align-items: start;
+/* One shared workspace to the right of the crew navigation. */
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow.inventory-admin-flow:has(> .setup-page) {
+  --setup-gutter: 24px;
+  --setup-divider: 1px solid var(--crew-line);
+
+  & > :is(.setup-page, .inventory-command-header) {
+    width: 100%;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0 var(--setup-gutter);
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    min-height: 0;
+  }
+  & > .inventory-command-header .crew-due-title {
+    align-items: center;
+    padding: 16px 0;
+    gap: 8px;
+  }
+  & .crew-due-title > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  & .crew-due-title h1 { font-size: clamp(22px, 3vw, 30px); margin: 0; }
+  & .crew-due-title .rig-check-back { margin: 0; }
+  @media (min-width: 1100px) {
+    & > :is(.inventory-command-header, .setup-page) {
+      width: calc(100% - 240px);
+      margin-left: 240px;
+    }
+  }
+  @media (max-width: 760px) {
+    --setup-gutter: 14px;
+    & .crew-due-title > div { gap: 0; }
+    & > .inventory-command-header .crew-due-title { padding: 4px 0 12px; }
+  }
+
+  & .apparatus-admin-layout { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; }
+  & .apparatus-admin-menu {
+    display: flex;
+    align-items: stretch;
+    background: var(--crew-card);
+    border: var(--setup-divider);
+    border-radius: 12px;
+    padding: 0 6px;
+  }
+  & .apparatus-admin-picker { display: none; }
+  & .apparatus-admin-menu :is(button,summary) {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 0;
+    border-radius: 0;
+    min-height: 52px;
+    padding: 8px 10px;
+    background: transparent;
+    color: var(--crew-muted);
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.3;
+    cursor: pointer;
+    text-align: center;
+  }
+  & .apparatus-admin-menu svg { flex: none; }
+  & .apparatus-admin-menu > button { flex: 1 1 auto; }
+  & .apparatus-admin-menu :is(button,summary):hover { background: var(--crew-soft); }
+  & .apparatus-admin-menu :is([aria-current=page], .selected) {
+    color: var(--crew-ink);
+    box-shadow: inset 0 -3px var(--crew-red);
+    font-weight: 750;
+  }
+  & .setup-more { position: relative; min-width: 0; flex: 0 1 auto; }
+  & .setup-more summary { height: 100%; list-style: none; }
+  & .setup-more summary::-webkit-details-marker { display: none; }
+  & .setup-more summary svg { transform: rotate(90deg); }
+  & .setup-more[open] summary svg { transform: rotate(-90deg); }
+  & .setup-more > div {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 34;
+    width: 248px;
+    background: var(--crew-card);
+    border: var(--setup-divider);
+    border-radius: 10px;
+    padding: 6px;
+    box-shadow: 0 8px 20px #10192924;
+  }
+  & .setup-more button { width: 100%; justify-content: start; min-height: 44px; }
+  & .setup-page :is(button,summary,select,input):focus-visible { outline: 3px solid var(--crew-icon); outline-offset: 2px; }
+  @media (max-width: 800px) {
+    & .apparatus-admin-menu { display: block; border: 0; padding: 0; background: none; }
+    & .apparatus-admin-menu > :is(button,details) { display: none; }
+    & .apparatus-admin-picker { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 10px; font-size: 14px; font-weight: 700; }
+    & .apparatus-admin-picker select { width: 100%; }
+  }
+
+  & .apparatus-admin-panel, & .apparatus-admin-panel > .inventory-ops { min-width: 0; }
+  & .builder-live { grid-template-columns: minmax(0,1fr); background: transparent; padding: 0; gap: 14px; }
+  & .setup-rig-bar { display: grid; grid-template-columns: minmax(0,1fr); align-items: end; gap: 12px; }
+  & .builder-apparatus-picker {
+    margin: 0;
+    gap: 6px;
+    background: transparent;
+    padding: 0;
+    border: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color-scheme: light dark;
+  }
+  & .builder-apparatus-picker select { width: 100%; font-weight: 650; color-scheme: light dark; }
+  & .builder-apparatus-picker option { background: var(--crew-card); color: var(--crew-ink); }
+  & .builder-section-nav {
+    position: static;
+    background: transparent;
+    border: 0;
+    grid-template-columns: repeat(4,minmax(0,1fr));
+    gap: 8px;
+    padding: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  & .builder-section-nav button {
+    grid-template-columns: minmax(0,1fr);
+    padding: 9px 6px;
+    font-size: 14px;
+    gap: 3px;
+    text-align: center;
+    border: var(--setup-divider);
+    overflow-wrap: anywhere;
+  }
+  & .builder-section-nav button b { font-size: 14px; }
+  & .builder-section-nav button small { font-size: 13px; }
+  & .builder-section-nav button.active {
+    background: var(--crew-soft);
+    border-color: var(--crew-icon);
+    box-shadow: inset 0 0 0 1px var(--crew-icon);
+  }
+  @media (min-width: 900px) {
+    & .setup-rig-bar { grid-template-columns: minmax(0,1fr) minmax(550px,2.3fr); }
+  }
+  @media (max-width: 590px) {
+    & .builder-section-nav { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    & .apparatus-admin-picker { grid-template-columns: minmax(0,1fr); gap: 4px; }
+  }
+  & .builder-section {
+    background: var(--crew-card);
+    color: var(--crew-ink);
+    border: var(--setup-divider);
+    border-radius: 12px;
+    padding: 18px;
+    gap: 14px;
+    grid-template-columns: minmax(0,1fr);
+  }
+  & .builder-section h2 { font-size: 20px; font-weight: 750; margin: 0; overflow-wrap: anywhere; }
+  & .builder-fleet-settings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }
+  & .builder-fleet-settings .fleet-check-exemption { grid-column: 1/-1; }
+  & .builder-fleet-settings .fleet-status-form {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    padding: 0;
+    margin: 0;
+    gap: 10px;
+    border: 0;
+    background: transparent;
+    align-items: start;
+  }
+  & .fleet-status-form label { font-size: 15px; min-width: 0; gap: 6px; }
+  & .fleet-status-form button { justify-self: start; margin: 0; }
+  & .builder-section .builder-form button, & .compartment-manager button {
+    padding: 10px 14px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  & .builder-section > :is(details.sf-board,.setup-vin) {
+    background: var(--crew-card);
+    color: var(--crew-ink);
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    border-top: var(--setup-divider);
+    box-shadow: none;
+  }
+  & .builder-section > details > summary, & .setup-location-options summary {
+    color: var(--crew-icon);
+    font-size: 16px;
+    font-weight: 650;
+    cursor: pointer;
+    min-height: 44px;
+    padding: 12px 0 6px;
+  }
+  & .setup-new-location { grid-template-columns: minmax(0,2fr) minmax(0,1fr) auto; }
+  & .compartment-manager { gap: 0; margin-top: 0; grid-template-columns: minmax(0,1fr); }
+  & .compartment-manager > article {
+    border: 0;
+    border-top: var(--setup-divider);
+    padding: 12px 0 6px;
+    gap: 0;
+    background: transparent;
+    grid-template-columns: minmax(0,1fr);
+  }
+  & .compartment-manager > article > header { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+  & .compartment-manager header > div { overflow-wrap: anywhere; }
+  & .compartment-manager header span { font-size: 14px; color: var(--crew-muted); }
+  & .compartment-manager .setup-view-items { display: inline-flex; align-items: center; gap: 6px; color: var(--crew-icon); background: var(--crew-soft); }
+  & .setup-location-options summary { font-size: 14px; padding-block: 10px; }
+  & .compartment-actions { margin-block: 10px; }
+  & .compartment-manager form { grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); }
+  & .compartment-manager form > div { flex-wrap: wrap; }
+  & .inventory-ops .inventory-builder-toolbar { border: var(--setup-divider); padding: 14px; }
+  & .inventory-builder-context { gap: 10px; grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr)); }
+  & .inventory-builder-context label { min-width: 0; }
+  & .inventory-ops .setup-task-options > label { display: none; }
+  & .inventory-ops .inventory-builder-toolbar .inventory-task-nav { margin-bottom: 0; }
+  & .inventory-ops > details.sf-board:has(.sf-tabs) { margin: 0; padding: 0 12px; }
+  & .inventory-ops > details.sf-board:has(.sf-tabs)[open] { padding-bottom: 12px; }
+  & .inventory-ops .inventory-admin-list { padding: 16px; }
+  & .inventory-admin-list > header { margin-bottom: 10px; padding-bottom: 8px; }
+  & .inventory-admin-list > header h2 { font-size: 18px; margin: 0; }
+  & .setup-add-location[open] { padding-bottom: 10px; }
+  & .builder-section > details > summary { list-style: none; }
+  & .builder-section > details > summary::-webkit-details-marker { display: none; }
+  & .builder-section > details > summary::before { content: "+ "; }
+  & .builder-section > details[open] > summary::before { content: "− "; }
+  & .builder-section .fleet-status-form small { font-size: 14px; font-weight: 400; }
+  & .setup-search-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr); gap: 12px; }
+  & .setup-search-row label { min-width: 0; display: grid; gap: 6px; font-size: 14px; font-weight: 650; }
+  & .setup-search-row .inventory-location-filters { margin: 0; gap: 12px; }
+  & .setup-search-row :is(select,input) { width: 100%; padding: 8px; }
+  & .inventory-admin-list .inventory-admin-item-list > article { border: 0; border-top: var(--setup-divider); padding: 8px 0; border-radius: 0; }
+  & .inventory-admin-item-list > article > button { color: var(--crew-icon); font-weight: 650; }
+  & .inventory-builder-toolbar .setup-back { margin-bottom: 8px; color: var(--crew-icon); }
+  @media (max-width: 1099px) {
+    & .setup-search-row { grid-template-columns: minmax(0,1fr); }
+    & .inventory-ops .setup-task-options > button { display: none; }
+    & .inventory-ops .setup-task-options > label { display: grid; width: 100%; gap: 6px; font-size: 14px; font-weight: 700; }
+    & .inventory-ops .setup-task-options select { width: 100%; }
+    & .inventory-ops .inventory-builder-toolbar .setup-task-options { margin-top: 8px; padding: 0; }
+    & .inventory-ops .inventory-builder-toolbar { padding: 10px 12px; }
+    & .inventory-ops:has(.inventory-builder-toolbar) { gap: 10px; }
+    & .setup-page .inventory-ops .inventory-admin-list > header { margin: 0; padding-bottom: 6px; border: 0; }
+  }
+  @media (min-width: 600px) and (max-width: 1099px) {
+    & .inventory-ops .inventory-builder-toolbar:has(.inventory-builder-context label:only-child) {
+      display: grid;
+      grid-template-columns: repeat(2,minmax(0,1fr));
+      align-items: end;
+      gap: 12px;
+    }
+    & .inventory-builder-toolbar .setup-back { grid-column: 1/-1; justify-self: start; margin: 0; }
+    & .inventory-ops .inventory-builder-toolbar .setup-task-options { margin: 0; min-width: 0; }
+    & .inventory-ops .inventory-builder-toolbar .inventory-builder-context { grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); }
+  }
+  @media (max-width: 680px) {
+    & .builder-section { padding: 12px; }
+    & .builder-fleet-settings, & .setup-new-location { grid-template-columns: minmax(0,1fr); }
+  }
 }
-
-.inventory-app-shell .apparatus-admin-menu {
-  display: grid;
-  gap: .25rem;
-  padding: .5rem;
-  border: 1px solid var(--crew-line, #718196);
-  border-radius: .75rem;
-  background: var(--crew-card, #fff);
-  color: var(--crew-ink, #13253a);
-}
-
-.apparatus-admin-group {
-  display: grid;
-  gap: .25rem;
-  padding: .35rem .15rem;
-}
-
-.apparatus-admin-group + .apparatus-admin-group {
-  border-top: 1px solid var(--crew-line);
-}
-
-.apparatus-admin-group-label {
-  margin: 0;
-  padding: .25rem .55rem;
-  color: var(--crew-muted);
-  font-size: .78rem;
-  font-weight: 750;
-}
-
-.inventory-app-shell .apparatus-admin-picker { display: none; }
-
-.apparatus-admin-heading {
-  padding: .85rem 1rem;
-  margin-bottom: .85rem;
-  border: 1px solid var(--crew-line);
-  border-left: 4px solid var(--crew-red);
-  border-radius: .6rem;
-  background: var(--crew-card);
-  color: var(--crew-ink);
-}
-
-.apparatus-admin-heading :is(h2, p) { margin: 0; }
-.apparatus-admin-heading p { padding: 0; }
-.apparatus-admin-heading h2 { margin-block: .2rem .4rem; }
 
 .setup-library-rows { display: grid; gap: .55rem; margin-block: .7rem; }
 
@@ -68,44 +279,9 @@
 .apparatus-admin-panel [hidden] { display: none !important; }
 .setup-unassigned[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -4px; }
 
-.inventory-app-shell .apparatus-admin-menu button {
-  min-height: 44px;
-  padding: .55rem .75rem;
-  border: 1px solid transparent;
-  border-radius: .45rem;
-  background: transparent;
-  color: inherit;
-  text-align: start;
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-
-.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow.inventory-watchline .apparatus-admin-menu button[aria-current="page"] {
-  background: #8e1931;
-  color: #fff;
-  border-color: #b64b60;
-}
-
-.inventory-app-shell .apparatus-admin-menu button:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -4px;
-}
-
-.inventory-app-shell .apparatus-admin-panel,
-.inventory-app-shell .apparatus-admin-panel > .inventory-ops {
-  min-width: 0;
-}
-
 .inventory-app-shell .crew-writeup-form :is(input, select, textarea) {
   min-width: 0;
   max-width: 100%;
-}
-
-@media (max-width: 900px) {
-  .inventory-app-shell .apparatus-admin-layout { grid-template-columns: minmax(0, 1fr); }
-  .inventory-app-shell .apparatus-admin-menu .apparatus-admin-group { display: none; }
-  .inventory-app-shell .apparatus-admin-picker { display: grid; gap: .25rem; padding: .2rem .4rem; }
-  .inventory-app-shell .apparatus-admin-picker select { width: 100%; }
 }
 
 @media (max-width: 560px) {

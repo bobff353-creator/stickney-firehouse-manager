@@ -26,7 +26,13 @@ try {
    await page.locator('.apparatus-admin-menu').waitFor();
    if(await page.getByLabel('Setup section').isVisible())await page.getByLabel('Setup section').selectOption('equipment');
    else await btn('Equipment & kits').click();
-   await btn('Checklist notifications').click();
+   const selectTask = async label => {
+     const tasks = page.locator('.setup-task-options');
+     await tasks.waitFor();
+     if (await tasks.locator('select').isVisible()) await tasks.locator('select').selectOption({label});
+     else await btn(label).click();
+   };
+   await selectTask('Checklist notifications');
    assert.equal(await page.getByRole('combobox',{name:'Apply to'}).inputValue(),'equipment');
    await page.getByRole('combobox',{name:'Apply to'}).selectOption('inventory');
    await check('Notify for this checklist').check();
@@ -49,7 +55,7 @@ try {
    await page.getByText(/Simulated save failure/).first().waitFor();
    await btn('Save notifications').click();
    await page.getByText('Checklist notifications saved.').waitFor();
-   await btn('Equipment directory').click();
+   await selectTask('Equipment directory');
    await edit.click();
    await btn('Checklists').click();
    await check('Fill level').check();
@@ -66,7 +72,7 @@ try {
    assert.equal(await page.getByLabel('Fill threshold').inputValue(),'3');
    assert.ok(await check('On duty').isChecked());
    await btn('Cancel').click();
-   await btn('Checklist notifications').click();
+   await selectTask('Checklist notifications');
    await page.getByRole('combobox',{name:'Apply to'}).selectOption('inventory');
    await page.getByText('Practice member').waitFor();
    assert.ok(await check('Missing or below').isChecked()&&await check('Broken / damaged').isChecked());

@@ -25,7 +25,13 @@ try {
    await page.locator('.apparatus-admin-menu').waitFor();
    if(await page.getByLabel('Setup section').isVisible())await page.getByLabel('Setup section').selectOption('equipment');
    else await btn('Equipment & kits').click();
-   await btn('Equipment directory').click();
+   const selectTask = async label => {
+     const tasks = page.locator('.setup-task-options');
+     await tasks.waitFor();
+     if (await tasks.locator('select').isVisible()) await tasks.locator('select').selectOption({label});
+     else await btn(label).click();
+   };
+   await selectTask('Equipment directory');
    const directory=page.locator('.inventory-admin-item-list');
    const box=directory.locator('article').filter({has:btn('Manage contents of TEST Tool box')});
    const tools=box.getByRole('list',{name:'Inside TEST Tool box'});
@@ -46,7 +52,7 @@ try {
    await btn('Manage contents of TEST Tool box').click();
    await panel.getByText(/TEST Box tool 13/).first().waitFor();
    await btn('Close').click();
-   await btn('Kits & containers').click();
+   await selectTask('Kits & containers');
    await btn('Build a bag, kit, case or toolbox').click();
    const form=page.locator('.inventory-setup-entry');
    await form.locator('[name=compartmentId]').selectOption('fixture-cabinet');

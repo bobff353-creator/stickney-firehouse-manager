@@ -3,6 +3,7 @@ import { departmentTimestamp } from "./department-time";
 
 import { FormEvent, useEffect, useState } from "react";
 import InventoryCapture from './inventory-capture';
+import { useUnsavedWork } from "./use-unsaved-work";
 import { scannedVin } from './inventory-camera';
 
 type ApparatusVehicleProfile = {
@@ -62,6 +63,8 @@ export default function InventoryVinProfile({ apparatus, onReload, notify }: {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [profileDirty, setProfileDirty] = useState(false);
+  useUnsavedWork(profileDirty || vin !== (apparatus.vin || ""), Boolean(busy));
 
   useEffect(() => {
     setVin(apparatus.vin || "");
@@ -105,6 +108,7 @@ export default function InventoryVinProfile({ apparatus, onReload, notify }: {
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || "The service profile could not be saved.");
       await onReload();
+      setProfileDirty(false);
       notify(`Apparatus information saved for ${apparatus.name}.${form.get("verifyServiceProfile") === "on" ? " Marked department verified." : " Awaiting department verification."}`);
     } catch (caught) { setError(caught instanceof Error ? caught.message : "The service profile could not be saved."); }
     finally { setBusy(""); }
@@ -125,7 +129,7 @@ export default function InventoryVinProfile({ apparatus, onReload, notify }: {
       <dl>{decodedFields.filter(([key]) => stringValue(decoded[key])).map(([key, label]) => <div key={String(key)}><dt>{label}</dt><dd>{stringValue(decoded[key])}{key === "displacementLiters" ? " L" : ""}</dd></div>)}</dl>
       {decoded.decodeMessage ? <p className="vin-decode-message">Decoder note: {decoded.decodeMessage}</p> : null}
     </div> : null}
-    <form className="service-profile-form" onSubmit={saveServiceProfile} key={`${apparatus.id}-${apparatus.updated_at || apparatus.service_profile_verified_at || "new"}`}>
+    <form className="service-profile-form" onChange={() => setProfileDirty(true)} onSubmit={saveServiceProfile} key={`${apparatus.id}-${apparatus.updated_at || apparatus.service_profile_verified_at || "new"}`}>
       <p>Edit or clear the details below, then save. Changes apply only to {apparatus.name}. Select another working apparatus to edit that unit.</p>
       <fieldset><legend>Fluids, tires &amp; service parts</legend><div className="service-fields">
         <label>Engine oil specification<input name="oilSpecification" defaultValue={apparatus.oil_specification || ""} placeholder="Grade and manufacturer specification" /></label>

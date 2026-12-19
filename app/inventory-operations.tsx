@@ -444,6 +444,7 @@ export default function InventoryOperations({
   onSetup,
   setupSection,
   adminWorkspace = false,
+  initialSetupCompartment = "",
   initialApparatusId = "",
   initialDueRigId = "",
   initialEquipmentId = "",
@@ -474,6 +475,7 @@ export default function InventoryOperations({
   view: OperationsView;
   onSetup: () => void;
   adminWorkspace?: boolean;
+  initialSetupCompartment?: string;
   setupSection?: "equipment" | "checks" | "settings";
   initialApparatusId?: string;
   initialDueRigId?: string;
@@ -569,7 +571,7 @@ export default function InventoryOperations({
   const [equipmentAttention, setEquipmentAttention] = useState("all");
   const [repairEquipment, setRepairEquipment] = useState<Row | null>(null);
   const [setupSearch, setSetupSearch] = useState("");
-  const [setupLocation, setSetupLocation] = useState({rigId:'',locationId:'',containerId:''});
+  const [setupLocation, setSetupLocation] = useState({rigId:initialApparatusId,locationId:initialSetupCompartment,containerId:''});
   const [builderTask, setBuilderTask] = useState(startPreview?"preview":setupSection === "checks" ? "library" : "items");
   const [stockSetupDirty, setStockSetupDirty] = useState(false);
   const [stockWorkspace, setStockWorkspace] = useState<"supplies" | "add" | "requests">("supplies");
@@ -1399,6 +1401,28 @@ export default function InventoryOperations({
   }
   const entryParent = entryLocation && setupContainers.some(item => value(item, "id") === setupEntry.parent) ? setupEntry.parent : "";
   const entryKind = entryParent || setupEntry.rig !== selectedApparatusId ? "individual" : setupEntry.kind;
+  const setupTasks = [
+    ["library", "Checklist library"],
+    ["items", setupSection === "checks" ? "Checklist items" : "Equipment directory"],
+    ["kits", "Kits & containers"],
+    ["add", setupSection === "checks" ? "Add checklist item" : "Add item"],
+    ["alerts", "Checklist notifications"],
+    ["schedules", "Check schedules"],
+    ["scba", "Air pack setup"],
+    ["approvals", `Location requests (${pendingLocationChanges.length})`],
+    ["preview", "Member preview"],
+  ].filter(([id]) => {
+    if (id === builderTask) return true;
+    if (!setupSection) return id !== "library" && id !== "kits";
+    return setupSection === "checks"
+      ? ["library", "items", "add", "alerts", "schedules", "scba", "preview"].includes(id)
+      : ["items", "kits", "add", "alerts", "approvals"].includes(id);
+  });
+  function selectSetupTask(id: string) {
+    if (id === builderTask || (setupEntryDirty && !confirmLeavingWork())) return;
+    setSetupEntryDirty(false);
+    changeBuilderTask(id);
+  }
   function openChecklist(type: string, destination: "items" | "scba" | "schedules") {
     if (!confirmLeavingWork()) return;
     setSetupEntryDirty(false);
@@ -2068,9 +2092,15 @@ export default function InventoryOperations({
         <>
         {!setupSection && engineRolesCard}
         <section ref={builderTopRef} className="ops-card inventory-builder-toolbar">
-          <header><h3>{builderTask === "alerts" ? "Department-wide rules" : setupSection === "equipment" ? "Find equipment by rig" : "Choose checklist scope"}</h3></header>
+          {initialSetupCompartment && <button className="setup-back" type="button" onClick={onSetup}>← Back to compartments</button>}
+          {builderTask === "alerts" && <header><h3>Department-wide rules</h3></header>}
           {builderTask !== "alerts" && <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setSetupEntryDirty(false); setSelectedApparatusId(event.target.value); onRigSelected?.(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label>{setupSection !== "equipment" && builderTask !== "library" && <label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setSetupEntryDirty(false);setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}</div>}
-          <nav className="inventory-task-nav" aria-label="Checklist administration tasks">{[["library","Checklist library"],["items",setupSection === "checks" ? "Checklist items" : "Equipment directory"],["kits","Kits & containers"],["add",setupSection === "checks" ? "Add checklist item" : "Add item"],["alerts","Checklist notifications"],["schedules","Check schedules"],["scba","Air pack setup"],["approvals",`Location requests (${pendingLocationChanges.length})`],["preview","Member preview"]].filter(([id]) => id==="alerts" || (!setupSection ? id !== "library" && id !== "kits" : (setupSection === "checks" ? ["library", "items", "add", "schedules", "scba", "preview"].includes(id) : ["items", "kits", "add", "approvals"].includes(id)))).map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => {if(id===builderTask || (setupEntryDirty&&!confirmLeavingWork()))return;setSetupEntryDirty(false);changeBuilderTask(id);}}>{label}</button>)}</nav>
+          <nav className="inventory-task-nav setup-task-options" aria-label="Checklist administration tasks">
+            {setupTasks.map(([id,label]) => <button type="button" key={id} aria-pressed={builderTask === id} onClick={() => selectSetupTask(id)}>{label}</button>)}
+            {adminWorkspace && <label>Task<select value={builderTask} onChange={event => selectSetupTask(event.target.value)}>
+              {setupTasks.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+            </select></label>}
+          </nav>
         </section>
         {builderTask==="alerts"&&<ChecklistAlerts types={inspectionTypes} onDirty={setSetupEntryDirty}/>}
         {setupSection==="equipment"&&builderTask!=="alerts"&&builderTask!=="kits"&&builderTask!=="add"&&!refreshError&&selectedApparatusId&&<RigTools key={selectedApparatusId} data={data} rig={selectedApparatusId}/>}
@@ -2201,10 +2231,12 @@ export default function InventoryOperations({
         </section>
         <section className="ops-card inventory-admin-list" hidden={builderTask !== "items"}>
           <header><h2>{setupSection === "checks" ? "Checklist items by location" : "Inventory items"}</h2></header>
+          <div className="setup-search-row">
           <label>Find an item<input type="search" value={setupSearch} onChange={event => { setSetupSearch(event.target.value); setSetupLimit(24); }} placeholder="Name, location, or barcode" /></label>
           <div className="inventory-location-filters">
             <label>Compartment / location<select value={setupLocationFilter.locationId} onChange={event=>{setSetupLocation({rigId:selectedApparatusId,locationId:event.target.value,containerId:''});setSetupLimit(24);}}><option value="">All compartments / locations</option>{setupLocationFilter.locations.map(location=><option key={location.id} value={location.id}>{location.label}</option>)}{setupLocationFilter.hasUnassigned&&<option value="unassigned">Location not assigned</option>}</select></label>
             <label>Bag, kit, case or toolbox<select value={setupLocationFilter.containerId} disabled={!setupLocationFilter.locationId} onChange={event=>{setSetupLocation({rigId:selectedApparatusId,locationId:setupLocationFilter.locationId,containerId:event.target.value});setSetupLimit(24);}}><option value="">{setupLocationFilter.locationId?'All items in this location':'Choose a compartment / location first'}</option><option value="loose">Not inside another item</option>{setupLocationFilter.containers.map(container=><option key={value(container,'id')} value={value(container,'id')}>{value(container,'name')} · {['bag','kit','toolbox','container'].includes(value(container,'item_type'))?formatStatus(container.item_type):'Contains items'}</option>)}</select></label>
+          </div>
           </div>
           {setupLocationFilter.locationId&&<p className="ops-help">{setupLocationFilter.containers.length?'Choose a bag, kit, case or toolbox to see its contents.':'No bags, kits, cases or toolboxes are saved in this location.'}</p>}
           {setupLocationFilter.locations.some(location => location.id === setupLocationFilter.locationId) && setupSection !== "checks" && <button type="button" onClick={() => startSetupEntry(setupLocationFilter.locationId)}>Add item in this compartment</button>}
