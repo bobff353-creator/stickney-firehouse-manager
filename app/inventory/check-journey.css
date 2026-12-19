@@ -39,3 +39,13 @@
   .inventory-ops .check-worklist-tools { grid-template-columns: 1fr; }
   .inventory-ops .stock-actions { display: flex; flex-wrap: wrap; }
 }
+
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-ops .stock-workspace {
+  & .stock-location-picker { flex: 1 1 280px; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px; }
+  & .stock-location-picker label { display: contents; font-size: 14px; font-weight: 700; }
+  & .stock-location-picker select { grid-column: 1/-1; min-width: 0; }
+  & .stock-location-picker button { grid-area: 1/2; min-height: 32px; font-size: 14px; padding: 4px; color: var(--crew-icon); background: transparent; border: none; }
+  & .stock-add-location { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 14px; border-radius: 10px; background: var(--crew-soft); color: var(--crew-ink); }
+  & .stock-add-location label { flex: 1 1 260px; min-width: 0; display: grid; gap: 6px; font-weight: 650; }
+  & .stock-add-location input { min-width: 0; width: 100%; }
+}

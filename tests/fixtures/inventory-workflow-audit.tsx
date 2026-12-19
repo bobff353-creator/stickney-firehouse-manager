@@ -91,7 +91,12 @@ if (drugAudit && !data.checks.length) {
       drug_schema:JSON.stringify({version:1,title:name,location,mode:'medication',expectedQuantity:quantity})});
   }
 }
-if (compartmentAudit) data.compartments.push({ ...cabinet, id: 'fixture-ambulance-cabinet', apparatus_id: 'fixture-ambulance', label: 'Ambulance supply cabinet' });
+if (compartmentAudit && !data.compartments.some((row:any) => row.id === "fixture-empty")) {
+ data.compartments.push({...cabinet, id:"fixture-empty", label:"Empty shelf"});
+ data.compartments.push({...cabinet, id:"fixture-sibling", label:"Rear compartment"});
+ data.equipment.find((item:any) => item.id==="fixture-light").compartment_id = "fixture-sibling";
+ data.compartments.push({ ...cabinet, id: 'fixture-ambulance-cabinet', apparatus_id: 'fixture-ambulance', label: 'Ambulance supply cabinet' });
+}
 if(containerAudit && !data.equipment.some((item:any)=>item.id==='fixture-toolbox')){
  data.compartments.push({...cabinet,id:'fixture-rear',label:'Rear compartment'});
  data.equipment.push({...base,id:'fixture-toolbox',name:'TEST Tool box',item_type:'toolbox'},{...base,id:'fixture-ems-bag',name:'TEST EMS bag',item_type:'bag'});
@@ -188,6 +193,16 @@ window.fetch=async(input,init)=>{
   }
   const b=JSON.parse(String(init.body));
   document.getElementById('audit-writes')!.textContent=`Test writes: ${++writes} · ${b.action}`;
+  if (b.action === 'create_apparatus' && compartmentAudit && url === '/api/digital-twin') {
+   if (!admin || !b.id || !b.name || !b.assetType || b.departmentId) return bad("Invalid unit",403);
+   const unit = {id:b.id,name:b.name,asset_type:b.assetType,status:'in_service'};
+   data.apparatus.push(unit); persist(); return ok({apparatus:unit});
+  }
+  if (b.action === 'create_supply_location') {
+   if (!admin || !b.name || b.departmentId) return bad("Invalid location",403);
+   data.supplyLocations = [...new Set([...(data.supplyLocations || []), b.name])];
+   persist(); return ok({location:{id:"fixture-location",name:b.name}});
+  }
   if(url==='/api/check-alerts'){
    if(!admin||b.version!==(alertDefaults[b.scope]?.version||0))return bad('Stale or unauthorized',409);
    alertDefaults[b.scope]={version:b.version+1,rule:b.rule};
@@ -230,11 +245,13 @@ window.fetch=async(input,init)=>{
    if(b.batches){item.supply_batches=b.batches;item.item_type='consumable';}
    item.updated_at=stamp();persist();return ok({equipment:item});
   }
-  if(b.action==='create_equipment'&&containerAudit){
+  if(b.action==='create_equipment'&&(containerAudit||compartmentAudit)){
+   const destination=data.compartments.find((row:any)=>row.id===b.compartmentId);
+   if(compartmentAudit&&!destination)return bad("Missing location",400);
    if(!admin)return bad('Administrator only',403);
    const previous=data.equipment.find((item:any)=>item.id===b.createAttemptId);
    if(previous)return previous.name===b.name&&previous.quantity_required===b.quantityRequired?ok({equipment:previous,replayed:true}):bad('Create request details changed',409);
-   const item={...base,equipment_group:b.equipmentGroup,kit_pouch_id:b.pouchId,supply_batches:b.batches,id:b.createAttemptId||crypto.randomUUID(),name:b.name,quantity_required:b.quantityRequired,expiration_date:b.expirationDate||null,item_type:b.itemType,parent_equipment_id:b.parentEquipmentId,check_types:b.checkTypes,response_type:b.responseType||'pass_fail',check_fields:b.requiredFields||[],updated_at:stamp()};data.equipment.push(item);persist();
+   const item={...base,...(compartmentAudit?{compartment_id:destination.id,compartment_label:destination.label,apparatus_id:destination.apparatus_id}:{}),equipment_group:b.equipmentGroup,kit_pouch_id:b.pouchId,supply_batches:b.batches,id:b.createAttemptId||crypto.randomUUID(),name:b.name,quantity_required:b.quantityRequired,expiration_date:b.expirationDate||null,item_type:b.itemType,parent_equipment_id:b.parentEquipmentId,check_types:b.checkTypes,response_type:b.responseType||'pass_fail',check_fields:b.requiredFields||[],updated_at:stamp()};data.equipment.push(item);persist();
    const lose=document.getElementById('lose-create') as HTMLInputElement|null;if(lose?.checked){lose.checked=false;return bad('Simulated lost confirmation after saving',503);}
    return ok({equipment:item});
   }

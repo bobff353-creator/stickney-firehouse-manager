@@ -310,48 +310,23 @@ export async function POST(request: Request) {
     const action = clean(body.action, 40);
     requestedAction = action;
     if (action === "create_apparatus") {
-      const requestedId = clean(body.id, 80);
-      const id = requestedId || crypto.randomUUID();
+      const id = clean(body.id, 80);
       const name = clean(body.name);
       const assetType = clean(body.assetType, 80);
-      if (!name || !assetType) {
-        return privateJson({ error: "Unit name and apparatus type are required." }, 400);
+      const year = clean(String(body.year ?? ""), 4);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+        || !name || !assetType || (body.year && (!/^\d{4}$/.test(String(body.year)) || Number(year) < 1900 || Number(year) > 2100))) {
+        return privateJson({ error: "Check the unit name, apparatus type and year." }, 400);
       }
-      const { data: canonical } = await supabase
-        .from("department_apparatus")
-        .select("id")
-        .eq("department_id", departmentId)
-        .eq("id", id)
-        .maybeSingle();
-      if (!canonical) {
-        const { error: canonicalError } = await supabase.from("department_apparatus").insert({
-          id,
-          department_id: departmentId,
-          unit_name: name,
-          unit_type: assetType,
-          call_sign: name,
-          station: "Stickney Fire Department",
-          status: "in_service",
-          notes: "",
-          created_by: session.context.user.id,
-          updated_by: session.context.user.id,
-        });
-        if (canonicalError) throw canonicalError;
-      }
-      const profile = {
-        id,
-        department_id: departmentId,
-        name,
-        asset_type: assetType,
-        vin: clean(body.vin, 40) || null,
-        manufacturer: clean(body.manufacturer) || null,
-        model: clean(body.model) || null,
-        year: Number(body.year) || null,
-      };
-      const { error } = await supabase.from("inventory_apparatus_profiles").upsert(profile);
+      const { data, error } = await supabase.rpc("inventory_add_apparatus", {
+        p_department: departmentId, p_id: id, p_device: request.headers.get("user-agent")?.slice(0, 300) || null,
+        p_unit: { name, asset_type: assetType, link: body.link === true, vin: clean(body.vin, 40),
+          manufacturer: clean(body.manufacturer), model: clean(body.model), year },
+      });
+      if (error?.code === "23505") return privateJson({ error: "This apparatus already exists. Refresh and select the saved unit." }, 409);
+      if (error?.code === "22023") return privateJson({ error: "Check the unit details and refresh the fleet list." }, 409);
       if (error) throw error;
-      await audit(session.context, "apparatus.created", "apparatus", id, profile, request);
-      return privateJson({ apparatus: profile }, 201);
+      return privateJson({ apparatus: data }, 201);
     }
     if (action === "update_apparatus_status") {
       const apparatusId = clean(body.apparatusId, 80);

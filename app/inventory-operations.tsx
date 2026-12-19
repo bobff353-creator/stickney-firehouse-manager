@@ -15,7 +15,7 @@ import { kitPouches, kitStatus } from "./inventory-kit-model";
 import InventoryContainerContents from "./inventory-container-contents";
 import { isInventoryContainer } from './inventory-container-picker';
 import InventoryGroupedChecklist from "./inventory-grouped-checklist";
-import { inventoryAdminGroups, inventoryLocationFilter } from "./inventory-location-filter";
+import { inventoryAdminGroups, inventoryLocationFilter, isChecklistLocation } from "./inventory-location-filter";
 import InventoryBulkReview from './inventory-bulk-review';
 import MeterCheckEditor, { MeterTemplateEditor } from './inventory-meter-check';
 import { meterTemplate, type MeterResponse } from './inventory-meter-model';
@@ -78,6 +78,7 @@ type OperationsData = {
   workOrderDocuments: Row[];
   inspectionSchedules: Row[];
   stock: Row[];
+  supplyLocations?: string[] | null;
   restockRequests: Row[];
   locationChanges: Row[];
   scbaTemplates: Row[];
@@ -445,6 +446,7 @@ export default function InventoryOperations({
   onSetup,
   setupSection,
   adminWorkspace = false,
+  departmentId = "",
   initialSetupCompartment = "",
   initialApparatusId = "",
   initialDueRigId = "",
@@ -478,6 +480,7 @@ export default function InventoryOperations({
   view: OperationsView;
   onSetup: () => void;
   adminWorkspace?: boolean;
+  departmentId?: string;
   initialSetupCompartment?: string;
   setupSection?: "equipment" | "checks" | "settings";
   initialApparatusId?: string;
@@ -564,8 +567,13 @@ export default function InventoryOperations({
   const [containerDraftDirty,setContainerDraftDirty] = useState(false);
   const reportContainerDraft = useCallback((dirty:boolean)=>setContainerDraftDirty(dirty),[]);
   const [directoryId, selectDirectoryId] = useState("");
+  const compartmentMode = view === "builder" && canSetup && adminWorkspace && setupSection === "equipment" && Boolean(initialSetupCompartment);
+  const currentCompartment = compartmentMode && selectedApparatusId === initialApparatusId
+    ? data.compartments.find(row => row.apparatus_id === initialApparatusId && row.id === initialSetupCompartment)
+    : undefined;
   const selectedDirectoryEquipment = directoryId
-    ? data.equipment.find(item => item.id === directoryId && !item.retired_at)
+    ? data.equipment.find(item => item.id === directoryId && !item.retired_at && (!compartmentMode ||
+      (currentCompartment && item.apparatus_id === initialApparatusId && item.compartment_id === initialSetupCompartment)))
     : undefined;
   const returnToEquipment = useRef("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -597,6 +605,9 @@ export default function InventoryOperations({
   const [setupSearch, setSetupSearch] = useState("");
   const [setupLocation, setSetupLocation] = useState({rigId:initialApparatusId,locationId:initialSetupCompartment,containerId:''});
   const [builderTask, setBuilderTask] = useState(startPreview?"preview":setupSection === "checks" ? "library" : "items");
+  const [locationDraft, setLocationDraft] = useState<string | null>(null);
+  const locationNameRef = useRef<HTMLInputElement>(null);
+  const supplyLocationRef = useRef<HTMLInputElement>(null);
   const [stockSetupDirty, setStockSetupDirty] = useState(false);
   const [stockWorkspace, setStockWorkspace] = useState<"supplies" | "add" | "requests">("supplies");
   const [showAllTemplateItems, setShowAllTemplateItems] = useState(false);
@@ -610,7 +621,7 @@ export default function InventoryOperations({
   const builderTopRef = useRef<HTMLElement>(null);
   const scheduleEditorRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (view !== "equipment" || loading) return;
+    if ((view !== "equipment" && !compartmentMode) || loading) return;
     if (!directoryId) {
       if (!returnToEquipment.current) return;
       const row = Array.from(resultRef.current?.querySelectorAll("button") || [])
@@ -621,7 +632,7 @@ export default function InventoryOperations({
     }
     directorySummaryRef.current?.focus({ preventScroll: true });
     directorySummaryRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
-  }, [loading, directoryId, view]);
+  }, [loading, directoryId, view, compartmentMode]);
   const editingContainer = Boolean(canSetup && editingEquipment && isInventoryContainer(editingEquipment,data.equipment));
   const showingContents = editingContainer && editorSection === "contents";
   const openEquipmentEditor = (item: Row, section = "basics") => { if (item.scba_asset_kind) { onAir(value(item, "id")); return; } setContainerDraftDirty(false); setEquipmentDraft({id:value(item,'id'),dirty:false}); setError(""); setMessage(""); setEditorSection(section); setEditorLocation(value(item,"compartment_id")); setEditingEquipment(item); };
@@ -693,7 +704,7 @@ export default function InventoryOperations({
 
   const closeScanner = useCallback(() => {
     setScannerOpen(false);
-  }, []);
+  }, [setScannerOpen]);
 
   const fillEquipmentForm = useCallback((scan: ScannedEquipment) => {
     if (scannerTarget === "search") {
@@ -738,7 +749,7 @@ export default function InventoryOperations({
         fetch("/api/dashboard", { cache: "no-store", signal }).catch(() => null),
         fetch("/api/permissions", { cache: "no-store", signal }).catch(() => null),
       ]);
-      const response = await packetReader.current.read('/api/operations', { signal });
+      const response = await packetReader.current.read('/api/operations' + (view === 'stock' ? '?stockLocations=1' : ''), { signal });
       const revision = response.headers.get('x-content-revision');
       if (controller.signal.aborted || readGeneration !== itemSaveGeneration.current || itemSavePending.current) return false;
       // A fresh authorized read confirmed the exact packet already applied here.
@@ -795,6 +806,7 @@ export default function InventoryOperations({
         workOrderDocuments: payload.workOrderDocuments || [],
         inspectionSchedules: payload.inspectionSchedules || [],
         stock: payload.stock || [],
+        supplyLocations: payload.supplyLocations,
         restockRequests: payload.restockRequests || [],
         locationChanges: payload.locationChanges || [],
         scbaTemplates: payload.scbaTemplates || [],
@@ -830,7 +842,7 @@ export default function InventoryOperations({
     readPending.current = request;
     try { return await request; }
     finally { if (readPending.current === request) { readPending.current = null; readController.current = null; } }
-  }, [initialApparatusId, initialEquipmentId, initialWorkOrderId, onRecords, view, setEquipmentRigFilter, setEquipmentSearch]);
+  }, [initialApparatusId, initialEquipmentId, initialWorkOrderId, onRecords, view, setEquipmentRigFilter, setEquipmentSearch, setSelectedApparatusId]);
 
   useEffect(() => {
     // Loading is intentionally kicked off once when this operational panel opens.
@@ -947,7 +959,7 @@ export default function InventoryOperations({
         body: JSON.stringify(reference ? { ...payload, operationId: reference.id } : payload),
         signal: AbortSignal.timeout(20000),
       });
-      const result = await response.json() as { error?: string; checkId?: string; requestId?: string; completed?: boolean; equipment?: Row; deleted?:string };
+      const result = await response.json() as { error?: string; checkId?: string; requestId?: string; completed?: boolean; equipment?: Row; location?: Row; deleted?:string };
       if (!response.ok) {
         if (response.status < 500 && reference) saveReferences.confirm(reference.key);
         throw new Error(result.error || "The change could not be saved.");
@@ -958,6 +970,9 @@ export default function InventoryOperations({
           (payload.action === "kit_pouch" && result.equipment?.id !== payload.containerId) ||
           (payload.action === "manage_container_item" && result.equipment?.id !== payload.equipmentId) ||
           (payload.action === "delete_equipment" && result.deleted !== payload.equipmentId)) throw new Error("Save not confirmed. Refresh and review the item.");
+      if (payload.action === "create_supply_location" && (!result.location?.id || result.location.name !== payload.name)) {
+        throw new Error("Location save was not confirmed. Refresh to check the list.");
+      }
       if (payload.action === "start_check" && !result.checkId) throw new Error("Check opening was not confirmed. Refresh before retrying.");
       if (payload.action === "complete_check" && result.completed !== true) throw new Error("Submission was not confirmed. Refresh the check and look for the saved report.");
       if (payload.action === "complete_check" || payload.action === "review_check") announceFleetChange();
@@ -989,6 +1004,7 @@ export default function InventoryOperations({
         record_scba_entry: "Air-pack entry saved. Progress has been refreshed.",
         review_check: "Review decision saved. The report status has been refreshed.",
         adjust_stock: "Stock quantity and movement audit saved together.",
+        create_supply_location: "Supply location saved. Choose it when adding a supply or receiving a new lot.",
         create_stock_item: "Supply, initial lot and initial quantity audit saved together.",
         create_stock_lot: "New lot and receipt audit saved. Existing lots and their dates are retained.",
         request_restock: "Restock request saved for administrator approval.",
@@ -1251,7 +1267,7 @@ export default function InventoryOperations({
     return draft.value !== saved.value || draft.comments !== saved.comments;
   });
   const unsavedCheck = unsavedReadings || unsavedScba || unsavedMeters || unsavedVehicleReadings;
-  useUnsavedWork(stockSetupDirty || setupEntryDirty || unsavedCheck || workOrderDirty || noticeSaveState === "unsaved" || noticeSaveState === "failed" || (equipmentDraft.dirty && equipmentDraft.id === value(editingEquipment || {},'id')), Boolean(busy) || noticeSaveState === "saving");
+  useUnsavedWork(Boolean(locationDraft) || stockSetupDirty || setupEntryDirty || unsavedCheck || workOrderDirty || noticeSaveState === "unsaved" || noticeSaveState === "failed" || (equipmentDraft.dirty && equipmentDraft.id === value(editingEquipment || {},'id')), Boolean(busy) || noticeSaveState === "saving");
   const pendingItems = activeChecklistRows.filter((item) => value(item, "result") === "pending").length;
   const requiredDaily = dailyBeforeWeekly(data, activeCheck);
   const dailyBlocked = Boolean(requiredDaily && !pendingItems && activeChecklistRows.length && !unsavedCheck && !refreshError && !busy && canCheck);
@@ -1432,7 +1448,13 @@ export default function InventoryOperations({
   }) : [];
   const setupGroups = setupItems.length ? inventoryAdminGroups(setupItems, selectedEquipment) : [];
   const expandContents = Boolean(groupFilter || setupQuery || duplicatesOnly || setupLocationFilter.containerId || setupSection === "checks");
-  const selectedCompartments = data.compartments.filter((item) => value(item, "apparatus_id") === selectedApparatusId);
+  const storageLocations = setupSection === "equipment"
+    ? data.compartments.filter(item => !isChecklistLocation(departmentId, data.apparatus.find(rig => rig.id === item.apparatus_id)?.name, item.label))
+    : data.compartments;
+  const selectedCompartments = storageLocations.filter(item => item.apparatus_id === selectedApparatusId);
+  const compartmentItems = currentCompartment ? selectedEquipment.filter(item =>
+    item.compartment_id === initialSetupCompartment && !item.retired_at) : [];
+  const compartmentReady = currentCompartment && selectedApparatus && !refreshError && selectedCompartments.includes(currentCompartment);
   const entryLocation = setupEntry.rig === selectedApparatusId && selectedCompartments.some(item => value(item, "id") === setupEntry.compartment)
     ? setupEntry.compartment : "";
   const containerKinds = ["kit", "bag", "toolbox", "container"];
@@ -1529,7 +1551,27 @@ export default function InventoryOperations({
     window.setTimeout(() => window.print(), 80);
   };
   const stockRows = useMemo(() => stockGroups(data.stock), [data.stock]);
-  const stockLocations = [...new Set(data.stock.map(row => value(row, "location_id")))].sort();
+  const stockLocations = [...new Set([...(data.supplyLocations || []), ...data.stock.map(row => value(row, "location_id"))])].sort();
+  function chooseStockLocation(location: string) {
+    setStockLocation(location);
+    if (!stockSetupDirty && supplyLocationRef.current) {
+      supplyLocationRef.current.value = location && location !== "all" ? location : "Main station";
+    }
+  }
+  async function saveLocation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = locationDraft?.trim().replace(/\s+/g, " ") || "";
+    if (!name || name.toLowerCase() === "all") {
+      setError("Enter a location name. All is reserved for the filter.");
+      return;
+    }
+    const existing = stockLocations.find(item => item.trim().replace(/\s+/g, " ").toLowerCase() === name.toLowerCase());
+    if (existing) {
+      setError(""); setMessage("This location is already available.");
+    } else if (!await action("supply-location", { action: "create_supply_location", name })) return;
+    if (!stockSetupDirty && supplyLocationRef.current) supplyLocationRef.current.value = existing || name;
+    setLocationDraft(null);
+  }
   const visibleStockRows = filterStock(stockRows, { query: stockSearch, location: stockLocation, status: stockFilter });
   const stockStatusCounts = { low: 0, expired: 0, expiring: 0 };
   for (const item of stockRows) { const state = stockAttentionState(item); if (state.low) stockStatusCounts.low++; if (state.expired.length) stockStatusCounts.expired++; if (state.expiring.length) stockStatusCounts.expiring++; }
@@ -1879,7 +1921,7 @@ export default function InventoryOperations({
         </>
       ) : null}
 
-      {view === "equipment" ? (
+      {view === "equipment" || (compartmentMode && selectedDirectoryEquipment) ? (
         <section className="ops-card equipment-search-card">
           {directoryId && !selectedDirectoryEquipment && (
             <p role="alert">This equipment record is no longer available. Search the active directory.</p>
@@ -1906,7 +1948,7 @@ export default function InventoryOperations({
             const parent = data.equipment.find((item) => value(item, "id") === value(selectedDirectoryEquipment, "parent_equipment_id"));
             const containedItems = data.equipment.filter((item) => value(item, "parent_equipment_id") === value(selectedDirectoryEquipment, "id"));
             return <article ref={directorySummaryRef} tabIndex={-1} className="equipment-record-summary" aria-label="Selected equipment record">
-              <button className="record-back" type="button" onClick={() => setSelectedDirectoryEquipment(null)}>← Back to equipment records</button>
+              <button className="record-back" type="button" onClick={() => setSelectedDirectoryEquipment(null)}>{currentCompartment ? "← Back to " + value(currentCompartment, "label") : "← Back to equipment records"}</button>
               <header><div><span>Equipment record · {apparatus ? value(apparatus, "name") : "Apparatus not recorded"}</span>
                 <h3>{value(selectedDirectoryEquipment, "name")}</h3></div></header>
               {attentionForAsset(selectedDirectoryEquipment).length > 0 && <ul className="asset-attention-list" aria-label="Selected asset attention">
@@ -2169,8 +2211,32 @@ export default function InventoryOperations({
       {view === "builder" && canSetup && setupSection !== "settings" ? (
         <>
         {!setupSection && engineRolesCard}
-        <section ref={builderTopRef} className="ops-card inventory-builder-toolbar">
-          {initialSetupCompartment && <button className="setup-back" type="button" onClick={onSetup}>← Back to compartments</button>}
+        {compartmentMode ? !selectedDirectoryEquipment && builderTask !== "preview" && (
+          <section ref={builderTopRef} className="ops-card compartment-items">
+            {builderTask === "add"
+              ? <button className="setup-back" type="button" disabled={Boolean(busy)} onClick={() => selectSetupTask("items")}>← Back to items</button>
+              : <button className="setup-back" type="button" onClick={onSetup}>← Back to compartments</button>}
+            {!compartmentReady ? <p role="alert">This compartment could not be verified. Refresh or return to compartments.</p> : <>
+              <header>
+                <h2>{value(selectedApparatus, "name")} · {value(currentCompartment, "label")}</h2>
+                {builderTask === "items" && <button type="button" className="ops-primary" onClick={() => startSetupEntry(initialSetupCompartment)}>+ Add equipment</button>}
+              </header>
+              {builderTask === "items" && <div ref={resultRef}>
+                {directoryId && <p role="alert">That item is no longer in this compartment.</p>}
+                {!compartmentItems.length && <p>No equipment in this compartment yet.</p>}
+                {inventoryAdminGroups(compartmentItems, compartmentItems).map(({item, children}) =>
+                  [item, ...children].map(row => <button type="button" className="compartment-item" key={value(row, "id")}
+                    data-record={value(row, "id")} onClick={() => selectDirectoryId(value(row, "id"))}>
+                    <span><strong>{value(row, "name")}</strong>
+                      {row !== item && <small>Inside {value(item, "name")}</small>}
+                      {(row.barcode || row.serial_number) ? <small>{value(row, "barcode") || value(row, "serial_number")}</small> : null}
+                    </span>
+                    <span>Qty {value(row, "quantity_required") || "1"}</span><span aria-hidden="true">›</span>
+                  </button>))}
+              </div>}
+            </>}
+          </section>
+        ) : <section ref={builderTopRef} className="ops-card inventory-builder-toolbar">
           {builderTask === "alerts" && <header><h3>Department-wide rules</h3></header>}
           {builderTask !== "alerts" && <div className="inventory-builder-context"><label>Rig<select value={selectedApparatusId} onChange={event => { if(confirmLeavingWork()) { setSetupEntryDirty(false); setSelectedApparatusId(event.target.value); onRigSelected?.(event.target.value); setSetupLocation({rigId:event.target.value,locationId:'',containerId:''}); setSetupLimit(24); } }}>{data.apparatus.map(item => <option key={value(item,"id")} value={value(item,"id")}>{value(item,"name")}</option>)}</select></label>{setupSection !== "equipment" && builderTask !== "library" && <label>Checklist<select value={templateType} onChange={event => {if(confirmLeavingWork()){setSetupEntryDirty(false);setTemplateType(event.target.value);setShowAllTemplateItems(false);setSetupLimit(24);}}}>{inspectionTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>}</div>}
           <nav className="inventory-task-nav setup-task-options" aria-label="Checklist administration tasks">
@@ -2179,9 +2245,9 @@ export default function InventoryOperations({
               {setupTasks.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
             </select></label>}
           </nav>
-        </section>
+        </section>}
         {builderTask==="alerts"&&<ChecklistAlerts types={inspectionTypes} onDirty={setSetupEntryDirty}/>}
-        {setupSection==="equipment"&&builderTask!=="alerts"&&builderTask!=="kits"&&builderTask!=="add"&&!refreshError&&selectedApparatusId&&<RigTools key={selectedApparatusId} data={data} rig={selectedApparatusId}/>}
+        {!compartmentMode&&setupSection==="equipment"&&builderTask!=="alerts"&&builderTask!=="kits"&&builderTask!=="add"&&!refreshError&&selectedApparatusId&&<RigTools key={selectedApparatusId} data={{...data, compartments:storageLocations}} rig={selectedApparatusId}/>}
         {setupSection === "checks" && builderTask === "library" && selectedApparatus && <InventoryChecklistLibrary
           rig={value(selectedApparatus, "name")}
           rows={inspectionTypes.map(([id, name]) => {
@@ -2240,11 +2306,15 @@ export default function InventoryOperations({
         </section>
         <section className="ops-card" hidden={builderTask !== "add"}>
           <header><h2>{containerKinds.includes(entryKind)?"Build a bag, kit, case or toolbox":"Add inventory by compartment"}</h2>
-            {containerKinds.includes(entryKind)&&<button type="button" onClick={()=>changeBuilderTask("kits")}>Back to kits</button>}</header>
+            {!compartmentMode&&containerKinds.includes(entryKind)&&<button type="button" onClick={()=>changeBuilderTask("kits")}>Back to kits</button>}</header>
           {!selectedCompartments.length ? <div className="ops-empty"><strong>No compartments configured for this apparatus</strong><p>Create a compartment for {selectedApparatus ? value(selectedApparatus, "name") : "the selected apparatus"} before adding equipment.</p></div> : <form key={`${selectedApparatusId}-${templateType}`} ref={equipmentFormRef} className="ops-form ops-form-wide inventory-setup-entry" onInput={() => setSetupEntryDirty(true)} onSubmit={async (event) => {
             event.preventDefault();
             const form = event.currentTarget;
             const fields = new FormData(form);
+            if (compartmentMode && (!compartmentReady || entryLocation !== initialSetupCompartment)) {
+              setError("Refresh to verify this compartment before adding equipment.");
+              return;
+            }
             const requireExpiration = fields.has("requireExpiration") || Boolean(fields.get("expirationDate"));
             const payload = {
               action: "create_equipment", compartmentId: entryLocation, parentEquipmentId: entryParent || null,
@@ -2267,17 +2337,18 @@ export default function InventoryOperations({
               const savedKit = savedEquipment.current.find(row=>row.id===id);
               if (savedKit) {
                 setSetupEntry({rig:selectedApparatusId,compartment:entryLocation,parent:"",kind:"individual"});
-                if(setupSection==="equipment") setBuilderTask("kits");
+                if(setupSection==="equipment") setBuilderTask(compartmentMode ? "items" : "kits");
                 openEquipmentEditor(savedKit,"contents");
                 return;
               }
               setSetupEntry({ rig: selectedApparatusId, compartment: entryLocation, parent: id, kind: "individual" });
             }
-            form.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
+            if (compartmentMode) changeBuilderTask("items");
+            else form.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
           }}>
             <fieldset className="ops-form ops-form-wide ops-span-2" disabled={Boolean(busy)}>
               <legend>Where is it stored?</legend>
-              <label>Compartment<select name="compartmentId" required value={entryLocation} onChange={(event) => setSetupEntry({ rig: selectedApparatusId, compartment: event.target.value, parent: "", kind: entryKind })}><option value="">Choose a compartment</option>{selectedCompartments.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{[value(item, "label"), value(item, "side")].filter(Boolean).join(" · ")}</option>)}</select></label>
+              <label>Compartment<select name="compartmentId" required disabled={compartmentMode} value={entryLocation} onChange={(event) => setSetupEntry({ rig: selectedApparatusId, compartment: event.target.value, parent: "", kind: entryKind })}><option value="">Choose a compartment</option>{selectedCompartments.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{[value(item, "label"), value(item, "side")].filter(Boolean).join(" · ")}</option>)}</select></label>
               {!containerKinds.includes(entryKind)&&<label>Inside a kit, bag or container<select name="parentEquipmentId" value={entryParent} disabled={!entryLocation} onChange={(event) => setSetupEntry({ rig: selectedApparatusId, compartment: entryLocation, parent: event.target.value, kind: "individual" })}><option value="">Loose in this compartment</option>{setupContainers.map(item => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")}</option>)}</select></label>}
             </fieldset>
             <fieldset className="ops-form ops-form-wide ops-span-2" disabled={Boolean(busy)}>
@@ -2305,10 +2376,10 @@ export default function InventoryOperations({
                 </div>
               </details>
             </fieldset>
-            <button className="ops-primary" disabled={Boolean(busy) || !entryLocation}>{busy === "equipment" ? "Saving…" : containerKinds.includes(entryKind) ? "Save and add contents" : entryParent ? "Add to container" : "Add item"}</button>
+            <button className="ops-primary" disabled={Boolean(busy) || !entryLocation || (compartmentMode && !compartmentReady)}>{busy === "equipment" ? "Saving…" : containerKinds.includes(entryKind) ? "Save and add contents" : entryParent ? "Add to container" : "Add item"}</button>
           </form>}
         </section>
-        <section className="ops-card inventory-admin-list" hidden={builderTask !== "items"}>
+        <section className="ops-card inventory-admin-list" hidden={compartmentMode || builderTask !== "items"}>
           <header><h2>{setupSection === "checks" ? "Checklist items by location" : "Inventory items"}</h2></header>
           <div className="setup-search-row">
           <label>Find an item<input type="search" value={setupSearch} onChange={event => { setSetupSearch(event.target.value); setSetupLimit(24); }} placeholder="Name, group, location or barcode" /></label>
@@ -2630,7 +2701,7 @@ export default function InventoryOperations({
           {adminWorkspace && <nav className="inventory-task-nav setup-local-nav" aria-label="Stock setup sections">
             {([["supplies", "Supplies & lots"], ["add", "Add supply"], ["requests", "Restock requests"]] as const).map(([id, label]) =>
               <button type="button" key={id} aria-pressed={stockWorkspace === id} onClick={() => {
-                if (id !== stockWorkspace && confirmLeavingWork()) setStockWorkspace(id);
+                if (id !== stockWorkspace && confirmLeavingWork()) { setLocationDraft(null); setStockWorkspace(id); }
               }}>{label}</button>)}
           </nav>}
           <section className="ops-card stock-workspace" hidden={adminWorkspace && stockWorkspace !== "supplies"}><header><div><span>MEDS &amp; STATION STOCK</span><h2>Find supply → Choose lot → Record use or receipt</h2></div></header>
@@ -2641,15 +2712,29 @@ export default function InventoryOperations({
             <p className="inventory-filter-help">Counts are supply records across all locations, not a sum of boxes, vials, or other units. Expiration uses the department calendar date.</p>
             <div className="inventory-filter-toolbar stock-workflow-tools">
               <label>Find a supply, barcode, lot or location<input type="search" value={stockSearch} onChange={event => setStockSearch(event.target.value)} placeholder="Search supplies" /></label>
-              <label>Supply location<select value={stockLocation} onChange={event => setStockLocation(event.target.value)}><option value="all">All locations</option>{stockLocations.map(location => <option key={location} value={location}>{location || "Location not recorded"}</option>)}</select></label>
+              <div className="stock-location-picker">
+                {canSetup && <button type="button" aria-expanded={locationDraft !== null} disabled={Boolean(busy)} onClick={() => {
+                  setLocationDraft(draft => draft ?? "");
+                  requestAnimationFrame(() => locationNameRef.current?.focus());
+                }}>+ Add supply location</button>}
+                <label>Supply location<select aria-label="Supply location" value={stockLocation} onChange={event => chooseStockLocation(event.target.value)}><option value="all">All locations</option>{stockLocations.map(location => <option key={location} value={location}>{location || "Location not recorded"}</option>)}</select></label>
+              </div>
               <label>Show supplies<select value={stockFilter} onChange={event => setStockFilter(event.target.value as StockFilter)}><option value="all">All supplies</option><option value="attention">Any stock or expiration alert</option><option value="unknown">Expiration dates to verify</option><option value="low">At / below reorder point</option><option value="expired">Have expired stock</option><option value="expiring">Expire today / within 30 days</option></select></label>
-              <button type="button" onClick={() => { setStockFilter("all"); setStockSearch(""); setStockLocation("all"); }}>Clear supply filters</button>
+              <button type="button" onClick={() => { setStockFilter("all"); setStockSearch(""); chooseStockLocation("all"); }}>Clear supply filters</button>
             </div>
+            {data.supplyLocations === null && <p role="alert">Saved locations could not be loaded. Only locations from existing lots are shown. Refresh to retry.</p>}
+            {canSetup && locationDraft !== null && <form className="stock-add-location" onSubmit={saveLocation}>
+              <label>New supply location<input ref={locationNameRef} value={locationDraft} required maxLength={120}
+                disabled={Boolean(busy)} placeholder="Room, cabinet or shelf" onChange={event => setLocationDraft(event.target.value)} /></label>
+              <button type="button" disabled={Boolean(busy)} onClick={() => { setLocationDraft(null); setError(""); }}>Cancel</button>
+              <button className="ops-primary" disabled={Boolean(busy) || !locationDraft.trim()}>{busy === "supply-location" ? "Saving…" : "Save location"}</button>
+            </form>}
           </section>
+          <datalist id="saved-supply-locations">{stockLocations.filter(Boolean).map(name => <option key={name} value={name} />)}</datalist>
           {canSetup ? <details className="ops-card" hidden={adminWorkspace && stockWorkspace !== "add"} open={adminWorkspace || undefined}>
             <summary>Add a supply record</summary>
             <header><div><h2>New station supply</h2></div></header>
-            <form className="ops-form ops-form-wide" onChange={() => { if (adminWorkspace) setStockSetupDirty(true); }} onSubmit={(event) => {
+            <form className="ops-form ops-form-wide" onChange={() => setStockSetupDirty(true)} onSubmit={(event) => {
               const form = new FormData(event.currentTarget);
               submit(event, "stock", { action: "create_stock_item", name: form.get("name"), sku: form.get("sku"), barcode: form.get("barcode"), unit: form.get("unit"), parLevel: form.get("parLevel"), reorderPoint: form.get("reorderPoint"), quantity: form.get("quantity"), locationId: form.get("locationId"), lotNumber: form.get("lotNumber"), expiresAt: form.get("expiresAt"), expirationTracked: Boolean(form.get("expirationTracked")) });
             }}>
@@ -2660,7 +2745,7 @@ export default function InventoryOperations({
               <label>Par level<input name="parLevel" type="number" min="0" defaultValue="0" /></label>
               <label>Reorder point<input name="reorderPoint" type="number" min="0" defaultValue="0" /></label>
               <label>Starting quantity<input name="quantity" type="number" min="0" defaultValue="0" /></label>
-              <label>Location<input name="locationId" defaultValue="Main station" /></label>
+              <label>Location<input ref={supplyLocationRef} name="locationId" list="saved-supply-locations" maxLength={120} defaultValue="Main station" /></label>
               <label>Lot number<input name="lotNumber" /></label>
               <label>Expiration date<input name="expiresAt" type="date" /></label>
               <label className="stock-expiration-toggle"><input name="expirationTracked" type="checkbox" /> Track expiration alerts</label>
@@ -2691,7 +2776,7 @@ export default function InventoryOperations({
                 {canSetup && <details className="stock-new-lot"><summary>Receive a new lot</summary><form className="stock-restock-form" onSubmit={event => {
                   const fields = new FormData(event.currentTarget);
                   submit(event, `lot-${value(item.row, "id")}`, { action: "create_stock_lot", stockItemId: value(item.row, "id"), quantity: Number(fields.get("quantity")), locationId: fields.get("locationId"), lotNumber: fields.get("lotNumber"), expiresAt: fields.get("expiresAt") });
-                }}><label>Actual receipt quantity ({value(item.row, "unit")})<input name="quantity" type="number" min="1" step="1" required /></label><label>Lot number<input name="lotNumber" required maxLength={120} /></label><label>Station location<input name="locationId" required maxLength={120} /></label><label>Expiration date<input name="expiresAt" type="date" required={Boolean(item.row.expiration_tracked)} /></label><button disabled={Boolean(busy)}>Save received lot</button><small>Creates a separate lot under this supply. Prior dates, quantities and lot IDs stay intact.</small></form></details>}
+                }}><label>Actual receipt quantity ({value(item.row, "unit")})<input name="quantity" type="number" min="1" step="1" required /></label><label>Lot number<input name="lotNumber" required maxLength={120} /></label><label>Station location<input name="locationId" list="saved-supply-locations" required maxLength={120} /></label><label>Expiration date<input name="expiresAt" type="date" required={Boolean(item.row.expiration_tracked)} /></label><button disabled={Boolean(busy)}>Save received lot</button><small>Creates a separate lot under this supply. Prior dates, quantities and lot IDs stay intact.</small></form></details>}
                 <form className="stock-restock-form" onSubmit={event => { event.preventDefault(); const fields = new FormData(event.currentTarget); void action(`restock-${value(item.row, "id")}`, { action: "request_restock", stockItemId: value(item.row, "id"), quantity: Number(fields.get("quantity")), reason: `Restock requested for ${value(item.row, "name")}` }); }}>
                   <label>Restock quantity ({value(item.row, "unit")})<input name="quantity" type="number" min="1" step="1" required defaultValue={openRequest ? Number(openRequest.quantity) : Math.max(1, Number(item.row.par_level || 1) - stockState.usable)} disabled={Boolean(busy) || !canCheck || Boolean(openRequest)} /></label>
                   <button className="restock-request-button" disabled={Boolean(busy) || !canCheck || Boolean(openRequest)}>{openRequest ? formatStatus(openRequest.transaction_type) : "Request restock"}</button>
@@ -2882,7 +2967,7 @@ export default function InventoryOperations({
               <p>Equipment group helps you find similar items. Issue category distinguishes vehicle, air pack and equipment problems.</p>
               <div className="editor-guide"><h4>Where it’s stored</h4><p>Select the rig and compartment first. For a loose item, leave the container unselected.</p></div>
               <label>Apparatus and compartment<select name="compartmentId" value={editorLocation} required onChange={event=>setEditorLocation(event.target.value)}>
-                {!data.compartments.some(c=>c.id===editorLocation) && <option value="">Choose a compartment</option>}{data.apparatus.flatMap((apparatus) => data.compartments.filter((item) => value(item, "apparatus_id") === value(apparatus, "id")).map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(apparatus, "name")} · {value(item, "label")}</option>))}</select></label>
+                {!data.compartments.some(c=>c.id===editorLocation) && <option value="">Choose a compartment</option>}{data.apparatus.flatMap((apparatus) => data.compartments.filter(item => item.apparatus_id === apparatus.id && (item.id === editingEquipment.compartment_id || storageLocations.includes(item))).map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(apparatus, "name")} · {value(item, "label")}</option>))}</select></label>
               <EquipmentContainerPicker location={editorLocation} key={value(editingEquipment, "id")} item={editingEquipment} equipment={data.equipment} apparatus={data.apparatus} busy={Boolean(busy)} onCreate={async (name, itemType) => {
                 const form = equipmentEditorRef.current;
                 if (!form) throw new Error("Reopen the item editor and try again.");
@@ -2931,7 +3016,7 @@ export default function InventoryOperations({
             <div className="inventory-editor-footer" hidden={showingContents && !error}>
               <button className="ops-scan-button" type="button" hidden={showingContents} onClick={() => { setScannerTarget("edit"); setScannerOpen(true); }}>Scan barcode</button>
               <button className="ops-primary" hidden={showingContents} disabled={Boolean(busy)}>{editingContainer ? "Save container" : "Save item"}</button>
-              {view === "builder" && <button data-preview="true" hidden={showingContents} disabled={Boolean(busy)}>Save &amp; preview</button>}
+              {view === "builder" && <button data-preview="true" hidden={showingContents || compartmentMode} disabled={Boolean(busy)}>Save &amp; preview</button>}
               {canSetup ? <button type="button" hidden={showingContents} disabled={Boolean(busy)} style={{ color: "#b42318", borderColor: "#b42318", background: "#fff" }} onClick={() => {
                 if(containerDraftDirty){setError('Save or cancel the contents draft before deleting the container.');return;}
                 if (!window.confirm(`Delete "${value(editingEquipment, "name")}" from active inventory? Inspection and service history will be retained.`)) return;

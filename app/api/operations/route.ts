@@ -99,6 +99,7 @@ export async function GET(request: Request) {
       inspectionSchedulesResult,
       stockItemsResult,
       stockLotsResult,
+      supplyLocationsResult,
       restockRequestsResult,
       equipmentPhotosResult,
       locationChangesResult,
@@ -160,6 +161,10 @@ export async function GET(request: Request) {
         .from("inventory_stock_lots")
         .select("id,stock_item_id,location_type,location_id,lot_number,expires_at,quantity_on_hand")
         .eq("department_id", departmentId).order("id").range(from, to)),
+      new URL(request.url).searchParams.has("stockLocations") && canMutateInventory(session.context, "inventory.setup.manage")
+        ? collectPages((from, to) => supabase.from("inventory_supply_locations").select("name")
+            .eq("department_id", departmentId).order("name").order("id").range(from, to))
+        : null,
       supabase
         .from("inventory_transactions")
         .select("id,stock_item_id,transaction_type,quantity,reason,performed_by,performed_at")
@@ -325,6 +330,7 @@ export async function GET(request: Request) {
       workOrderDocuments,
       inspectionSchedules,
       stock,
+      ...(supplyLocationsResult && { supplyLocations: supplyLocationsResult.error ? null : supplyLocationsResult.data.map(row => row.name) }),
       restockRequests,
       locationChanges,
       scbaTemplates: scbaTemplatesResult.data || [],
@@ -408,6 +414,23 @@ export async function POST(request: Request) {
       if (error) throw error;
       if (data?.first_out !== body.firstOut) return privateJson({ error: "The switch was not confirmed. Refresh to see both engines." }, 503);
       return privateJson({ firstOut: data.first_out, revision: data.revision });
+    }
+
+    if (action === "create_supply_location") {
+      const name = typeof body.name === "string" ? body.name.trim().replace(/\s+/g, " ") : "";
+      if (!name || name.length > 120 || name.toLowerCase() === "all") {
+        return privateJson({ error: "Enter a location name up to 120 characters. All is reserved for the filter." }, 400);
+      }
+      const { data, error } = await supabase.from("inventory_supply_locations")
+        .insert({ department_id: departmentId, name }).select("id,name").single();
+      if (error?.code === "23505") {
+        const existing = await supabase.from("inventory_supply_locations").select("id,name")
+          .eq("department_id", departmentId).eq("name", name).maybeSingle();
+        if (existing.data) return privateJson({ location: existing.data });
+        return privateJson({ error: "This location already exists. Refresh and select the saved location." }, 409);
+      }
+      if (error) throw error;
+      return privateJson({ location: data }, 201);
     }
 
     if (["adjust_stock", "create_notice", "create_work_order", "close_work_order", "update_work_order_status", "create_stock_item", "request_restock", "approve_restock", "fulfill_restock", "create_stock_lot"].includes(action)) {

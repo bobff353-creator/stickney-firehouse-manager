@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inventoryAdminGroups,inventoryLocationFilter} from '../app/inventory-location-filter.ts';
+import {isChecklistLocation,inventoryAdminGroups,inventoryLocationFilter} from '../app/inventory-location-filter.ts';
 const locations=[{id:'cab',apparatus_id:'engine',label:'Cab'},{id:'rear',apparatus_id:'engine',label:'Rear'},{id:'other',apparatus_id:'ambulance',label:'Cab'}];
 const item=(id,location,parent=null,type='individual',rig='engine')=>({id,name:'Same name',apparatus_id:rig,compartment_id:location,parent_equipment_id:parent,item_type:type});
 const items=[item('bag','cab',null,'bag'),item('tool','cab','bag'),item('loose','cab'),item('box','rear',null,'toolbox'),item('wrench','rear','box'),item('foreign','other',null,'bag','ambulance'),item('orphan','gone'),item('unassigned',null),{...item('retired','cab',null,'kit'),retired_at:'2026-01-01'}];
@@ -39,4 +39,16 @@ test('unassigned and orphaned saved locations stay reachable, even with no conta
 test('containers with explicit saved children remain selectable before their grouping type is updated',()=>{
  const result=inventoryLocationFilter([item('legacy','cab'),item('child','cab','legacy')],locations,'engine',{rigId:'engine',locationId:'cab',containerId:'legacy'});
  assert.equal(result.containers.length,1);assert.deepEqual(result.items.map(x=>x.id),['legacy','child']);
+});
+
+test("only the four legacy inspection groups on Stickney 1201 are excluded from storage", () => {
+  const department = "14a76771-4c24-481b-8def-e6cce005c17b";
+  for (const label of ["Vehicle", "Front Tires", "Rear Tires", "Pump / Booster & Foam Tank", "  front  TIRES "]) {
+    assert.equal(isChecklistLocation(department, "1201", label), true);
+    assert.equal(isChecklistLocation(department, "1203", label), false);
+    assert.equal(isChecklistLocation("other", "1201", label), false);
+  }
+  for (const label of ["Cab", "Cab - Cabinet", "SCBA", "Pump tools", "Vehicle supplies"]) {
+    assert.equal(isChecklistLocation(department, "1201", label), false);
+  }
 });

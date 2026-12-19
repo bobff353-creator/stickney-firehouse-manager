@@ -98,6 +98,38 @@
   & .apparatus-admin-panel, & .apparatus-admin-panel > .inventory-ops { min-width: 0; }
   & .builder-live { grid-template-columns: minmax(0,1fr); background: transparent; padding: 0; gap: 14px; }
   & .setup-rig-bar { display: grid; grid-template-columns: minmax(0,1fr); align-items: end; gap: 12px; }
+  & .setup-working-unit { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px; }
+  & .setup-working-unit .setup-new-unit {
+    grid-area: 1 / 2;
+    color: var(--crew-icon); background: transparent; border: 0;
+    font-weight: 700; font-size: 14px; padding: 4px; min-height: 32px;
+  }
+  & .setup-working-unit .setup-new-unit:hover { text-decoration: underline; }
+  & .setup-working-unit .builder-apparatus-picker { display: contents; }
+  & .setup-working-unit select { grid-column: 1/-1; min-width: 0; }
+  & .setup-add-apparatus .apparatus-create-form {
+    display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; padding: 0; margin: 0; border: 0;
+    & fieldset { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,290px),1fr)); gap: 14px; padding: 0; min-width: 0; border: 0; }
+    & label { min-width: 0; color: var(--crew-ink); font-size: 15px; }
+    & label:has(select) { grid-column: 1/-1; }
+    & p { color: var(--crew-muted); margin: 0; font-size: 15px; }
+    & > div { display: flex; gap: 10px; justify-content: end; flex-wrap: wrap; }
+  }
+  & .inventory-ops .compartment-items {
+    display: grid; gap: 12px; scroll-margin-top: 90px;
+    & .setup-back { justify-self: start; background: var(--crew-soft); color: var(--crew-icon); }
+    & header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    & header h2 { font-size: 20px; overflow-wrap: anywhere; margin: 0; }
+    & .compartment-item {
+      display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 14px; align-items: center;
+      width: 100%; min-height: 52px; padding: 12px 8px; background: var(--crew-card); color: var(--crew-ink);
+      border: 0; border-radius: 0; border-bottom: 1px solid var(--crew-line); text-align: left;
+      font-size: 16px; font-weight: 500; white-space: normal; overflow-wrap: anywhere;
+      & small { display: block; color: var(--crew-muted); font-size: 14px; }
+      & span:last-child { color: var(--crew-icon); font-size: 22px; }
+      &:hover, &:focus-visible { background: var(--crew-soft); }
+    }
+  }
   & .builder-apparatus-picker {
     margin: 0;
     gap: 6px;

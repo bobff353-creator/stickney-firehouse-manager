@@ -11,6 +11,7 @@ import InventoryWorkspaceNavigation from "./inventory-workspace-navigation";
 import { inventoryWorkspaceUrl, type InventoryWorkspaceView } from "./inventory-workspace-model";
 import TaskQueueReturn from './task-queue-return';
 import { WorkspaceViewMemory } from "./workspace-view-state";
+import { isChecklistLocation } from "./inventory-location-filter";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import { RequiredConfirmation } from './required-confirmation';
 import InventoryVinProfile from "./inventory-vin-profile";
@@ -447,8 +448,9 @@ export default function Inventory360({
   const [setupRigId, setSetupRigId] = useState(initialApparatusId);
   const [setupWorkspace, setSetupWorkspace] = useState<ApparatusSetupArea>("apparatus");
   const [setupCompartment, setSetupCompartment] = useState("");
-  function openSetup(area: ApparatusSetupArea, compartmentId = "") {
-    if (area === setupWorkspace || !confirmLeavingWork()) return;
+  function openSetup(area: ApparatusSetupArea, compartmentId = "", assetId = "") {
+    if ((area === setupWorkspace && !(area === "equipment" && setupCompartment && !compartmentId)) || !confirmLeavingWork()) return;
+    setAirRecord(assetId);
     setSetupCompartment(compartmentId);
     setSetupWorkspace(area);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -1057,6 +1059,7 @@ export default function Inventory360({
               ) : (
                 <DigitalTwinBuilder
                   data={twinData}
+                  departmentId={departmentId}
                   suiteApparatus={suite.apparatus}
                   preferredApparatusId={setupRigId || selectedApparatusId}
                   onApparatusSelected={setSetupRigId}
@@ -1072,7 +1075,7 @@ export default function Inventory360({
                 openSetup(area);
               }} />}
               {setupWorkspace !== "apparatus" && setupWorkspace !== "import" && ((setupWorkspace !== "repairs" && setupWorkspace !== "maintenance") || canManageRepairs) && (
-                <InventoryOperations key={setupWorkspace} adminWorkspace
+                <InventoryOperations key={setupWorkspace + setupCompartment} adminWorkspace departmentId={departmentId} initialAirRecord={airRecord}
                   view={setupWorkspace === "repairs" || setupWorkspace === "maintenance" ? "service" : setupWorkspace === "stock" ? "stock" : setupWorkspace === "air" ? "air" : "builder"}
                   setupSection={setupWorkspace === "equipment" || setupWorkspace === "checks" || setupWorkspace === "settings" ? setupWorkspace : undefined}
                   initialSetupCompartment={setupWorkspace === "equipment" ? setupCompartment : ""}
@@ -1082,7 +1085,7 @@ export default function Inventory360({
                   onRigSelected={setSetupRigId}
                   onRecords={receiveOperations}
                   onSetup={() => openSetup(setupWorkspace === "maintenance" ? "equipment" : "apparatus", setupWorkspace === "equipment" ? setupCompartment : "")}
-                  onAir={() => openSetup("air")}
+                  onAir={id => openSetup("air", "", id)}
                   onMaintenance={() => openSetup("maintenance")}
                   onRepairs={() => openSetup("repairs")}
                   canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup}
@@ -1123,6 +1126,7 @@ export default function Inventory360({
 
 function DigitalTwinBuilder({
   data,
+  departmentId,
   suiteApparatus,
   preferredApparatusId,
   onApparatusSelected,
@@ -1133,6 +1137,7 @@ function DigitalTwinBuilder({
   notify,
 }: {
   data: TwinData;
+  departmentId: string;
   suiteApparatus: SuiteApparatus[];
   preferredApparatusId: string;
   onApparatusSelected: (id: string) => void;
@@ -1142,6 +1147,9 @@ function DigitalTwinBuilder({
   onFleetReload: () => Promise<void>;
   notify: (message: string) => void;
 }) {
+  const [addingRig, setAddingRig] = useState(data.apparatus.length === 0);
+  const [rigDirty, setRigDirty] = useState(false);
+  const newRigId = useRef("");
   const [sourceUnitId, setSourceUnitId] = useState("");
   const [viewKey, setViewKey] = useState("driver");
   const [doorState, setDoorState] = useState("closed");
@@ -1166,7 +1174,6 @@ function DigitalTwinBuilder({
   const unlinkedUnits = suiteApparatus.filter((unit) => (
     !matchingTwin(unit, data.apparatus)
   ));
-  const effectiveSourceUnitId = sourceUnitId || unlinkedUnits[0]?.id || "";
   const effectiveApparatusId = data.apparatus.find(item => item.id === preferredApparatusId)?.id || data.apparatus[0]?.id || "";
   useEffect(()=>{if(effectiveApparatusId&&effectiveApparatusId!==preferredApparatusId)onApparatusSelected(effectiveApparatusId)},[effectiveApparatusId,preferredApparatusId,onApparatusSelected])
   const loadingLocations = Boolean(effectiveApparatusId && data.loadedApparatusId !== effectiveApparatusId);
@@ -1185,7 +1192,7 @@ function DigitalTwinBuilder({
   const [newCompartmentDirty, setNewCompartmentDirty] = useState(false);
   const [statusDirty, setStatusDirty] = useState(false);
   const [weeklyDirty, setWeeklyDirty] = useState(false);
-  useUnsavedWork(Boolean(photoFile || pendingHotspot || editingCompartmentId || newCompartmentDirty || statusDirty || weeklyDirty), Boolean(busy));
+  useUnsavedWork(Boolean(rigDirty || photoFile || pendingHotspot || editingCompartmentId || newCompartmentDirty || statusDirty || weeklyDirty), Boolean(busy));
   const photoPreview = photoFile ? photoDraft?.preview : '';
   function setPhotoFile(file: File | null) {
     setPhotoDraft(file ? { file, preview: URL.createObjectURL(file), apparatusId: effectiveApparatusId } : null);
@@ -1194,7 +1201,8 @@ function DigitalTwinBuilder({
     item.id === effectiveApparatusId
   ));
   const photos = data.photos.filter((photo) => photo.apparatus_id === effectiveApparatusId);
-  const compartments = data.compartments.filter((item) => item.apparatus_id === effectiveApparatusId);
+  const compartments = data.compartments.filter(item => item.apparatus_id === effectiveApparatusId
+    && !isChecklistLocation(departmentId, selectedApparatus?.name, item.label));
   const effectiveHotspotCompartmentId = (
     compartments.some((item) => item.id === hotspotCompartmentId)
       ? hotspotCompartmentId
@@ -1221,54 +1229,64 @@ function DigitalTwinBuilder({
     return result;
   }
 
-  async function createApparatusFromSuite() {
-    const source = suiteApparatus.find((unit) => unit.id === effectiveSourceUnitId);
-    if (!source) {
-      setError("Select a real department apparatus record.");
+  function changeWorkingUnit(id?: string) {
+    if (!confirmLeavingWork()) return;
+    setNewCompartmentDirty(false);
+    setStatusDirty(false);
+    setWeeklyDirty(false);
+    setPhotoFile(null);
+    setCameraOpen(false);
+    setPhotoCompartmentId("");
+    setHotspotCompartmentId("");
+    setHotspotPhotoId("");
+    setPendingHotspot(null);
+    setEditingCompartmentId("");
+    setError("");
+    if (id) onApparatusSelected(id);
+    else setAddingRig(true);
+  }
+
+  async function addApparatus(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    const source = unlinkedUnits.find(unit => unit.id === sourceUnitId);
+    if (sourceUnitId && !source) {
+      setError("That unit is no longer available to link. Refresh the apparatus list.");
+      return;
+    }
+    const name = source ? source.unit_name || source.call_sign : String(form.get("name") || "").trim();
+    if (!name || (!source && !String(form.get("assetType") || "").trim())) {
+      setError("Enter a unit name and apparatus type.");
+      return;
+    }
+    if (!source && (data.apparatus.some(unit => normalize(unit.name) === normalize(name))
+      || suiteApparatus.some(unit => [unit.call_sign, unit.unit_name].some(field => normalize(field) === normalize(name))))) {
+      setError("That unit already exists. Select it under Working apparatus or link the existing unit.");
       return;
     }
     setBusy("apparatus");
     setError("");
     try {
+      newRigId.current ||= crypto.randomUUID();
+      const id = source?.id || newRigId.current;
       const result = await jsonAction({
-        action: "create_apparatus",
-        id: source.id,
-        name: source.unit_name || source.call_sign,
-        assetType: source.unit_type || "Not recorded",
+        action: "create_apparatus", id, name, link: Boolean(source),
+        assetType: source ? source.unit_type || "Not recorded" : form.get("assetType"),
+        vin: form.get("vin"), manufacturer: form.get("manufacturer"),
+        model: form.get("model"), year: form.get("year"),
       });
-      const apparatus = record(result.apparatus);
-      const id = text(apparatus?.id, 80) || source.id;
+      if (record(result.apparatus)?.id !== id) throw new Error("Could not confirm the saved unit. Refresh before trying again.");
+      await Promise.all([onReload(id), onFleetReload()]);
       onApparatusSelected(id);
-      setPhotoFile(null); setCameraOpen(false); setPhotoCompartmentId('');
+      setBuilderStep("identity");
+      setAddingRig(false);
+      setRigDirty(false);
       setSourceUnitId("");
-      await onReload(id);
-      notify("Apparatus added to the department Inventory.");
+      newRigId.current = "";
+      notify("Apparatus added to inventory.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Apparatus could not be created.");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function createStandaloneApparatus(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    setBusy("apparatus");
-    setError("");
-    try {
-      await jsonAction({
-        action: "create_apparatus",
-        name: form.get("name"),
-        assetType: form.get("assetType"),
-        vin: form.get("vin"),
-        manufacturer: form.get("manufacturer"),
-        model: form.get("model"),
-        year: form.get("year"),
-      });
-      notify("Apparatus added to the department inventory.");
-      window.location.reload();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Apparatus could not be created.");
+      setError(caught instanceof Error ? caught.message : "Apparatus could not be added.");
     } finally {
       setBusy("");
     }
@@ -1332,6 +1350,10 @@ function DigitalTwinBuilder({
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const label = String(form.get("label") || "").trim();
+    if (isChecklistLocation(departmentId, selectedApparatus?.name, label)) {
+      setError("That name is used for an inspection section. Enter a storage compartment name.");
+      return;
+    }
     if (compartments.some(item => item.label.trim().toLowerCase() === label.toLowerCase())) {
       setError(`${label} is already saved for this apparatus.`);
       return;
@@ -1365,6 +1387,10 @@ function DigitalTwinBuilder({
   async function updateCompartment(event: FormEvent<HTMLFormElement>, compartmentId: string) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (isChecklistLocation(departmentId, selectedApparatus?.name, form.get("label"))) {
+      setError("That name is used for an inspection section. Enter a storage compartment name.");
+      return;
+    }
     setBusy(`compartment-${compartmentId}`);
     setError("");
     try {
@@ -1530,26 +1556,52 @@ function DigitalTwinBuilder({
         </div>
       ) : null}
 
+      {addingRig ? (
+        <section className="builder-section setup-add-apparatus">
+          <h2>Add apparatus</h2>
+          <form className="builder-form apparatus-create-form" onSubmit={addApparatus} onInput={event => { if (event.target instanceof HTMLInputElement) setRigDirty(true); }}>
+            <fieldset disabled={Boolean(busy)}>
+              {(unlinkedUnits.length > 0 || sourceUnitId) && <label>Apparatus source
+                <select value={sourceUnitId} onChange={event => {
+                  if (rigDirty && !confirmLeavingWork()) return;
+                  setSourceUnitId(event.target.value);
+                  setRigDirty(false);
+                  setError("");
+                }}>
+                  <option value="">Create a new unit</option>
+                  {unlinkedUnits.map(unit => <option key={unit.id} value={unit.id}>Link {unit.unit_name || unit.call_sign}</option>)}
+                </select>
+              </label>}
+              {!sourceUnitId && <>
+                <label>Unit name<input id="apparatus-name" name="name" required maxLength={120} placeholder="Unit number or name" /></label>
+                <label>Apparatus type<input name="assetType" required maxLength={80} placeholder="Engine, ambulance, truck…" /></label>
+                <label>VIN (optional)<input name="vin" maxLength={40} autoComplete="off" /></label>
+                <label>Manufacturer (optional)<input name="manufacturer" /></label>
+                <label>Model (optional)<input name="model" /></label>
+                <label>Year (optional)<input name="year" type="number" min="1900" max="2100" /></label>
+              </>}
+            </fieldset>
+            {!sourceUnitId && <p>The new unit will be listed as In service in Fleet.</p>}
+            <div>
+              {data.apparatus.length > 0 && <button type="button" disabled={Boolean(busy)} onClick={() => {
+                if (!confirmLeavingWork()) return;
+                setRigDirty(false); setAddingRig(false); setSourceUnitId(""); setError(""); newRigId.current = "";
+              }}>Cancel</button>}
+              <button type="submit" className="primary" disabled={Boolean(busy)}>{busy ? "Saving…" : sourceUnitId ? "Link apparatus" : "Save apparatus"}</button>
+            </div>
+          </form>
+        </section>
+      ) : <>
       <div className="setup-rig-bar">
-        {data.apparatus.length > 0 ? (
+        <div className="setup-working-unit">
+          <button type="button" className="setup-new-unit" disabled={Boolean(busy)}
+            onClick={() => changeWorkingUnit()}>+ Add apparatus</button>
           <label className="builder-apparatus-picker">
             Working apparatus
             <select
               value={effectiveApparatusId}
               disabled={Boolean(busy)}
-              onChange={(event) => {
-                if (!confirmLeavingWork()) return;
-                setNewCompartmentDirty(false);
-                setStatusDirty(false);
-                setWeeklyDirty(false);
-                onApparatusSelected(event.target.value);
-                setPhotoFile(null); setCameraOpen(false); setPhotoCompartmentId('');
-                setHotspotCompartmentId("");
-                setHotspotPhotoId("");
-                setPendingHotspot(null);
-                setEditingCompartmentId("");
-                setError("");
-              }}
+              onChange={event => changeWorkingUnit(event.target.value)}
             >
               {data.apparatus.map((unit) => (
                 <option key={unit.id} value={unit.id}>
@@ -1558,7 +1610,7 @@ function DigitalTwinBuilder({
               ))}
             </select>
           </label>
-        ) : <h2>Add an apparatus</h2>}
+        </div>
       <nav className="builder-section-nav" aria-label="Apparatus details and locations">
         {([
           ["identity", "Details", selectedApparatus ? titleCase(selectedApparatus.status) : "Add unit"],
@@ -1619,44 +1671,6 @@ function DigitalTwinBuilder({
             <small>{normalize(selectedApparatus.status) === "outofservice" ? "Not needed while this apparatus is Out of Service." : "The weekly check appears in Duties and Live Operations on this day."}</small>
           </form>
           </div>
-        ) : null}
-        {unlinkedUnits.length ? (
-          <div className="builder-form identity-source-form">
-            <label>
-              Connected department apparatus
-              <select
-                value={effectiveSourceUnitId}
-                onChange={(event) => setSourceUnitId(event.target.value)}
-              >
-                {unlinkedUnits.map((unit) => (
-                  <option key={unit.id} value={unit.id}>
-                    {unit.unit_name || unit.call_sign || "Unnamed apparatus"}
-                    {unit.call_sign ? ` - ${unit.call_sign}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              className="primary"
-              type="button"
-              onClick={() => void createApparatusFromSuite()}
-              disabled={busy === "apparatus"}
-            >
-              {busy === "apparatus" ? "Saving..." : "Save apparatus to Inventory"}
-            </button>
-          </div>
-        ) : suiteApparatus.length === 0 ? (
-          <form className="builder-form apparatus-create-form" onSubmit={createStandaloneApparatus}>
-            <label>Unit name<input id="apparatus-name" name="name" required placeholder="Example: Engine 1" /></label>
-            <label>Apparatus type<input name="assetType" required placeholder="Engine, ambulance, truck..." /></label>
-            <label>VIN<input name="vin" autoComplete="off" /></label>
-            <label>Manufacturer<input name="manufacturer" /></label>
-            <label>Model<input name="model" /></label>
-            <label>Year<input name="year" type="number" min="1900" max="2100" /></label>
-            <button className="primary" disabled={busy === "apparatus"}>
-              {busy === "apparatus" ? "Saving..." : "Save apparatus"}
-            </button>
-          </form>
         ) : null}
         {selectedApparatus&&<RigIdentifiers key={effectiveApparatusId} id={effectiveApparatusId} base={(selectedApparatus as unknown as {rig_references?:Record<string,string>}).rig_references||{}}/>}
         {selectedApparatus ? <details className="setup-vin" key={`vin-${effectiveApparatusId}`}><summary>VIN, specifications &amp; service information</summary><InventoryVinProfile
@@ -1977,6 +1991,7 @@ function DigitalTwinBuilder({
         notify('Photo captured. Review the preview, then select Save photo for review.');
         requestAnimationFrame(() => photoFormRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
       }} /> : null}
+      </>}
     </div>
   );
 }

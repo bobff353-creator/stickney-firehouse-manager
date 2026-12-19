@@ -45,3 +45,11 @@ export function inventoryLocationFilter<T extends Row>(equipment:T[], compartmen
   const containerId=locationId&&(selection.containerId==='loose'||containers.some(item=>text(item.id)===selection.containerId))?selection.containerId:'';
   return {locations,locationId,containers,containerId,hasUnassigned:items.some(item=>!item.compartment_id),items:inLocation.filter(item=>!containerId||(containerId==='loose'?!item.parent_equipment_id:text(item.id)===containerId||text(item.parent_equipment_id)===containerId))};
 }
+
+const checkLabels1201 = new Set(["vehicle", "front tires", "rear tires", "pump / booster & foam tank"]);
+
+// Legacy inspection groups share the location table. Keep their IDs for checks and history.
+export function isChecklistLocation(departmentId: string, rig: unknown, label: unknown) {
+  return departmentId === "14a76771-4c24-481b-8def-e6cce005c17b" && text(rig).trim() === "1201"
+    && checkLabels1201.has(text(label).trim().replace(/\s+/g, " ").toLowerCase());
+}

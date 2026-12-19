@@ -23,7 +23,9 @@ test("admin configuration exposes vehicle, check, and equipment location control
   for (const label of ["Apparatus & locations", "Checklists & schedules", "Equipment & kits", "Air packs & bottles", "Medication & stock", "Work orders", "Preventive maintenance", "Fleet settings"]) {
     assert.ok(adminNavigation.includes(label), label);
   }
-  assert.match(shell, /<label>VIN<input name="vin"/);
+  assert.match(shell, /<label>VIN \(optional\)<input name="vin"/);
+  assert.match(shell, /\+ Add apparatus/);
+  assert.match(operations, /\+ Add supply location/);
   assert.match(operations, /Check schedules/);
   assert.match(operations, /Read-only member checklist preview/);
   assert.match(operations, /Apparatus and compartment/);
@@ -34,7 +36,7 @@ test("administrator setup avoids a single scroll-of-death workspace", () => {
   assert.match(shell, /const \[setupWorkspace, setSetupWorkspace\]/);
   assert.match(shell, /setupWorkspace === "apparatus" &&/);
   assert.match(shell, /setupWorkspace !== "apparatus" &&/);
-  assert.match(shell, /key=\{setupWorkspace\}/);
+  assert.match(shell, /key=\{setupWorkspace \+ setupCompartment\}/);
   assert.match(shell, /const \[builderStep, setBuilderStep\]/);
   assert.match(shell, /className="builder-section-nav"/);
   assert.match(shell, /hidden=\{builderStep !== "identity"\}/);
