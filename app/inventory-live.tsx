@@ -46,7 +46,7 @@ const workspaceCopy: Record<View, { eyebrow: string; title: string; description:
   fleet: { eyebrow: "INVENTORY WORKSPACE", title: "Operational checks", description: "Daily, weekly, inventory, and air-pack checks by apparatus." },
   inventory: { eyebrow: "APPARATUS INVENTORY", title: "Inventory checks", description: "Start or resume the saved inventory for each apparatus." },
   check: { eyebrow: "ACTIVE WORK", title: "Complete this check", description: "Work one location at a time. Every result saves to the department record." },
-  equipment: { eyebrow: "EQUIPMENT RECORDS", title: "Find equipment", description: "Search by name, apparatus, compartment, barcode, or serial number." },
+  equipment: { eyebrow: "EQUIPMENT RECORDS", title: "Equipment records", description: "Find equipment, hydro tests, service history and QR labels." },
   air: { eyebrow: "AIR EQUIPMENT", title: "Air Packs & Bottles", description: "Individual IDs, locations, weekly checks, and maintenance history." },
   reports: { eyebrow: "COMPLETED WORK", title: "Reports & approvals", description: "Review, approve, print, or email completed checks." },
   readiness: { eyebrow: "READINESS EXCEPTIONS", title: "Items needing attention", description: "Review saved equipment problems and connected inventory updates." },
@@ -382,11 +382,28 @@ export default function Inventory360({
   const setView = useCallback((next: View, reportId = "") => {
     if (!confirmLeavingWork()) return;
     window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, next, selectedApparatusId, reportId));
+    setEquipmentLink("");
+    setAirRecord("");
     setSelectedReportId(reportId);
     if(next==="setup"&&selectedApparatusId)setSetupRigId(selectedApparatusId);
     setStartRepairNotice(false);
     setViewState(next);
   }, [selectedApparatusId]);
+
+  function openEquipmentRecords(rigId: string) {
+    if (!confirmLeavingWork()) return;
+    setSelectedApparatusId(rigId);
+    setEquipmentLink("");
+    window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, "equipment", rigId));
+    setViewState("equipment");
+  }
+
+  function openAirRecord(id = "") {
+    if (!confirmLeavingWork()) return;
+    setAirRecord(id);
+    window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, "air", selectedApparatusId));
+    setViewState("air");
+  }
 
   function openRigCheck(apparatusId: string, checkType: CheckType, resumeId = "") {
     if (!confirmLeavingWork()) return;
@@ -414,6 +431,8 @@ export default function Inventory360({
     apparatus: [],
     events: [],
   });
+  const [equipmentLink, setEquipmentLink] = useState(initialEquipmentId);
+  const [airRecord, setAirRecord] = useState("");
   const [twinState, setTwinState] = useState<LoadState>("loading");
   const [twinData, setTwinData] = useState<TwinData>(emptyTwin);
   const [fleetOperations, setFleetOperations] = useState<FleetOperationsSummary>(emptyFleetOperations);
@@ -730,6 +749,7 @@ export default function Inventory360({
             onRigSelected={id => { setSelectedApparatusId(id); replaceCheckAddress(id); }}
             onOpenUnit={openRigCheck}
             onNavigate={setView}
+            onEquipmentRecords={openEquipmentRecords}
             onReports={id => setView("reports", id)}
             onRepairs={() => setView("service")}
             onRecords={receiveOperations}
@@ -752,11 +772,11 @@ export default function Inventory360({
               <p>Each apparatus has its own inventory check, progress, and completion record.</p>
             </div>
           </div>
-          <InventoryOperations onRecords={receiveOperations} view="inventory" onSetup={() => setView("setup")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations onRecords={receiveOperations} view="inventory" onEquipmentRecords={openEquipmentRecords} onSetup={() => setView("setup")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
 
-      {view === "fleet" && <section className="page due-now-page"><InventoryOperations view="due" showAllChecks initialDueRigId={selectedApparatusId} onRigSelected={id => { setSelectedApparatusId(id); window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, "fleet", id)); }} onOpenUnit={openRigCheck} onReports={id=>setView("reports",id)} onRecords={receiveOperations} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section>}
+      {view === "fleet" && <section className="page due-now-page"><InventoryOperations view="due" onEquipmentRecords={openEquipmentRecords} showAllChecks initialDueRigId={selectedApparatusId} onRigSelected={id => { setSelectedApparatusId(id); window.history.replaceState(null, "", inventoryWorkspaceUrl(window.location.href, "fleet", id)); }} onOpenUnit={openRigCheck} onReports={id=>setView("reports",id)} onRecords={receiveOperations} onSetup={() => setView("setup")} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section>}
 
       {view === "apparatus" ? (
         <section className="page fleet-page">
@@ -843,7 +863,7 @@ export default function Inventory360({
                     <div className="fleet-visual real-source">
                       <span className="card-label">DEPARTMENT APPARATUS</span>
                       <div className="fleet-source-panel">
-                        <span>{unit.call_sign || unit.unit_type || "UNIT"}</span>
+                        {unit.call_sign && unit.call_sign !== unit.unit_name && <span>{unit.call_sign}</span>}
                         <b>{unit.unit_name || "Unnamed apparatus"}</b>
                         <small>
                           {twinState === "unavailable"
@@ -884,6 +904,10 @@ export default function Inventory360({
                             <small>{notNeeded ? "Not needed · Out of Service" : active ? `${remaining} left · Resume` : unavailable ? "Not configured" : `${configured} items · Start`}</small>
                           </button>;
                         })}
+                        <button type="button" onClick={() => openEquipmentRecords(unit.id)}>
+                          <strong>Equipment records</strong>
+                          <small>Service &amp; history</small>
+                        </button>
                       </div>
                       <button className="card-action" onClick={() => void openUnit(unit)}>
                         <span className="card-action-copy">
@@ -912,12 +936,12 @@ export default function Inventory360({
         </section>
       ) : null}
 
-      {view === "air" ? <section className="page air-equipment-page"><InventoryOperations onRecords={receiveOperations} view="air" onSetup={() => setView("setup")} onRepairs={() => setView("service")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section> : null}
+      {view === "air" ? <section className="page air-equipment-page"><InventoryOperations onRecords={receiveOperations} view="air" initialAirRecord={airRecord} onSetup={() => setView("setup")} onRepairs={() => setView("service")} onOpenUnit={openRigCheck} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} /></section> : null}
 
       {view === "equipment" ? (
         <section className="page equipment-page">
           <div className="page-heading compact crew-heading"><div><span className="eyebrow">DEPARTMENT EQUIPMENT</span><h1>Find an asset, compartment, or kit.</h1><p>Search across every apparatus and scan an asset tag without guessing where it is stored.</p></div></div>
-          <InventoryOperations onRecords={receiveOperations} view="equipment" initialEquipmentId={initialEquipmentId} onSetup={() => setView("setup")} onAir={() => setView("air")} scanRequest={scanRequest} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
+          <InventoryOperations onRecords={receiveOperations} view="equipment" initialApparatusId={selectedApparatusId} initialEquipmentId={equipmentLink} onSetup={() => setView("setup")} onAir={openAirRecord} scanRequest={scanRequest} canCheck={canCheck} canManageRepairs={canManageRepairs} canSetup={canSetup} />
         </section>
       ) : null}
 

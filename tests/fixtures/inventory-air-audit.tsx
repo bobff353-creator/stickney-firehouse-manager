@@ -44,6 +44,10 @@ if(new URLSearchParams(window.location.search).has('service')) {
  Object.assign(pack,{last_serviced_date:'2024-12-31',service_interval_months:24,service_reminder_months:4});
  data.equipment.push({id:'fixture-spreaders',apparatus_id:rig.id,compartment_id:compartment.id,compartment_label:compartment.label,name:'Preview Spreaders',equipment_category:'equipment',check_types:['inventory'],item_type:'individual',quantity_required:1,service_status:'in_service',updated_at:'2026-09-10T12:00:00Z',last_serviced_date:'2020-01-31',service_interval_months:60,service_reminder_months:3});
 }
+if (new URLSearchParams(location.search).has("counting")) {
+  data.checks.push({ id: "count", apparatus_id: rig.id, check_type: "inventory", status: "in_progress" });
+  data.checkItems.push({ id: "line1", check_id: "count", result: "pending" }, { id: "line2", check_id: "count", result: "pass" });
+}
 window.airAudit={data,requests:[],errors:[]};
 window.fetch=async(input,init)=>{
  const url=String(input); if(!url.startsWith('/api/'))throw Error('External request blocked in fictional fixture');

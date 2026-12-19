@@ -222,3 +222,193 @@
     grid-template-columns:repeat(2,minmax(0,1fr));
   }
 }
+
+/* Keep status, inventory counts and equipment records on the crew palette. */
+@media screen {
+  .inventory-app-shell.inventory-portal-refresh.inventory-crew-flow.inventory-watchline {
+    & .fleet-page .inventory-metrics {
+      display: grid;
+      grid-template-columns: repeat(3,minmax(0,1fr));
+      gap: 10px;
+      padding: 0;
+      background: transparent;
+      border: 0;
+    }
+    & .fleet-page :is(.inventory-metrics button,.fleet-filter-summary,.fleet-card,.fleet-card-body),
+    & .inventory-checks-card .due-check-grid > article {
+      background: var(--crew-card);
+      color: var(--crew-ink);
+      border: 1px solid var(--crew-line);
+      border-radius: 12px;
+      min-width: 0;
+    }
+    & .fleet-page .inventory-metrics button {
+      padding: 14px;
+      text-align: left;
+      white-space: normal;
+    }
+    & .fleet-page .inventory-metrics button span,
+    & .fleet-page .fleet-card .card-top > div > span,
+    & .equipment-search-card .equipment-record-summary :is(dt,header span),
+    & .inventory-checks-card .due-check-grid article span {
+      color: var(--crew-icon);
+      font-weight: 750;
+      font-size: 13px;
+      line-height: 1.35;
+      letter-spacing: .025em;
+      text-transform: none;
+    }
+    & .fleet-page .inventory-metrics strong:not(.danger-text),
+    & .fleet-page .fleet-card :is(h2,.fleet-card-meta b),
+    & .inventory-checks-card .due-check-grid article h3,
+    & .equipment-search-card .equipment-record-summary :is(h3,dd) {
+      color: var(--crew-ink);
+    }
+    & .fleet-page :is(.inventory-metrics small,.fleet-filter-summary,.fleet-card-meta span,.card-top p,.unit-notes),
+    & .inventory-checks-card .due-check-grid article p {
+      color: var(--crew-muted);
+      font-size: 14px;
+      line-height: 1.45;
+      white-space: normal;
+    }
+    & .fleet-page .fleet-visual.real-source {
+      background: #142a42;
+      height: auto;
+      min-height: 126px;
+    }
+    & .fleet-page .fleet-visual.real-source :is(.card-label,span,b,small) {
+      color: #f6f9ff;
+      font-size: 14px;
+      line-height: 1.35;
+      letter-spacing: .02em;
+    }
+    & .fleet-page .fleet-visual.real-source .card-label { font-size: 12px; }
+    & .fleet-page .fleet-visual.real-source .fleet-source-panel b { font-size: 26px; }
+    & .fleet-page .fleet-visual.real-source::after { display:none; }
+    & .fleet-page .fleet-card .card-top .state-pill,
+    & .equipment-page .equipment-record-button .equipment-status {
+      font-size: 13px;
+      line-height: 1.4;
+      padding: 4px 8px;
+      letter-spacing: 0;
+    }
+    & .fleet-page .fleet-card .card-top { gap: 10px; flex-wrap: wrap; }
+    & .fleet-page .fleet-card .fleet-card-meta span { padding: 8px; min-width: 0; overflow-wrap: anywhere; }
+    & .fleet-page .fleet-card .fleet-card-meta span b { font-size: 15px; }
+    & .fleet-page .fleet-filter-summary { margin: 12px 0; padding: 10px 14px; }
+    & .fleet-page .fleet-card .fleet-card-body { border: 0; }
+    & .fleet-page .fleet-card .fleet-visual { border-bottom: 0; }
+    & .fleet-page .fleet-direct-actions {
+      grid-template-columns: repeat(auto-fit,minmax(min(125px,100%),1fr));
+      gap: 8px;
+    }
+    & .fleet-page .fleet-direct-actions button,
+    & .fleet-page .fleet-card-meta,
+    & .inventory-checks-card .due-check-grid article .inventory-record-link,
+    & .equipment-page .equipment-record-summary .service-schedule-summary {
+      background: var(--crew-soft);
+      color: var(--crew-ink);
+      border-color: var(--crew-line);
+    }
+    & .fleet-page .fleet-direct-actions button {
+      min-width: 0;
+      padding: 10px 6px;
+      white-space: normal;
+      text-transform: none;
+      opacity: 1;
+    }
+    & .fleet-page .fleet-direct-actions button :is(strong,small),
+    & .equipment-page .equipment-record-summary .service-schedule-summary :is(strong,span) {
+      display: block;
+      font-size: 14px;
+      line-height: 1.4;
+      color: var(--crew-ink);
+    }
+    & .fleet-page .fleet-direct-actions button small { font-size: 13px; color: var(--crew-muted); }
+    & .fleet-page .fleet-direct-actions button:disabled { border: 1px dashed var(--crew-line); background: var(--crew-card); }
+    & .fleet-page .fleet-card .card-action {
+      background: #183759;
+      color: white;
+      border-radius: 9px;
+    }
+    & .fleet-page .fleet-card .card-action :is(strong,span,small) {
+      color: white;
+      font-size: 14px;
+      line-height: 1.45;
+      white-space: normal;
+    }
+    & .inventory-checks-card .due-check-grid {
+      grid-template-columns: repeat(auto-fit,minmax(min(370px,100%),1fr));
+    }
+    & .inventory-checks-card .due-check-grid > article {
+      border-left: 5px solid var(--crew-icon);
+      padding: 16px;
+      grid-template-columns: 1fr 1fr;
+      align-content: start;
+      gap: 12px;
+    }
+    & .inventory-checks-card .due-check-grid > article.in-progress { border-left-color: #d99a1b; }
+    & .inventory-checks-card .due-check-grid article > div:first-child { grid-column: 1/-1; }
+    & .inventory-checks-card .due-check-grid .due-progress { grid-column: 1/-1; grid-row: 2; background: var(--crew-line); }
+    & .inventory-checks-card .due-check-grid article button {
+      grid-column: auto;
+      grid-row: 3;
+      min-width: 0;
+      min-height: 46px;
+      height: 100%;
+      padding: 8px;
+      font-size: 14px;
+      line-height: 1.35;
+      white-space: normal;
+    }
+    & .inventory-checks-card .due-check-grid article button:last-child:enabled {
+      background: var(--crew-red);
+      color: white;
+    }
+    & .record-link, & .record-back {
+      display: inline-flex;
+      align-items: center;
+      color: var(--crew-icon);
+      font-size: 15px;
+      font-weight: 700;
+      min-height: 44px;
+      overflow-wrap: anywhere;
+      text-decoration: underline;
+      text-underline-offset: .2em;
+    }
+    & .equipment-search-card .equipment-record-summary {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      scroll-margin-top: 128px;
+    }
+    & .equipment-search-card .equipment-record-summary > :is(header,.ops-primary,.asset-attention-list,.service-schedule-summary) {
+      margin-bottom: 12px;
+    }
+    & .equipment-search-card .equipment-record-summary > .ops-primary {
+      text-transform: none;
+      letter-spacing: normal;
+      font-size: 15px;
+      white-space: normal;
+    }
+    & .equipment-search-card .equipment-record-summary .asset-attention-list li {
+      color: var(--crew-warning);
+      background: var(--crew-soft);
+      font-size: 15px;
+      padding: 10px;
+    }
+    & .equipment-search-card .equipment-record-summary > dl {
+      display: grid;
+      grid-template-columns: repeat(auto-fit,minmax(min(195px,100%),1fr));
+      gap: 14px;
+    }
+    & .equipment-search-card .equipment-record-summary dd { font-size: 15px; }
+    @media (max-width: 720px) {
+      & .equipment-search-card .equipment-search-tools { grid-template-columns: minmax(0,1fr); }
+      & .equipment-search-card .equipment-search-tools > * { grid-column: 1; }
+      & .fleet-page .inventory-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      & .fleet-page .inventory-metrics button { padding: 10px; }
+      & .fleet-page .fleet-grid { grid-template-columns: minmax(0,1fr); }
+    }
+  }
+}

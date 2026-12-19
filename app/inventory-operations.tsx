@@ -449,6 +449,8 @@ export default function InventoryOperations({
   initialApparatusId = "",
   initialDueRigId = "",
   initialEquipmentId = "",
+  initialAirRecord = "",
+  onEquipmentRecords,
   initialWorkOrderId = "",initialReportId="",
   initialCheckType = "",
   initialResumeId = "",
@@ -481,6 +483,8 @@ export default function InventoryOperations({
   initialApparatusId?: string;
   initialDueRigId?: string;
   initialEquipmentId?: string;
+  initialAirRecord?: string;
+  onEquipmentRecords?: (rigId: string) => void;
   initialWorkOrderId?: string;initialReportId?:string;
   initialCheckType?: "daily" | "weekly" | "inventory" | "air_pack" | "drug" | "";
   initialResumeId?: string;
@@ -498,7 +502,7 @@ export default function InventoryOperations({
   canManageRepairs?: boolean;
   canSetup?: boolean;
   onRepairs?: () => void;
-  onAir?: () => void;
+  onAir?: (id?: string) => void;
   onReports?: (checkId?: string) => void;
   onBackToDue?: () => void;
   onNavigate?: (view: "equipment" | "service" | "stock") => void;
@@ -559,8 +563,25 @@ export default function InventoryOperations({
   const [equipmentDraft,setEquipmentDraft] = useState({id:'',dirty:false});
   const [containerDraftDirty,setContainerDraftDirty] = useState(false);
   const reportContainerDraft = useCallback((dirty:boolean)=>setContainerDraftDirty(dirty),[]);
-  const [selectedDirectoryEquipment, setSelectedDirectoryEquipment] = useState<Row | null>(null);
+  const [directoryId, selectDirectoryId] = useState("");
+  const selectedDirectoryEquipment = directoryId
+    ? data.equipment.find(item => item.id === directoryId && !item.retired_at)
+    : undefined;
+  const returnToEquipment = useRef("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  function setSelectedDirectoryEquipment(item: Row | null) {
+    if (!item) returnToEquipment.current = directoryId;
+    selectDirectoryId(item ? value(item, "id") : "");
+    if (view !== "equipment") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "equipment");
+    if (item) url.searchParams.set("equipment", value(item, "id"));
+    else url.searchParams.delete("equipment");
+    window.history.replaceState(window.history.state, "", url);
+  }
   const equipmentLinkApplied=useRef(false);
+  const rigFilterApplied = useRef(false);
   const repairLinkApplied=useRef(false);
   const [linkedRepairId,setLinkedRepairId]=useState('');
 
@@ -589,13 +610,21 @@ export default function InventoryOperations({
   const builderTopRef = useRef<HTMLElement>(null);
   const scheduleEditorRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (view !== "equipment" || loading || !selectedDirectoryEquipment) return;
+    if (view !== "equipment" || loading) return;
+    if (!directoryId) {
+      if (!returnToEquipment.current) return;
+      const row = Array.from(resultRef.current?.querySelectorAll("button") || [])
+        .find(button => button.dataset.record === returnToEquipment.current);
+      returnToEquipment.current = "";
+      (row || searchRef.current)?.focus();
+      return;
+    }
     directorySummaryRef.current?.focus({ preventScroll: true });
     directorySummaryRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
-  }, [loading, selectedDirectoryEquipment, view]);
+  }, [loading, directoryId, view]);
   const editingContainer = Boolean(canSetup && editingEquipment && isInventoryContainer(editingEquipment,data.equipment));
   const showingContents = editingContainer && editorSection === "contents";
-  const openEquipmentEditor = (item: Row, section = "basics") => { if (item.scba_asset_kind) { onAir(); return; } setContainerDraftDirty(false); setEquipmentDraft({id:value(item,'id'),dirty:false}); setError(""); setMessage(""); setEditorSection(section); setEditorLocation(value(item,"compartment_id")); setEditingEquipment(item); };
+  const openEquipmentEditor = (item: Row, section = "basics") => { if (item.scba_asset_kind) { onAir(value(item, "id")); return; } setContainerDraftDirty(false); setEquipmentDraft({id:value(item,'id'),dirty:false}); setError(""); setMessage(""); setEditorSection(section); setEditorLocation(value(item,"compartment_id")); setEditingEquipment(item); };
   const closeEquipmentEditor = () => { if (confirmLeavingWork()) { setEditingEquipment(null); setEquipmentDraft({id:'',dirty:false}); } };
   const changeBuilderTask = (task: string) => {
     setBuilderTask(task);
@@ -728,10 +757,21 @@ export default function InventoryOperations({
       if (controller.signal.aborted || readGeneration !== itemSaveGeneration.current || itemSavePending.current) return false;
       appliedRevision.current = revision;
       onRecords?.({ equipment: payload.equipment || [], checks: payload.checks || [], checkItems: payload.checkItems || [] });
+      if (view === "equipment" && initialApparatusId && !rigFilterApplied.current) {
+        rigFilterApplied.current = true;
+        const rig = payload.apparatus?.some(item => item.id === initialApparatusId);
+        setEquipmentRigFilter(rig ? initialApparatusId : "all");
+        setEquipmentSearch("");
+        if (!rig) setMessage("That apparatus is unavailable. Showing all equipment.");
+      }
       if(initialEquipmentId&&!equipmentLinkApplied.current){
         equipmentLinkApplied.current=true;
         const item=(payload.equipment||[]).find(row=>value(row,'id')===initialEquipmentId&&!value(row,'retired_at'));
-        if(item)setSelectedDirectoryEquipment(item);
+        if (item) {
+          selectDirectoryId(initialEquipmentId);
+          if (!initialApparatusId && payload.apparatus?.some(rig => rig.id === item.apparatus_id))
+            setEquipmentRigFilter(value(item, "apparatus_id"));
+        }
         else setMessage('The requested equipment record is unavailable or retired. Search the active directory.');
       }
       if(initialWorkOrderId&&!repairLinkApplied.current){
@@ -790,7 +830,7 @@ export default function InventoryOperations({
     readPending.current = request;
     try { return await request; }
     finally { if (readPending.current === request) { readPending.current = null; readController.current = null; } }
-  }, [initialApparatusId, initialEquipmentId, initialWorkOrderId, onRecords]);
+  }, [initialApparatusId, initialEquipmentId, initialWorkOrderId, onRecords, view, setEquipmentRigFilter, setEquipmentSearch]);
 
   useEffect(() => {
     // Loading is intentionally kicked off once when this operational panel opens.
@@ -1502,7 +1542,8 @@ export default function InventoryOperations({
       const matchesQuery = !query || [value(item, "name"), value(item,"asset_number"), value(item,"sku"),value(equipmentById.get(value(item,"parent_equipment_id"))||{},"name"), value(item, "manufacturer"), value(item, "model"), value(item, "serial_number"), value(item, "barcode"), value(item, "compartment_label"), value(item, "item_type"), value(item, "service_status"), apparatus ? value(apparatus, "name") : ""]
         .some((field) => field.toLowerCase().includes(query));
       const unavailable = ["out_of_service", "in_repair"].includes(value(item, "service_status"));
-      const matchesAttention = equipmentAttention === "all" || (equipmentAttention === "attention" && assetAttention(item, Date.now(), openEquipmentIds.has(value(item, "id"))).length > 0) || (equipmentAttention === "service" && dueEquipment.has(value(item, "id"))) || (equipmentAttention === "unavailable" && unavailable);
+      const matchesAttention = equipmentAttention === "all" ||
+        (equipmentAttention === "hydro" && assetAttention(item, Date.now(), false).some(entry => entry.kind === "hydro")) || (equipmentAttention === "attention" && assetAttention(item, Date.now(), openEquipmentIds.has(value(item, "id"))).length > 0) || (equipmentAttention === "service" && dueEquipment.has(value(item, "id"))) || (equipmentAttention === "unavailable" && unavailable);
       return matchesRig && matchesQuery && matchesAttention;
     });
     return [...matches].sort((left, right) => {
@@ -1651,7 +1692,8 @@ export default function InventoryOperations({
     const complete = item.total ? item.total - item.pending : 0;
     const percent = item.total ? Math.round((complete / item.total) * 100) : 0;
     return <article key={`${item.apparatusId}-${item.checkType}`} className={item.active ? "in-progress" : "pending"}>
-      <div><span>{labelFor(item.checkType)}</span><h3>{item.name}</h3><p>{item.active ? item.total ? `${item.pending} of ${item.total} items remaining. Crew progress is shared.` : "Checklist entries are unavailable. Open the checklist to inspect its setup; completion has not been verified." : `${item.configured} configured items are ready to check.`}</p></div>
+      <div><span>{labelFor(item.checkType)}</span><h3>{item.name}</h3><p>{item.active ? item.total ? `${item.pending} of ${item.total} items remaining. Crew progress is shared.` : "Checklist entries are unavailable. Open the checklist to inspect its setup; completion has not been verified." : item.configured ? `${item.configured} configured items are ready to check.` : "No items configured for this inventory."}</p></div>
+      {onEquipmentRecords && <button className="inventory-record-link" type="button" onClick={() => onEquipmentRecords(item.apparatusId)}>Equipment records</button>}
       {item.total > 0 && <div className="due-progress" aria-label={`${percent}% complete`}><i style={{ width: `${percent}%` }} /></div>}
       <button type="button" disabled={!canCheck || (!item.active && item.configured === 0)} onClick={() => onOpenUnit?.(item.apparatusId, item.checkType)}>{!item.active && !item.configured ? "Not configured" : checkNextAction(Boolean(item.active), item.total, item.pending)}</button>
     </article>;
@@ -1699,7 +1741,7 @@ export default function InventoryOperations({
       </section>}
       {error ? <div className="ops-message ops-error" role="alert">{error}</div> : null}
       {refreshError ? <div className="ops-message ops-error" role="alert">Live refresh unavailable. Previously loaded records may be out of date. {refreshError} <button type="button" disabled={Boolean(busy)} onClick={() => void load({ background: true, fresh: true })}>Retry refresh</button></div> : null}
-      {view === "air" ? <InventoryAirSystems data={data} busy={Boolean(busy)} canSetup={canSetup} canManageRepairs={canManageRepairs} canCheck={canCheck} onSave={action} onOpenCheck={id => onOpenUnit?.(id, "air_pack")} onRepairs={onRepairs}
+      {view === "air" ? <InventoryAirSystems data={data} adminWorkspace={adminWorkspace} initialAirRecord={initialAirRecord} busy={Boolean(busy)} canSetup={canSetup} canManageRepairs={canManageRepairs} canCheck={canCheck} onSave={action} onOpenCheck={id => onOpenUnit?.(id, "air_pack")} onRepairs={onRepairs}
         renderTemplate={apparatus => { const template = data.scbaTemplates.find(item => item.apparatus_id === apparatus.id); return <ScbaTemplateEditor key={`${apparatus.id}-${template?.updated_at}`} apparatus={apparatus} template={template} busy={Boolean(busy)} onSave={payload => action("air-template", payload)} />; }}
         uploadDocument={uploadMaintenanceDocument} uploadPhoto={async (asset, file) => { await uploadEquipmentPhoto(asset, file); await load({ background: true, fresh: true }); }} /> : null}
       {view === "inventory" ? apparatusSearch : null}
@@ -1713,6 +1755,9 @@ export default function InventoryOperations({
                 <div><small>Current rig</small><h2 id="rig-check-heading" tabIndex={-1}>{value(dueRig, "name")}</h2><p>{rigSubtitle(dueRig)}</p><p>{refreshError ? "Last received: " : ""}{dueRigRepairs} open work order{dueRigRepairs === 1 ? "" : "s"}</p></div>
                 <button type="button" onClick={() => pickRig("")}>Change rig</button>
               </div>
+              {onEquipmentRecords && <button className="record-back" type="button" onClick={() => onEquipmentRecords(dueRigId)}>
+                Equipment records · {value(dueRig, "name")}
+              </button>}
               <div className="sf-board"><Handoff row={board(data,dueRig)} orders={data.workOrders} canCheck={canCheck&&!refreshError}/></div>
               {!showAllChecks && <>
                 <dl className="rig-check-summary" aria-label={refreshError ? "Last received check summary" : "Current rig check summary"}>
@@ -1780,7 +1825,7 @@ export default function InventoryOperations({
         </>
       ) : null}
 
-      {view === "equipment" && (
+      {view === "equipment" && !selectedDirectoryEquipment && (
           <details className="ops-card service-reminders" aria-label="Service reminders">
             <summary>Equipment service reminders · {serviceReminders(data.equipment).length}</summary>
             <header><div><span>PLAN EQUIPMENT SERVICE</span><h2>Service reminders</h2></div></header>
@@ -1788,6 +1833,7 @@ export default function InventoryOperations({
             <div className="service-reminder-list">{serviceReminders(data.equipment).filter(({ item }) => !unitSearch || `${item.name} ${data.apparatus.find(rig => rig.id === item.apparatus_id)?.name}`.toLowerCase().includes(unitSearch.toLowerCase())).map(({ item, due, reminder, status }) => <article key={value(item, "id")} className="service-reminder" data-status={status}>
               <strong>{value(item, "name")}{item.asset_number ? ` · ID ${item.asset_number}` : ""}</strong><span>{value(data.apparatus.find(rig => rig.id === item.apparatus_id) || {}, "name")} · {value(item, "compartment_label")}</span>
               <b>{status === "overdue" ? "Overdue" : status === "due" ? "Due today" : "Schedule service"} · {serviceDateLabel(due)}</b><span>Last serviced: {serviceDateLabel(value(item, "last_serviced_date"))}</span><small>Reminder {status === "upcoming" ? "starts" : "started"} {serviceDateLabel(reminder)}</small>
+              <button type="button" onClick={() => setSelectedDirectoryEquipment(item)}>View equipment record</button>
               {canSetup ? <button type="button" onClick={() => { openEquipmentEditor(item); if (!item.scba_asset_kind) setEditorSection("asset"); }}>{item.scba_asset_kind ? "Open Air Packs & Bottles" : "Edit service schedule"}</button> : <small>Contact an inventory administrator to update the service record.</small>}
             </article>)}</div>
             {!serviceReminders(data.equipment).length ? <p>No service reminders are due. Set an item’s service schedule under Asset details or Air Packs &amp; Bottles.</p> : null}
@@ -1800,7 +1846,7 @@ export default function InventoryOperations({
             <header><div><span>APPARATUS INVENTORY</span><h2>Choose the apparatus to inventory</h2></div><b>{inventoryChecks.length} apparatus</b></header>
             {inventoryChecks.length ? renderCheckCards(inventoryChecks, () => "INVENTORY CHECK") : <div className="ops-empty"><strong>No apparatus inventory checks are configured.</strong><p>An administrator can assign equipment to the Inventory check in Admin Configuration.</p></div>}
           </section>
-          {canSetup ? <details ref={scheduleEditorRef} className="ops-card inspection-scheduler-card" open={view === "builder"}><summary>Admin: change when checks are due</summary>
+          {adminWorkspace && canSetup ? <details ref={scheduleEditorRef} className="ops-card inspection-scheduler-card" open={view === "builder"}><summary>Admin: change when checks are due</summary>
             <header><div><span>ADMIN INSPECTION SCHEDULER</span><h2>Set required day and completion window</h2><p>Set Start time and Due by for each check. The due time assigns its Daily Log shift: after 06:00 through 12:00 morning, after 12:00 through 18:00 afternoon, and after 18:00 through 06:00 overnight. Required checks block only that shift’s sign-out.</p></div><b>{data.inspectionSchedules.filter((item) => item.active !== false).length} active</b></header>
             <form key={`${selectedApparatusId}-${templateType}`} className="inspection-schedule-form" onSubmit={(event) => {
               const form = new FormData(event.currentTarget);
@@ -1835,27 +1881,41 @@ export default function InventoryOperations({
 
       {view === "equipment" ? (
         <section className="ops-card equipment-search-card">
-          <header><div><span>EQUIPMENT DIRECTORY</span><h2>Search all apparatus and compartments</h2></div><b>{equipmentMatches.length} results</b></header>
+          {directoryId && !selectedDirectoryEquipment && (
+            <p role="alert">This equipment record is no longer available. Search the active directory.</p>
+          )}
+          {!selectedDirectoryEquipment && <>
+          <header><div><span>EQUIPMENT DIRECTORY</span><h2>Equipment records</h2></div><b>{equipmentMatches.length} results</b></header>
           <div className="equipment-search-tools">
-            <label className="equipment-search-query">Search equipment<input value={equipmentSearch} onChange={(event) => setEquipmentSearch(event.target.value)} placeholder="Name, barcode, serial, compartment, kit, or unit" /></label>
+            <label className="equipment-search-query">Search equipment<input ref={searchRef} type="search" value={equipmentSearch} onChange={(event) => setEquipmentSearch(event.target.value)} placeholder="Name, barcode, serial, compartment, kit, or unit" /></label>
             <label>Apparatus<select value={equipmentRigFilter} onChange={(event) => setEquipmentRigFilter(event.target.value)}><option value="all">All apparatus</option>{data.apparatus.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")}</option>)}</select></label>
             <label>Sort by<select value={equipmentSort} onChange={(event) => setEquipmentSort(event.target.value as typeof equipmentSort)}><option value="rig">Rig and compartment</option><option value="name">Item name</option><option value="compartment">Compartment</option><option value="status">Service status</option></select></label>
-            <label>Show equipment<select value={equipmentAttention} onChange={event => setEquipmentAttention(event.target.value)}><option value="all">All equipment</option><option value="attention">All asset attention</option><option value="unavailable">Out of service / in repair</option><option value="service">Service due / reminder active</option></select></label>
+            <label>Show equipment<select value={equipmentAttention} onChange={event => setEquipmentAttention(event.target.value)}><option value="all">All equipment</option><option value="attention">All asset attention</option><option value="hydro">Hydro test alerts</option><option value="unavailable">Out of service / in repair</option><option value="service">Service due / reminder active</option></select></label>
             <button type="button" onClick={() => { setScannerTarget("search"); setScannerOpen(true); }}>Scan Barcode</button>
             <button type="button" onClick={() => { setEquipmentSearch(""); setEquipmentRigFilter("all"); setEquipmentAttention("all"); }}>Clear filters</button>
           </div>
           <p role="status">Showing {visibleEquipment.length} of {equipmentMatches.length} matching items. Search and filters include the entire equipment directory.</p>
-          {equipmentMatches.length ? <div className="equipment-directory">{visibleEquipment.map((item) => {
+          {equipmentMatches.length ? <div className="equipment-directory" ref={resultRef}>{visibleEquipment.map((item) => {
             const apparatus = apparatusById.get(value(item, "apparatus_id"));
-            return <button className="equipment-record-button" type="button" key={value(item, "id")} onClick={() => setSelectedDirectoryEquipment(item)} aria-label={`View ${value(item, "name")} equipment record`}><div><span className={`equipment-status status-${value(item, "service_status") || "in_service"}`}>{formatStatus(item.service_status) || "In Service"}</span><strong>{value(item, "name")}</strong><small>{apparatus ? value(apparatus, "name") : "Unknown apparatus"} · {value(item, "compartment_label") || "Location not recorded"}</small></div><dl><div><dt>Type</dt><dd>{formatStatus(item.item_type) || "Individual"}</dd></div><div><dt>Serial</dt><dd>{value(item, "serial_number") || "Not recorded"}</dd></div><div><dt>Required</dt><dd>{value(item, "quantity_required") || "1"}</dd></div></dl>{attentionForAsset(item).length > 0 && <ul className="asset-attention-list" aria-label="Asset attention">{attentionForAsset(item).map(entry => <li key={entry.kind} data-severity={entry.severity}>{entry.label}</li>)}</ul>}</button>;
+            return <button className="equipment-record-button" data-record={value(item,"id")} type="button" key={value(item, "id")} onClick={() => setSelectedDirectoryEquipment(item)} aria-label={`View ${value(item, "name")} equipment record`}><div><span className={`equipment-status status-${value(item, "service_status") || "in_service"}`}>{formatStatus(item.service_status) || "In Service"}</span><strong>{value(item, "name")}</strong><small>{apparatus ? value(apparatus, "name") : "Unknown apparatus"} · {value(item, "compartment_label") || "Location not recorded"}</small></div><dl><div><dt>Type</dt><dd>{formatStatus(item.item_type) || "Individual"}</dd></div><div><dt>Serial</dt><dd>{value(item, "serial_number") || "Not recorded"}</dd></div><div><dt>Required</dt><dd>{value(item, "quantity_required") || "1"}</dd></div></dl>{attentionForAsset(item).length > 0 && <ul className="asset-attention-list" aria-label="Asset attention">{attentionForAsset(item).map(entry => <li key={entry.kind} data-severity={entry.severity}>{entry.label}</li>)}</ul>}</button>;
           })}</div> : <div className="ops-empty"><strong>No equipment matches this search.</strong><p>Try a unit name, compartment, asset tag, barcode, or serial number.</p></div>}
           {visibleEquipment.length < equipmentMatches.length && <button type="button" onClick={() => setEquipmentWindow({ key: equipmentWindowKey, limit: equipmentVisibleCount + 50 })}>Show next {Math.min(50, equipmentMatches.length - visibleEquipment.length)} items</button>}
+          </>}
           {selectedDirectoryEquipment ? (() => {
             const apparatus = data.apparatus.find((row) => value(row, "id") === value(selectedDirectoryEquipment, "apparatus_id"));
             const parent = data.equipment.find((item) => value(item, "id") === value(selectedDirectoryEquipment, "parent_equipment_id"));
             const containedItems = data.equipment.filter((item) => value(item, "parent_equipment_id") === value(selectedDirectoryEquipment, "id"));
             return <article ref={directorySummaryRef} tabIndex={-1} className="equipment-record-summary" aria-label="Selected equipment record">
-              <header><div><span>SELECTED EQUIPMENT</span><h3>{value(selectedDirectoryEquipment, "name")}</h3></div><button type="button" onClick={() => setSelectedDirectoryEquipment(null)}>Close</button></header>
+              <button className="record-back" type="button" onClick={() => setSelectedDirectoryEquipment(null)}>← Back to equipment records</button>
+              <header><div><span>Equipment record · {apparatus ? value(apparatus, "name") : "Apparatus not recorded"}</span>
+                <h3>{value(selectedDirectoryEquipment, "name")}</h3></div></header>
+              {attentionForAsset(selectedDirectoryEquipment).length > 0 && <ul className="asset-attention-list" aria-label="Selected asset attention">
+                {attentionForAsset(selectedDirectoryEquipment).map(entry => <li key={entry.kind} data-severity={entry.severity}>{entry.label}</li>)}
+              </ul>}
+              {selectedDirectoryEquipment.scba_asset_kind && <button type="button" className="ops-primary"
+                onClick={() => onAir(value(selectedDirectoryEquipment, "id"))}>
+                {selectedDirectoryEquipment.scba_asset_kind === "bottle" ? "Open bottle & hydro tests" : "Open air pack record"}
+              </button>}
               {value(selectedDirectoryEquipment, "photo_url") ? <img className="equipment-record-photo" src={value(selectedDirectoryEquipment, "photo_url")} alt={value(selectedDirectoryEquipment, "name")} /> : null}
               <PrintLabel path={"equipment="+selectedDirectoryEquipment.id} label={value(selectedDirectoryEquipment,"name")}/>
               <dl>
@@ -1870,13 +1930,17 @@ export default function InventoryOperations({
                 <div><dt>Required checks</dt><dd>{Array.isArray(selectedDirectoryEquipment.check_types) && selectedDirectoryEquipment.check_types.length ? selectedDirectoryEquipment.check_types.map(formatStatus).join(", ") : "Not assigned"}</dd></div>
                 <div><dt>Check response</dt><dd>{formatStatus(selectedDirectoryEquipment.response_type) || "Pass Fail"}</dd></div>
                 <div><dt>Purchase / in service</dt><dd>{[value(selectedDirectoryEquipment, "purchase_date"), value(selectedDirectoryEquipment, "in_service_date")].filter(Boolean).join(" · ") || "Not recorded"}</dd></div>
+                {(selectedDirectoryEquipment.scba_asset_kind === "bottle" || selectedDirectoryEquipment.hydro_due_date) && <>
+                  <div><dt>Last hydro test</dt><dd>{value(selectedDirectoryEquipment, "hydro_test_date") || "Not recorded"}</dd></div>
+                  <div><dt>Next hydro test due</dt><dd>{value(selectedDirectoryEquipment, "hydro_due_date") || "Not recorded"}</dd></div>
+                </>}
                 <div><dt>Expiration</dt><dd>{value(selectedDirectoryEquipment, "expiration_date") || "Not tracked"}</dd></div>
                 <div><dt>Contained equipment</dt><dd>{containedItems.length ? `${containedItems.length} linked item${containedItems.length === 1 ? "" : "s"}` : "None"}</dd></div>
               </dl>
-              <ServiceScheduleSummary item={data.equipment.find(item => item.id === selectedDirectoryEquipment.id) || selectedDirectoryEquipment} />{attentionForAsset(selectedDirectoryEquipment).length > 0 && <ul className="asset-attention-list" aria-label="Selected asset attention">{attentionForAsset(selectedDirectoryEquipment).map(entry => <li key={entry.kind} data-severity={entry.severity}>{entry.label}</li>)}</ul>}
+              <ServiceScheduleSummary item={selectedDirectoryEquipment} />
               <EquipmentContinuity key={value(selectedDirectoryEquipment,"id")} equipmentId={value(selectedDirectoryEquipment,"id")} orders={data.workOrders} documents={data.workOrderDocuments}/>{value(selectedDirectoryEquipment, "service_notes") ? <p className="equipment-service-note">{value(selectedDirectoryEquipment, "service_notes")}</p> : null}
               <div className="equipment-record-actions">
-                {canSetup ? <button className="ops-primary" type="button" onClick={() => openEquipmentEditor(selectedDirectoryEquipment)}>Edit complete asset record</button> : null}
+                {!selectedDirectoryEquipment.scba_asset_kind && (canSetup ? <button className="ops-primary" type="button" onClick={() => openEquipmentEditor(selectedDirectoryEquipment)}>Edit complete asset record</button> : null)}
                 {canSetup && isInventoryContainer(selectedDirectoryEquipment,data.equipment) && <button type="button" onClick={()=>openEquipmentEditor(selectedDirectoryEquipment,'contents')}>Add / manage contents</button>}
                 {canManageRepairs ? <button type="button" onClick={() => setRepairEquipment(selectedDirectoryEquipment)}>Create repair ticket</button> : null}
                 {canManageRepairs && value(selectedDirectoryEquipment, "service_status") !== "out_of_service" ? <button type="button" onClick={() => void action(`oos-${value(selectedDirectoryEquipment, "id")}`, { action: "set_equipment_status", equipmentId: value(selectedDirectoryEquipment, "id"), serviceStatus: "out_of_service", serviceNotes: "Placed out of service from equipment directory" }).then((saved) => { if (saved) setSelectedDirectoryEquipment(null); })}>Place out of service</button> : null}
@@ -2268,6 +2332,8 @@ export default function InventoryOperations({
           <div className="inventory-admin-item-list">
             {setupGroups.slice(0, setupLimit).map(({item, children, total}) => <article key={value(item, "id")}>
               <div><h3>{value(item, "name")}</h3><p>{value(item, "compartment_label") || "Location not assigned"}{item.equipment_group && " · " + equipmentGroupLabel(item.equipment_group)} · Qty {value(item, "quantity_required") || "1"}</p></div>
+              {setupSection === "equipment" && <a className="record-link" href={"/inventory?equipment=" + encodeURIComponent(value(item,"id"))}
+                onClick={event => { if (!confirmLeavingWork()) event.preventDefault(); }}>View record</a>}
               <button type="button" aria-label={`Edit ${value(item, "name")}`} onClick={() => openEquipmentEditor(item, setupSection === "checks" ? "checks" : "basics")}>Edit</button>
               {isInventoryContainer(item,data.equipment) && <div className="setup-container-tools">
                 {children.length > 0 ? <details open={expandContents}>

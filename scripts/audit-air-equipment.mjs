@@ -42,7 +42,7 @@ for(const width of (process.env.INVENTORY_AUDIT_WIDTHS||'360,390,768,1024,1280')
   click('Weekly checks');capture('weekly-checks',width,role);click('Preview next check · no results saved','summary');capture('check-preview',width,role);
   if(evaluate(`window.airAudit.requests.filter(r=>r.method==='POST').length`)!==0)throw Error('Read-only navigation saved data');
   if(role==='admin'){
-   click('Customize weekly checklist & schedule','summary');capture('weekly-settings',width,role);
+   if(evaluate(`!![...document.querySelectorAll('.air-systems summary')].find(el=>/Customize weekly/.test(el.textContent))`))throw Error('Weekly setup in crew view');
    click('Air packs (1)');click('ID PACK-001','button',true);click('Edit record & location');capture('editor-identity',width,role);
    click('2. Manufacturer, SKU, serial number & notes','summary');capture('editor-details',width,role,'.air-form > details:nth-of-type(1)');
    click('3. Purchase, service & hydro dates','summary');capture('editor-dates',width,role,'.air-form > details:nth-of-type(2)');

@@ -91,22 +91,24 @@ function AssetEditor({ asset, data, busy, onSave, onCancel }: { asset: AirRow; d
   </form>;
 }
 
-export default function InventoryAirSystems({ data, busy, canSetup, canManageRepairs, canCheck, onSave, onOpenCheck, renderTemplate, uploadDocument, uploadPhoto, onRepairs }: {
+export default function InventoryAirSystems({ data, adminWorkspace = false, initialAirRecord = "", busy, canSetup, canManageRepairs, canCheck, onSave, onOpenCheck, renderTemplate, uploadDocument, uploadPhoto, onRepairs }: {
   data: Data; busy: boolean; canSetup: boolean; canManageRepairs: boolean; canCheck: boolean; onSave: Save; onOpenCheck: (id: string) => void;
+  adminWorkspace?: boolean; initialAirRecord?: string;
   renderTemplate: (apparatus: AirRow) => ReactNode;
   uploadDocument: (workOrderId: string, file: File, type: string, note: string) => Promise<void>;
   uploadPhoto: (asset: AirRow, file: File) => Promise<void>;
   onRepairs: () => void;
 }) {
-  const [tab, setTab] = useState("checks");
+  const linkedAsset = data.equipment.find(item => item.id === initialAirRecord && item.scba_asset_kind && !item.retired_at);
+  const [tab, setTab] = useState(val(linkedAsset, "scba_asset_kind") || "checks");
   const [search, setSearch] = useState("");
   const [rigFilter, setRigFilter] = useState("");
   const [showRetired, setShowRetired] = useState(false);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(val(linkedAsset, "id"));
   const [editing, setEditing] = useState<AirRow | null>(null);
   const [maintenanceId, setMaintenanceId] = useState("");
   const [uploading, setUploading] = useState(false);
-  const [localError, setLocalError] = useState("");
+  const [localError, setLocalError] = useState(initialAirRecord && !linkedAsset ? "This air asset is unavailable. Check the active records." : "");
   const top = useRef<HTMLDivElement>(null);
   const all = [...data.equipment, ...data.retiredEquipment].filter(item => item.scba_asset_kind);
   const rigs = data.apparatus.filter(eligible);
@@ -152,6 +154,8 @@ export default function InventoryAirSystems({ data, busy, canSetup, canManageRep
       }
     }} /> : selected ? <>
       <header className="air-heading"><div><button type="button" onClick={() => { if(!confirmLeavingWork())return; setSelectedId(""); setMaintenanceId(""); }}>← Back to {tab === "rit" ? "RIT bag" : selected.scba_asset_kind === "pack" ? "air packs" : "air bottles"}</button><p className="eyebrow">{selected.scba_asset_kind === "pack" ? "AIR PACK" : "AIR BOTTLE"} RECORD</p><h2>ID {val(selected, "asset_number")}</h2><p>{val(selected, "name")}</p>{paired(selected) && <strong>{paired(selected)}</strong>}</div>{canSetup && !selected.retired_at ? <button type="button" className="ops-primary" onClick={() => {if(confirmLeavingWork())setEditing({ ...selected });}}>Edit record & location</button> : null}</header>
+      {!selected.retired_at && <a className="record-link" href={"/inventory?equipment=" + encodeURIComponent(val(selected, "id"))}
+        onClick={event => { if (!confirmLeavingWork()) event.preventDefault(); }}>Equipment record · History &amp; QR label</a>}
       <p className="air-note"><strong>{val(assetRig, "name")} · {val(selected, "compartment_label")}</strong><br />Status: {val(selected, "service_status").replaceAll("_", " ") || "Not recorded"}. {selected.retired_at ? "Retired — history retained." : "Use department procedures to determine readiness; dates alone do not confirm serviceability."}</p>
       {due(selected).length ? <p className="air-warning">Recorded date needs attention: {due(selected).map(key => key === "hydro_due_date" ? "hydro test" : "retirement / expiration").join(", ")}. Review the equipment record.</p> : null}
       {canSetup&&!selected.retired_at&&<AirItemAlerts key={"alerts-"+val(selected,"id")} id={val(selected,"id")} revision={val(selected,"updated_at")} initial={selected.check_alert} busy={busy} onSave={onSave}/>}
@@ -246,7 +250,7 @@ export default function InventoryAirSystems({ data, busy, canSetup, canManageRep
           {active && <p>{entries.length ? `${entries.length - remaining} of ${entries.length} results saved · ${remaining} remaining` : "Open the existing check to verify its entries."} · Submission is a separate step.</p>}
           {canCheck && (lines.length || active) ? <button className="ops-primary" type="button" disabled={busy} onClick={() => onOpenCheck(id)}>{active ? entries.length && !remaining ? "Review & submit air check" : "Resume air check" : "Start air check"}</button> : !lines.length ? <p>No air checklist is configured yet.</p> : <p>You have read-only access to checks.</p>}
           <details><summary>Preview next check · no results saved</summary>{lines.map((line, index) => <p key={`${line.slot}-${index}`}><strong>{line.label}</strong><br />{line.equipment_id ? line.location : "Existing position — no individual ID linked yet"}</p>)}</details>
-          {canSetup ? <details><summary>Customize weekly checklist & schedule</summary>{renderTemplate(rig)}{(schedules.length ? schedules : [undefined]).map(schedule => <AirScheduleEditor key={val(schedule, "id") || "new"} apparatusId={id} schedule={schedule} busy={busy} onSave={onSave} />)}</details> : null}
+          {adminWorkspace && canSetup ? <details><summary>Customize weekly checklist & schedule</summary>{renderTemplate(rig)}{(schedules.length ? schedules : [undefined]).map(schedule => <AirScheduleEditor key={val(schedule, "id") || "new"} apparatusId={id} schedule={schedule} busy={busy} onSave={onSave} />)}</details> : null}
         </section>;
       })}</div>
       {tab !== "checks" && tab !== "rit" && <>
