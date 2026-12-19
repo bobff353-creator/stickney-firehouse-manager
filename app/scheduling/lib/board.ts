@@ -29,6 +29,7 @@ import {
 export { isOffer };
 import { z } from "zod";
 import {
+  isOfficer,
   builtIn,
   qualifierName,
   defaultPlan,
@@ -65,6 +66,15 @@ import {
 } from "./staffing-eligibility.ts";
 import { expandAvailabilityDates } from "./availability-repeat.ts";
 
+export const openingKinds = ["Pickup", "Interest", "Availability"] as const;
+export const openingLabels = {
+  Pickup: "Pickup",
+  Interest: "Interested",
+  Availability: "Add to my availability",
+};
+export function openingChoices(b: Board) {
+  return openingKinds.filter((kind) => b.openingOptions?.[kind] !== false);
+}
 export const roles = [
   ...requiredStaffingRoles,
   "Extra member",
@@ -235,6 +245,9 @@ export function leaveReviewers(b: Board, member = "") {
 }
 const range = { from: date, to: date };
 export const command = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("openingOptions"), kind: z.enum(openingKinds), enabled: z.boolean() }),
+  z.object({ action: z.literal("openingAvailability"), member: id, seat: id }),
+  z.object({ action: z.literal("smartOffers"), kind: z.enum(offerKinds), enabled: z.boolean() }),
   z.object({ action: z.literal("approvals"), value: approvalSchema }),
   z.object({ action: z.literal("leaveOptions"), value: leavePolicy }),
   z.object({ action: z.literal("person"), value: person }),
@@ -372,12 +385,18 @@ export type Ticket = {
   decided?: string;
   by?: string;
   direct?: boolean;
+  smart?: boolean;
+  moves?: CrewMove[];
   accepted?: { id: string; at: string }[];
   reviewNote?: string;
   approval?: { mode: "automatic" | "manual"; reviewer: string; at: string };
 };
 export type Board = {
   // Server-computed choices for a member without exposing anyone else’s availability.
+  smartCounts?: Record<string, number>;
+  smartViews?: Record<string, { moves: CrewMove[]; returns: string[] }>;
+  openingOptions?: Partial<Record<(typeof openingKinds)[number], boolean>>;
+  smartOffers?: Partial<Record<(typeof offerKinds)[number], boolean>>;
   eligible?: Record<string, string[]>;
   cleared?: Record<string, string[]>;
   duty?: Record<string, { off: boolean; last: string; consecutive: number }>;
@@ -561,16 +580,97 @@ export function directRecipients(b: Board, s: Seat) {
     )
     .sort((a, c) => a.name.localeCompare(c.name));
 }
+// Only move people already working the exact same tour. Each step fills one
+// seat and opens a lower-priority one, so the path cannot cycle.
+export type CrewMove = {
+  seat: string;
+  before: string;
+  after: string;
+  position: string;
+  pattern: string;
+  extra: boolean;
+};
+export function smartCoverage(
+  b: Board,
+  offered: Seat,
+  incoming: Person,
+  consent = true,
+  exchange = "",
+  ticket = "",
+): CrewMove[] | undefined {
+  if (incoming.id === offered.member) return;
+  const order = (s: Seat) =>
+    s.extra ? -1 : requiredStaffingRoles.findIndex((r) => r === s.role);
+  const move = (s: Seat, after: string): CrewMove => ({
+    seat: s.id, before: s.member, after, position: shift(s),
+    pattern: s.pattern, extra: s.extra,
+  });
+  const available = (s: Seat) =>
+    !b.draft?.rows.some((row) => (row.before || row.after)?.id === s.id) &&
+    !b.tickets.some((t) =>
+      t.id !== ticket && pending(t) &&
+      (t.seat === s.id || t.other === s.id || t.moves?.some((m) => m.seat === s.id)),
+    );
+  if (!available(offered)) return;
+  const cleared = qualified(incoming, offered.role);
+  // All role-independent checks are identical across this tour.
+  if (!cleared && order(offered) < 0) return;
+  const entry = cleared ? offered : { ...offered, role: roles[3] };
+  if (reason(b, incoming, entry, consent, [exchange])) return;
+  if (cleared && (order(offered) !== 0 || isOfficer(incoming)))
+    return [move(offered, incoming.id)];
+  const crew = b.seats.filter((s) =>
+    s.date === offered.date && s.pattern === offered.pattern &&
+    s.startTime === offered.startTime && s.endTime === offered.endTime &&
+    s.member && s.member !== incoming.id && s.member !== offered.member &&
+    order(s) > order(offered) && available(s),
+  ).sort((a, c) => order(a) - order(c) || a.id.localeCompare(c.id));
+  function fill(target: Seat): CrewMove[] | undefined {
+    let best = qualified(incoming, target.role) ? [move(target, incoming.id)] : undefined;
+    let officer = !!best && isOfficer(incoming);
+    for (const from of crew) {
+      if (order(from) <= order(target)) continue;
+      const p = b.people.find((x) => x.id === from.member);
+      if (!p || reason(b, p, target, false, [from.id])) continue;
+      const ranked = order(target) === 0 && isOfficer(p);
+      if (best && (officer ? !ranked : !ranked && best.length === 1)) continue;
+      const tail = fill(from);
+      if (tail && (!best || (ranked && !officer) || tail.length + 1 < best.length)) {
+        best = [move(target, p.id), ...tail];
+        officer = ranked;
+      }
+    }
+    return best;
+  }
+  return fill(offered);
+}
+export function smartEnabled(b: Board, t: Ticket) {
+  return !!(t.smart && !t.direct && isOffer(t.kind) && b.smartOffers?.[t.kind]);
+}
+export function moveText(b: Board, m: CrewMove) {
+  return m.position + " · " + label(b, m.before) + " → " + label(b, m.after);
+}
 export function returnOptions(
   b: Board,
   offered: Seat,
   partner: string,
   now: string,
   direct = false,
+  offer?: Ticket,
 ) {
   const p = b.people.find((p) => p.id === offered.member);
   const other = b.people.find((p) => p.id === partner);
   if (!p || !other || p.id === other.id) return [];
+  if (offer && smartEnabled(b, offer)) {
+    const visible = b.smartViews?.[offer.id];
+    return b.seats.filter((u) =>
+      u.member === partner && future(u, now) &&
+      (b.smartViews ? visible?.returns.includes(u.id) :
+        !overlap(offered, u) &&
+        smartCoverage(b, u, p, false, offered.id, offer.id) &&
+        smartCoverage(b, offered, other, true, u.id, offer.id)),
+    ).sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime));
+  }
   if (direct)
     return b.seats
       .filter((u) => u.member === partner && future(u, now) && clearedFor(p, u))
@@ -600,6 +700,10 @@ export function tradeRecipients(b: Board, s: Seat) {
     )
     .sort((a, c) => a.name.localeCompare(c.name));
 }
+export function smartCount(b: Board, s: Seat) {
+  return b.smartCounts?.[s.id] ??
+    b.people.filter((p) => smartCoverage(b, s, p)).length;
+}
 export function canSeeTrade(b: Board, t: Ticket, id: string, now: string) {
   if (
     !isOffer(t.kind) ||
@@ -615,7 +719,9 @@ export function canSeeTrade(b: Board, t: Ticket, id: string, now: string) {
     p &&
     s.member === t.member &&
     future(s, now) &&
-    (t.direct ? clearedFor(p, s) : !reason(b, p, s, true, [t.other]))
+    (t.direct ? clearedFor(p, s) : smartEnabled(b, t)
+      ? (b.smartViews ? b.smartViews[t.id] : smartCoverage(b, s, p, true, "", t.id))
+      : !reason(b, p, s, true, [t.other]))
   );
 }
 export function flags(b: Board, from: string, to: string) {
@@ -823,6 +929,21 @@ export function apply(original: Board, input: Cmd, now: string) {
       check(i !== -1, "Refresh and try again.");
       items[i] = value;
     }
+  }
+  if (c.action === "openingOptions") {
+    b.openingOptions = { ...b.openingOptions, [c.kind]: c.enabled };
+    changes.push((c.enabled ? "Show " : "Hide ") + openingLabels[c.kind] +
+      " for open positions. Existing requests and availability stay in place.");
+    if (!openingChoices(b).length)
+      warnings.push("Members can still view openings. All request choices are off.");
+    if (c.kind === "Pickup" && !c.enabled && b.plan?.requestedOnly)
+      warnings.push("Requested shifts only is on. Members cannot submit new pickups for auto-fill.");
+  }
+  if (c.action === "smartOffers") {
+    b.smartOffers = { ...b.smartOffers, [c.kind]: c.enabled };
+    changes.push((c.enabled ? "Turn on" : "Turn off") + " Smart " + c.kind +
+      (c.enabled ? " for new open offers. Qualified crew members may change positions at approval." :
+        ". Open offers require direct clearance. Accepted smart plans must be withdrawn or re-enabled before approval."));
   }
   if (c.action === "pushPolicy") {
     b.requirePush = c.required;
@@ -2086,6 +2207,44 @@ export function apply(original: Board, input: Cmd, now: string) {
     );
     for (const s of work) warnings.push("Still assigned · " + shift(s));
   }
+  if (c.action === "openingAvailability") {
+    check(openingChoices(b).includes("Availability"), "Adding availability from openings is off.");
+    const s = find(c.seat), p = get(c.member);
+    check(!s.member && future(s, now), "Choose an upcoming open position.");
+    const deadline = requestDeadline(b, s);
+    check(!deadline || now < deadline, "Requests closed for this opening.");
+    eligible(s, p.id, false);
+    check(reason(b, p, s, true), "You’re already available for these hours.");
+    const old = b.availability.find(
+      (a) => a.employeeId === p.id && a.availabilityDate === s.date,
+    );
+    let { startTime, endTime } = s;
+    if (old) {
+      // The station stores one window per start date. Never bridge a gap,
+      // replace an unavailable day, detach a series or drop a saved note.
+      const existing = scheduleWindow(s.date, old.startTime, old.endTime);
+      const add = span(s);
+      check(
+        old.status === "available" && !old.series && !old.allDay && existing &&
+        existing.start <= add.end && add.start <= existing.end &&
+        Math.max(existing.end, add.end) - Math.min(existing.start, add.start) <= 1440,
+        "This date already has an entry. Review it in My schedule / Availability to change it.",
+      );
+      if (existing.start < add.start) startTime = old.startTime;
+      if (existing.end > add.end) endTime = old.endTime;
+    }
+    const added = {
+      employeeId: p.id, availabilityDate: s.date, status: "available",
+      allDay: 0, startTime, endTime, note: old?.note || "",
+    };
+    changes.push(
+      p.name + " · " + s.date + " · " +
+      (old ? "Extend availability from " + windowText(old) + " to " : "Add availability ") + windowText(added) +
+      ". No shift requested. These hours can be used for other positions.",
+    );
+    if (old) Object.assign(old, added);
+    else b.availability.push(added);
+  }
   if (c.action === "availability") {
     const p = get(c.member),
       dates = expandAvailabilityDates(c.dates, c.every, c.through);
@@ -2202,6 +2361,29 @@ export function apply(original: Board, input: Cmd, now: string) {
       else eligible(s, partner, true, [other]);
     }
   }
+  function validateOffer(t: Ticket, s: Seat) {
+    if (!smartEnabled(b, t)) {
+      check(!t.moves, "Smart coverage is off. Withdraw this plan or re-enable smart coverage.");
+      trade(s, t.member, t.partner, t.other, t.direct);
+      return;
+    }
+    const u = t.other ? find(t.other) : undefined;
+    check(
+      s.member === t.member && t.member !== t.partner && future(s, now) &&
+      (t.kind === "Trade" ? u && u.member === t.partner && future(u, now) && !overlap(s, u) : !u) &&
+      t.description === shift(s) + (u ? " for " + shift(u) : ""),
+      "The shift changed or overlaps the return. Review the offer again.",
+    );
+    const first = smartCoverage(b, s, get(t.partner), true, t.other, t.id);
+    const second = u ? smartCoverage(b, u, get(t.member), false, s.id, t.id) : [];
+    check(first && second, "No qualified coverage for these shifts. Check availability, crew, drafts and pending requests.");
+    const moves = [...first, ...second];
+    check(
+      !t.moves || JSON.stringify(t.moves) === JSON.stringify(moves),
+      "Crew coverage changed. Withdraw this request and review a new offer.",
+    );
+    t.moves = moves;
+  }
   // Evaluate both incoming shifts after removing only the exchanged assignments.
   function directBlock(t: Ticket, s: Seat) {
     const issues = [
@@ -2217,7 +2399,7 @@ export function apply(original: Board, input: Cmd, now: string) {
       isOffer(t.kind) && t.partner && t.member !== t.partner,
       "Both members must agree.",
     );
-    trade(s, t.member, t.partner, t.other, t.direct);
+    validateOffer(t, s);
     const other = t.other ? find(t.other) : undefined;
     const checks: string[] = [];
     const sender = get(t.member);
@@ -2245,21 +2427,24 @@ export function apply(original: Board, input: Cmd, now: string) {
       if (t.kind === "Trade" && !other)
         checks.push("No confirmed return shift.");
       if (other) {
-        const issue = reason(b, sender, other, !t.direct, [s.id]);
+        const destination = t.moves?.find((m) => m.after === sender.id);
+        const issue = reason(b, sender, destination ? find(destination.seat) : other, !t.direct, [s.id]);
         if (issue)
           checks.push(sender.name + " · " + issue + " for the return shift.");
       }
     }
-    const incoming = [
-      { ...s, member: t.partner },
-      ...(other ? [{ ...other, member: t.member }] : []),
-    ];
+    const incoming = t.moves
+      ? t.moves.map((m) => ({ ...find(m.seat), member: m.after }))
+      : [
+          { ...s, member: t.partner },
+          ...(other ? [{ ...other, member: t.member }] : []),
+        ];
     const changed = new Map(incoming.map((row) => [row.id, row]));
     const projected = {
       ...b,
       seats: b.seats.map((row) => changed.get(row.id) || row),
     };
-    const participants = [t.member, t.partner];
+    const participants = [t.member, ...incoming.map((row) => row.member)];
     const affected = projected.seats.filter((x) =>
       participants.includes(x.member),
     );
@@ -2301,6 +2486,7 @@ export function apply(original: Board, input: Cmd, now: string) {
         warnings.push("Manual review required · " + note);
         return;
       }
+      if (t.moves) throw Error("Resolve before approving smart coverage · " + note);
       warnings.push("Review before approving · " + note);
     }
     t.state = "Approved";
@@ -2316,8 +2502,7 @@ export function apply(original: Board, input: Cmd, now: string) {
           t.kind.toLowerCase() +
           " · Both members agreed and all checks passed.",
       );
-    assign(s, t.partner, t.kind);
-    if (other) assign(other, t.member, "Trade");
+    for (const row of incoming) assign(find(row.id), row.member, t.kind);
   }
   if (c.action === "request") {
     const p = get(c.member),
@@ -2396,7 +2581,11 @@ export function apply(original: Board, input: Cmd, now: string) {
               label(b, c.partner) +
               " in Requests. No assignment changes until both members agree and the schedule checks pass.",
           );
-        if (!c.partner && !tradeRecipients(b, s).length)
+        if (!t.direct && b.smartOffers?.[c.kind]) {
+          t.smart = true;
+          changes.push("Smart " + c.kind + " · Qualified crew may move to cover this opening when approved.");
+        }
+        if (!c.partner && !(t.smart ? smartCount(b, s) : tradeRecipients(b, s).length))
           warnings.push(
             "No one currently qualifies. The offer will appear when a cleared member has full availability and meets the schedule rules.",
           );
@@ -2405,6 +2594,7 @@ export function apply(original: Board, input: Cmd, now: string) {
         t.state = "Offered";
         if (c.other) t.description += " for " + shift(find(c.other));
       } else {
+        check(openingChoices(b).includes(c.kind), openingLabels[c.kind] + " is off for openings.");
         const deadline = requestDeadline(b, s);
         check(!s.member, "This position is filled or closed.");
         check(!deadline || now < deadline, "Requests closed " + deadline.replace("T", " ") + " Central.");
@@ -2482,7 +2672,7 @@ export function apply(original: Board, input: Cmd, now: string) {
         "Only the person who offered the shift can review the return.",
       );
       if (c.decision === "Accept") {
-        trade(s, t.member, t.partner, t.other, t.direct);
+        validateOffer(t, s);
         t.state = "Pending";
       } else t.state = "Declined";
     } else if (
@@ -2527,8 +2717,9 @@ export function apply(original: Board, input: Cmd, now: string) {
               !c.returnSeat,
               "The terms of an existing offer cannot be changed.",
             );
-          trade(s, t.member, c.as, t.other, t.direct);
           t.partner = c.as;
+          if (!smartEnabled(b, t)) delete t.smart;
+          validateOffer(t, s);
         }
       } else {
         check(
@@ -2612,6 +2803,7 @@ export function apply(original: Board, input: Cmd, now: string) {
       s &&
       t.state !== "Awaiting return shift"
     ) {
+      if (t.moves) changes.push(...t.moves.map((m) => "Proposed · " + moveText(b, m)));
       t.accepted = [...(t.accepted || []), { id: c.as, at: now }];
       if (t.state === "Pending") {
         if (groupFor(b, t.kind).automatic) finishOffer(t, s, true, "automatic");
@@ -2781,7 +2973,7 @@ export function reminderPreview(b: Board, member: string, now: string) {
           if (s.member === member) add(start, shift(s));
           continue;
         }
-        if (s.member) continue;
+        if (s.member || !openingChoices(b).some((k) => k !== "Availability")) continue;
         const deadline = requestDeadline(b, s);
         if (deadline && deadline <= now) continue;
         // Shared due dates already get one preview, not one per open seat.

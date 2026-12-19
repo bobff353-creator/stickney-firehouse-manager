@@ -72,6 +72,13 @@ import { AlertCenter, AlertEditor, ReminderList } from "./alerts";
 import {
   textOptIn,
   tradeRecipients,
+  openingKinds,
+  openingChoices,
+  openingLabels,
+  smartEnabled,
+  smartCount,
+  smartCoverage,
+  moveText,
   directRecipients,
   canSeeTrade,
   isOffer,
@@ -126,7 +133,7 @@ const pages = [
   "Shift board",
   "My schedule",
   "Requests",
-  "People",
+  "Schedule roster",
   "Setup",
 ] as const;
 type Page = (typeof pages)[number] | "Review draft";
@@ -142,6 +149,8 @@ const sections = [
   "Reminders",
   "Acknowledgment",
   "Approvals",
+  "Opening options",
+  "Smart trades & giveaways",
   "Leave options",
   "Hours",
   "History",
@@ -690,6 +699,7 @@ function Workspace({ initial }: { initial: State }) {
     "all" | "submitted" | "missing"
   >("all");
   const [byRig, rigView] = useState(false);
+  const openingActions = openingChoices(b);
   function card(s: Seat, personal = false) {
     const name = label(b, s.member),
       openSeat = !s.member,
@@ -735,7 +745,7 @@ function Workspace({ initial }: { initial: State }) {
               })
             : slot(s)
         }
-        disabled={personal && (closed || !future(s, now))}
+        disabled={personal && (closed || !future(s, now) || (openSeat && !openingActions.length))}
       >
         <span className="role">
           {s.role}
@@ -751,7 +761,11 @@ function Workspace({ initial }: { initial: State }) {
               <span className="avatar">
                 <Plus />
               </span>
-              {personal ? (closed ? "Requests closed" : "Request") : "Fill opening"}
+              {!personal ? "Fill opening"
+                : closed ? "Requests closed"
+                : !openingActions.length ? "View only"
+                : openingActions.length === 1 ? openingLabels[openingActions[0]]
+                : "Request"}
             </>
           ) : (
             <>
@@ -986,10 +1000,14 @@ function Workspace({ initial }: { initial: State }) {
           const propose = t.kind === "Trade" && !t.other && current;
           const possible =
             propose && personal && mine !== t.member
-              ? returnOptions(b, propose, mine, now, t.direct)
+              ? returnOptions(b, propose, mine, now, t.direct, t)
               : [];
+          const moves = t.moves || (personal && current && me && t.state === "Offered" &&
+            smartEnabled(b, t) && mine !== t.member
+              ? b.smartViews?.[t.id]?.moves || smartCoverage(b, current, me, true, "", t.id)
+              : undefined);
           const canApprove =
-            !personal && mine && [t.member, t.partner].includes(mine)
+            !personal && mine && ([t.member, t.partner].includes(mine) || t.moves?.some((m) => m.after === mine))
               ? false
               : isOffer(t.kind)
                 ? canReviewOffer(b, t, personal ? mine : "admin")
@@ -1004,6 +1022,20 @@ function Workspace({ initial }: { initial: State }) {
                 <Tag warn={pending(t)}>{t.state}</Tag>
               </div>
               <div>{t.description}</div>
+              {moves && (
+                <div className="offerMoves">
+                  <strong>{t.state === "Approved" ? "Approved positions" : "Proposed positions"}</strong>
+                  {moves.map((m) => (
+                    <small key={m.seat}>
+                      {m.after === mine && <b>Your position · </b>}
+                      {moveText(b, m)}
+                    </small>
+                  ))}
+                  {pending(t) && !smartEnabled(b, t) && (
+                    <p className="alert">Smart coverage is off. Withdraw this plan or re-enable it before approval.</p>
+                  )}
+                </div>
+              )}
               {isOffer(t.kind) && pending(t) && (
                 <>
                   {t.state === "Pending" ? (
@@ -1271,6 +1303,8 @@ function Workspace({ initial }: { initial: State }) {
   );
 
   const [personalTab, tab] = useState(hasDate ? "Calendar" : "Home");
+  const roster = people.filter((p) => !p.lastDay);
+  const datedMembers = people.filter((p) => p.lastDay);
   const matches = (p: Person) =>
     (p.name + " " + p.rank + " " + staffingRoles(p).join(" "))
       .toLowerCase()
@@ -1326,6 +1360,30 @@ function Workspace({ initial }: { initial: State }) {
       ]}
     />
   );
+  function setupSwitch(
+    name: string,
+    cmd: Extract<Cmd, { action: "smartOffers" | "openingOptions" }>,
+    description: string,
+  ) {
+    return (
+      <div className="offerSetting" key={cmd.kind}>
+        <div>
+          <strong>{name}</strong>
+          <small>{description}</small>
+        </div>
+        <button
+          role="switch"
+          aria-label={name}
+          aria-checked={!cmd.enabled}
+          className={cmd.enabled ? "" : "primary"}
+          disabled={busy}
+          onClick={() => stage(cmd)}
+        >
+          {cmd.enabled ? "Off" : "On"}
+        </button>
+      </div>
+    );
+  }
   function setup() {
     return (
       <div className="admin">
@@ -1624,6 +1682,51 @@ function Workspace({ initial }: { initial: State }) {
           {section === "Approvals" && (
             <Approvals b={b} open={() => open({ kind: "approvals" })} />
           )}
+          {section === "Opening options" && (
+            <section className="panel pad stack">
+              <h3>Member choices for open shifts</h3>
+              <p>Choose what members can do when they open an available position.</p>
+              {openingKinds.map((kind) => setupSwitch(
+                openingLabels[kind],
+                { action: "openingOptions", kind, enabled: !openingActions.includes(kind) },
+                kind === "Pickup" ? "Request this position for approval."
+                  : kind === "Interest" ? "Show interest without requesting an assignment."
+                  : "Save the shift hours as availability without requesting the position.",
+              ))}
+              <small>
+                Turning a choice off keeps saved requests and availability.
+                Members can still edit their calendar in My schedule.
+              </small>
+            </section>
+          )}
+          {section === "Smart trades & giveaways" && (
+            <section className="panel pad stack">
+              <h3>Open offers</h3>
+              <p>
+                Let a member take a different position when the crew can cover
+                the opening. Named invitations still require the exact position.
+              </p>
+              {(["Trade", "Giveaway"] as const).map((kind) => setupSwitch(
+                "Smart " + kind,
+                { action: "smartOffers", kind, enabled: !b.smartOffers?.[kind] },
+                kind === "Trade"
+                  ? "Check both crews. Both members must agree to the return shift."
+                  : "Check the offered shift only. No return shift is needed.",
+              ))}
+              <h3>How positions are filled</h3>
+              <strong>Officer → Acting officer → Engine Driver → Ambulance Driver → FF/Attendant</strong>
+              <p>
+                Each move must match the member’s qualifications and cover the same hours.
+                The incoming member needs full availability. The request shows the proposed
+                positions before approval.
+              </p>
+              <small>
+                Turn on for new open offers. Turning off stops crew moves on outstanding
+                offers. Existing approval settings still apply.
+              </small>
+              <button onClick={() => select("Approvals")}>Review approval settings</button>
+            </section>
+          )}
           {section === "Leave options" && (
             <section className="panel pad stack">
               <h3>Reviewing officers</h3>
@@ -1806,7 +1909,7 @@ function Workspace({ initial }: { initial: State }) {
             {pages.map((p, i) => {
               const Icon = icons[i];
               return (!admin && p !== "My schedule") ||
-                (!state.viewer.setup && p === "People") ? null : (
+                (!state.viewer.setup && p === "Schedule roster") ? null : (
                 <button
                   key={p}
                   onClick={() => {
@@ -1890,7 +1993,7 @@ function Workspace({ initial }: { initial: State }) {
                 </button>
               </>
             )}
-            {page === "People" && (
+            {page === "Schedule roster" && (
               <small>Add members and change clearance in Employees.</small>
             )}
             {page === "My schedule" && me && <strong>{me.name}</strong>}
@@ -1930,7 +2033,7 @@ function Workspace({ initial }: { initial: State }) {
         )}
         {admin &&
           state.board.draft &&
-          ["People", "Requests"].includes(page) && (
+          ["Schedule roster", "Requests"].includes(page) && (
             <p className="draftStrip">
               Published schedule · Draft changes are excluded here.
             </p>
@@ -1970,6 +2073,7 @@ function Workspace({ initial }: { initial: State }) {
               }
               navigate={(v) => {
                 if (v === "pending") go("Requests");
+                if (v === "acknowledgment" && state.viewer.setup) go("Setup", "Acknowledgment");
                 if (v === "missing") {
                   changeGroup("missing");
                   go("Setup", "Availability");
@@ -2243,15 +2347,27 @@ function Workspace({ initial }: { initial: State }) {
             )}
           </>
         )}
-        {page === "People" && (
+        {page === "Schedule roster" && (
           <div className="stack">
             <div className="row">
               {searchBox}
-              <small>{people.length} active members</small>
+              <small>{roster.length} active members</small>
+              {datedMembers.length > 0 && (
+                <details className="box">
+                  <summary>Manage last working days</summary>
+                  <div className="stack">
+                    {datedMembers.map((p) => (
+                      <button key={p.id} onClick={() => open({ kind: "person", id: p.id })}>
+                        {p.name} · {p.lastDay}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              )}
             </div>
+            {!roster.some(matches) && <Empty>No matching members.</Empty>}
             <div className="people">
-              {[...b.people]
-                .sort(alphabetical)
+              {roster
                 .filter(matches)
                 .map((p) => (
                   <button
@@ -2263,8 +2379,7 @@ function Workspace({ initial }: { initial: State }) {
                     <span>
                       {p.name}
                       <small>
-                        {p.active ? p.rank : "Archived"} · {p.driverStatus}
-                        {p.lastDay && " · Last day " + p.lastDay}
+                        {p.rank} · {p.driverStatus}
                         {!p.start && " · Start date missing"}
                       </small>
                       <small>
@@ -2884,6 +2999,7 @@ function EditorForm({
     note: entry?.note || "",
   });
   const [openOffer, setOpenOffer] = useState(false);
+  const [openingKind, setOpeningKind] = useState(() => openingChoices(b)[0]);
   const [q, request] = useState<Extract<Cmd, { action: "request" }>>({
     action: "request",
     member: mine,
@@ -3957,7 +4073,44 @@ function EditorForm({
   }
   if (e.kind === "request") {
     const offered = b.seats.find((x) => x.id === q.seat);
-    const deadline = offered && requestDeadline(b, offered);
+    if (q.kind === "Interest" || q.kind === "Pickup") {
+      if (!offered || !openingChoices(b).includes(openingKind))
+        return <Empty>Opening options changed. Close and reopen this shift.</Empty>;
+      const deadline = requestDeadline(b, offered);
+      const adding = openingKind === "Availability";
+      return form(
+        openingKind === "Availability"
+          ? { action: "openingAvailability", seat: offered.id, member: mine }
+          : { ...q, kind: openingKind },
+        <>
+          <strong>{label(b, mine)} · {openingLabels[openingKind]}</strong>
+          <p>{shift(offered)}</p>
+          <Field name="Request type">
+            <select
+              value={openingKind}
+              onChange={(ev) => setOpeningKind(ev.target.value as typeof openingKind)}
+            >
+              {openingChoices(b).map((kind) => (
+                <option key={kind} value={kind}>{openingLabels[kind]}</option>
+              ))}
+            </select>
+          </Field>
+          <p>
+            {adding
+              ? "Save these hours for any position you qualify for. This does not request the shift."
+              : openingKind === "Interest"
+                ? "Show interest only. This does not reserve the position."
+                : "Pickup requires approval."}
+          </p>
+          {deadline && <p>Requests {now >= deadline ? "closed" : "close"} {deadline.replace("T", " ")} Central.</p>}
+          {b.plan?.requestedOnly && openingChoices(b).includes("Pickup") && (
+            <p>Auto-fill requires a Pickup request and availability for the entire shift.</p>
+          )}
+          {!adding && field("Note", q.note, (note) => request({ ...q, note }), "text", false)}
+        </>,
+        adding ? "Review availability" : "Review changes",
+      );
+    }
     const choices = b.seats
       .filter(
         (x) =>
@@ -3974,9 +4127,10 @@ function EditorForm({
       .sort(chronological);
     const recipients =
       offered && isOffer(q.kind) ? directRecipients(b, offered) : [];
+    const smart = isOffer(q.kind) && b.smartOffers?.[q.kind];
     const openCount =
       offered && openOffer && isOffer(q.kind)
-        ? tradeRecipients(b, offered).length
+        ? smart ? smartCount(b, offered) : tradeRecipients(b, offered).length
         : 0;
     const returns =
       offered && q.partner && q.kind === "Trade"
@@ -3988,7 +4142,6 @@ function EditorForm({
         <strong>
           {label(b, mine)} · {q.kind}
         </strong>
-        {orig && !isOffer(q.kind) && q.kind !== "Leave" && <p>{shift(orig)}</p>}
         {(q.kind === "Leave" || isOffer(q.kind)) && (
           <Field name="Reason">
             <select
@@ -4072,7 +4225,7 @@ function EditorForm({
                 ))}
             </div>
           </>
-        ) : isOffer(q.kind) ? (
+        ) : (
           <>
             {!choices.length && (
               <p className="alert">
@@ -4128,7 +4281,7 @@ function EditorForm({
                     <option value="" disabled>
                       Choose a member or open offer
                     </option>
-                    <option value="*">Anyone available and cleared</option>
+                    <option value="*">{smart ? "Anyone eligible with crew moves" : "Anyone available and cleared"}</option>
                     <optgroup
                       label={
                         "Cleared for " +
@@ -4149,7 +4302,9 @@ function EditorForm({
                 <small>
                   {openOffer
                     ? openCount +
-                      " eligible now. Open offers require full availability and clearance."
+                      (smart
+                        ? " eligible now. Crew can change positions after approval. Full availability and clearance for the new seat are required."
+                        : " eligible now. Open offers require full availability and clearance.")
                     : q.partner
                       ? "Only " +
                         label(b, q.partner) +
@@ -4195,23 +4350,6 @@ function EditorForm({
                     : "A reviewer must approve."}
                 </p>
               </>
-            )}
-          </>
-        ) : (
-          <>
-            {select(
-              "Request type",
-              q.kind,
-              ["Pickup", "Interest"] as const,
-              (kind) => request({ ...q, kind }),
-            )}
-            <p>Interest is informational. Pickup requires approval.</p>
-            {deadline && <p>Requests {now >= deadline ? "closed" : "close"} {deadline.replace("T", " ")} Central.</p>}
-            {b.plan?.requestedOnly && (
-              <p>
-                Choose Pickup to be considered for this opening during
-                auto-fill. Also submit availability covering the entire shift.
-              </p>
             )}
           </>
         )}

@@ -96,7 +96,7 @@ export function LeaveOptions({
         </label>
       ))}
       {enabled && !officers.length && (
-        <p>Set officer qualifications under People first.</p>
+        <p>Set officer qualifications in Employees first.</p>
       )}
       {!!inactive.length && (
         <button

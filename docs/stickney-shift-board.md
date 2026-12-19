@@ -1,6 +1,30 @@
 # Stickney scheduling
 
-The department Scheduling page uses the new shift board. Other departments and the read-only Test View retain their separate workspaces. The application resolves the department through the portal host and the employee through the authenticated login. A member cannot switch identities. Scheduling management and schedule setup are separate permissions. Employees remains authoritative for identity, service, pay rank, single-role status and clearance. A shorter scheduling end date can be saved in People. Check missing start dates there before using seniority. A saved recurring pattern can run without a hire date. For auto-fill, known dates sort before unknown dates at a seniority tie.
+The department Scheduling page uses the new shift board. Other departments and the read-only Test View retain their separate workspaces. The application resolves the department through the portal host and the employee through the authenticated login. A member cannot switch identities. Scheduling management and schedule setup are separate permissions. Employees remains authoritative for identity, service, pay rank, single-role status and clearance. A shorter scheduling end date can be saved in Schedule roster. Check missing start dates there before using seniority. A saved recurring pattern can run without a hire date. For auto-fill, known dates sort before unknown dates at a seniority tie.
+
+## Schedule overview and roster
+
+The smaller Home tiles include **Acknowledgment** for admins with setup permission. It shows how many active members still need to confirm the current message, or Off. Select the tile to open the message and confirmation list. Published schedule change receipts remain separate. On narrow screens, the shortcut spans the row below the four counts.
+
+**Schedule roster** lists active members without an end date. Use **Manage last working days** to review or correct scheduling-only dates. Employment dates are managed in Employees. Hiding someone from this list preserves their record and schedule history.
+
+## Opening options
+
+In **Setup → Opening options**, review and save each switch separately. All three choices start on. Turning all three off leaves a read-only list of open positions.
+
+- **Pickup** submits the position for approval.
+- **Interested** records interest only. The member can still submit a separate pickup when enabled.
+- **Add to my availability** saves the hours for any eligible position. It creates no request or assignment. Review the exact hours before saving. Contiguous windows with the same start date may extend existing availability. To change a recurring or unavailable entry or resolve separate windows, use **My schedule → Availability**.
+
+The opening’s deadline applies to all choices here. The separate availability calendar remains accessible. Hiding choices preserves existing requests and calendar entries.
+
+## Smart trades and giveaways
+
+**Setup → Smart trades & giveaways** has independent switches. Both start off. Turning one on applies to new open offers. Named invitations still require the exact role. Turning it off prevents approval of accepted smart plans until the option is restored or the request is withdrawn and replaced.
+
+A member with full availability can take an open offer when the team can cover each affected seat. The scheduler looks for an officer, then an acting officer, followed by Engine Driver, Ambulance Driver and FF/Attendant. It uses employee qualifications and only moves members working the same shift pattern, date and hours. For example, an engine driver qualified to act as officer can take that seat, the ambulance driver can move to engine, the attendant can drive the ambulance and the new member can cover the attendant seat if each is cleared.
+
+The member reviews the proposed positions before accepting. Trades also require agreement on the return shift. Approval checks both crews again and applies the entire change together using existing approval settings. If the plan changes, review a new offer. Members moving seats cannot approve their own change. Approved changes appear in the affected members’ schedule updates.
 
 ## Shift Builder
 
@@ -18,7 +42,7 @@ In **Setup → Reminders → Shift requests**, choose **Add due date**. The sugg
 
 **Block late requests** starts off. When on, choose the first and last shift start dates covered by that cutoff. For example, a January 15 deadline can apply to February 3 through February 10 only. A shift that starts February 10 and ends February 11 is included. The range repeats by the same calendar interval. Short months clamp dates to month-end, and a multi-day range ending on the last day continues through month-end. Only the first due date and later occurrences apply.
 
-Save through the existing review step. Pausing Shift requests also pauses its recurring blocks. The earliest active cutoff, including any individual deadline, governs new Pickup and Interest requests. Pending requests, trades, giveaways and leave are unchanged. The member home screen lists upcoming due dates. Reminder times are in-app previews only. No new email, text or push delivery is enabled.
+Save through the existing review step. Pausing Shift requests also pauses its recurring blocks. The earliest active cutoff, including any individual deadline, governs new requests and the availability shortcut from an opening. Pending requests, trades, giveaways and leave are unchanged. The member home screen lists upcoming due dates. Reminder times are in-app previews only. No new email, text or push delivery is enabled.
 
 ## Plan a month
 

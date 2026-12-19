@@ -28,7 +28,8 @@ export function reviewersFor(b: Board, kind: OfferKind, t?: Ticket) {
         x.active &&
         policy.reviewers.includes(x.id) &&
         x.id !== t?.member &&
-        x.id !== t?.partner,
+        x.id !== t?.partner &&
+        !t?.moves?.some((m) => m.after === x.id),
     ),
   ].map((x) => ({ id: x.id, name: x.name }));
 }

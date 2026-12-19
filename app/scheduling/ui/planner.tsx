@@ -332,7 +332,7 @@ function Rules({
         <p>
           After required checks, prefer members with the first checked
           qualifier. If tied, compare the next. Add custom qualifiers under
-          People.
+          Schedule roster.
         </p>
         <Ordered
           label="Prefer these qualifications"

@@ -1550,6 +1550,28 @@ dialog.wideEditor {
   }
 }
 
+.offerSetting {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.offerSetting small {
+  display: block;
+  margin-top: 4px;
+}
+.offerSetting button {
+  min-width: 64px;
+}
+.offerMoves {
+  display: grid;
+  gap: 9px;
+  background: var(--sub);
+  padding: 12px;
+  border-radius: 10px;
+}
 .deskCards,
 .memberActions {
   display: grid;
@@ -1557,26 +1579,37 @@ dialog.wideEditor {
   gap: 14px;
   margin: 6px 0 18px;
 }
+.deskCards {
+  gap: 11px;
+  margin: 2px 0 8px;
+}
+.deskCards.withAck {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 .deskCards button.deskMetric {
   display: flex;
   flex-direction: column;
-  gap: 5px;
   align-items: flex-start;
   text-align: left;
   white-space: normal;
   justify-content: start;
-  min-height: 164px;
-  padding: 18px;
+  min-height: 136px;
+  padding: 13px;
+  gap: 4px;
+  line-height: 1.3;
 }
 .deskMetric .row {
   width: 100%;
   color: var(--brand);
 }
 .deskMetric strong {
-  font-size: 2rem;
-  line-height: 1.2;
-  margin: 5px 0;
+  font-size: 1.75rem;
+  line-height: 1.15;
+  margin: 2px 0;
   color: var(--safe);
+}
+.deskMetric strong.inactive {
+  color: inherit;
 }
 .deskMetric strong.attention,
 .caution {
@@ -1673,7 +1706,29 @@ dialog.wideEditor {
     font-size: 0.66rem;
   }
 }
-@media (max-width: 900px) {
+@media (max-width: 980px) {
+  .deskCards.withAck button.deskMetric:last-child {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 3px 12px;
+    min-height: 74px;
+  }
+  .deskCards.withAck .deskMetric:last-child .row {
+    display: contents;
+  }
+  .deskCards.withAck .deskMetric:last-child svg:first-child {
+    display: none;
+  }
+  .deskCards.withAck .deskMetric:last-child svg:last-child {
+    grid-area: 1 / 3 / 3 / 4;
+    color: var(--brand);
+  }
+  .deskCards.withAck .deskMetric:last-child strong {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+  .deskCards.withAck,
   .deskCards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1684,8 +1739,8 @@ dialog.wideEditor {
     gap: 9px;
   }
   .deskCards button.deskMetric {
-    padding: 13px;
-    min-height: 147px;
+    padding: 11px;
+    min-height: 126px;
     font-size: 0.94rem;
   }
   .deskMetric small {

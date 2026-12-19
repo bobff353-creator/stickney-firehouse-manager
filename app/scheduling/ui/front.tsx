@@ -31,7 +31,7 @@ const monthName = (d: string) =>
     year: "numeric",
     timeZone: "UTC",
   });
-type Target = "filled" | "open" | "missing" | "pending" | "conflicts";
+type Target = "filled" | "open" | "missing" | "pending" | "conflicts" | "acknowledgment";
 export function Dashboard({
   b,
   day,
@@ -87,6 +87,15 @@ export function Dashboard({
       detail: "Review assignments",
       Icon: AlertTriangle,
     },
+    {
+      action: "acknowledgment",
+      text: "Acknowledgment",
+      n: b.notice.enabled
+        ? b.people.filter((p) => p.active && !b.notice.confirmed[p.id]).length
+        : null,
+      detail: b.notice.enabled ? "Waiting for confirmation" : "Set up message",
+      Icon: CheckCircle2,
+    },
   ] as const;
   const pct = mandatory.length
     ? Math.round((100 * filled) / mandatory.length)
@@ -122,8 +131,8 @@ export function Dashboard({
           </span>
         </button>
       </section>
-      <div className="deskCards">
-        {cards.map(({ action, text, n, detail, Icon }) => (
+      <div className={setup ? "deskCards withAck" : "deskCards"}>
+        {cards.filter((c) => setup || c.action !== "acknowledgment").map(({ action, text, n, detail, Icon }) => (
           <button
             className="panel pad deskMetric"
             key={action}
@@ -133,7 +142,9 @@ export function Dashboard({
               <Icon />
               <ChevronRight />
             </span>
-            <strong className={n ? "attention" : ""}>{n}</strong>
+            <strong className={n === null ? "inactive" : n ? "attention" : ""}>
+              {n ?? "Off"}
+            </strong>
             <b>{text}</b>
             <small>{detail}</small>
           </button>
@@ -141,7 +152,7 @@ export function Dashboard({
       </div>
       <div className="row between">
         {setup && <button onClick={setup}>Month settings</button>}
-        <small>Select a count to see the details.</small>
+        <small>Select a tile to see details.</small>
       </div>
     </div>
   );

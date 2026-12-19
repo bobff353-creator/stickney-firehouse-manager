@@ -1,5 +1,9 @@
 import {
   canSeeTrade,
+  smartCoverage,
+  smartEnabled,
+  smartCount,
+  returnOptions,
   future,
   tradeRecipients,
   directRecipients,
@@ -27,6 +31,7 @@ export function authorize(b: Board, c: StudioCmd, user: Viewer) {
       "availability",
       "cancelAvailability",
       "request",
+      "openingAvailability",
       "confirm",
       "readUpdate",
       "prefs",
@@ -43,7 +48,7 @@ export function authorize(b: Board, c: StudioCmd, user: Viewer) {
       if (
         !admin ||
         !["Approve", "Deny"].includes(c.decision) ||
-        ([t.partner, t.member].includes(id) && !!id)
+        (!!id && ([t.partner, t.member].includes(id) || t.moves?.some((m) => m.after === id)))
       )
         deny();
     } else if (!id || id !== c.as) deny();
@@ -153,6 +158,20 @@ export function project(b: Board, user: Viewer, now: string): Board {
           canReviewOffer(b, t, id) ||
           canSeeTrade(b, t, id, now),
       );
+  const smartCounts: Board["smartCounts"] = {};
+  const smartViews: Board["smartViews"] = {};
+  for (const t of tickets) {
+    if (t.state !== "Offered" || !smartEnabled(b, t) || t.member === id) continue;
+    const s = b.seats.find((row) => row.id === t.seat);
+    if (!s) continue;
+    const moves = smartCoverage(b, s, own, true, "", t.id);
+    if (moves) smartViews[t.id] = {
+      moves,
+      returns: t.kind === "Trade"
+        ? returnOptions(b, s, id, now, false, t).map((x) => x.id)
+        : [],
+    };
+  }
   const eligible: Record<string, string[]> = {};
   const cleared: Record<string, string[]> = {};
   if (!locked) {
@@ -179,6 +198,8 @@ export function project(b: Board, user: Viewer, now: string): Board {
               };
           days.set(s.date, local);
         }
+        if (b.smartOffers?.Trade || b.smartOffers?.Giveaway)
+          smartCounts[s.id] = smartCount(local, s);
         eligible[s.id] = tradeRecipients(local, s).map((p) => p.id);
         cleared[s.id] = directRecipients(local, s).map((p) => p.id);
       }
@@ -187,6 +208,10 @@ export function project(b: Board, user: Viewer, now: string): Board {
     counter: 0,
     eligible,
     cleared,
+    smartCounts,
+    smartViews,
+    smartOffers: b.smartOffers,
+    openingOptions: b.openingOptions,
     notice: { ...b.notice, confirmed: { [id]: b.notice.confirmed[id] } },
     rules: b.rules,
     requirePush: !!b.requirePush,

@@ -61,6 +61,10 @@ board.people = Array.from({ length: 50 }, (_, i) => ({
   push: false,
   sms: false,
 }));
+if (new URLSearchParams(location.search).has("withEndDates")) {
+  board.people[48].active = false;
+  board.people[49].lastDay = date;
+}
 if (new URLSearchParams(location.search).has("withCrew")) {
   board.crews = [{
     id: "example-repeat", member: "test0", pattern: "night", role: roles[0],
@@ -97,6 +101,30 @@ board.availability = board.people.map((p) => ({
   endTime: "00:00",
   note: "",
 }));
+if (new URLSearchParams(location.search).has("withAck")) {
+  board.notice = { ...board.notice, enabled: true, confirmed: { test0: now } };
+}
+if (new URLSearchParams(location.search).has("openingChoices")) {
+  board.openingOptions = { Interest: false };
+  board.availability = [];
+  board.seats = [{ ...board.seats[1], date }];
+}
+if (new URLSearchParams(location.search).has("smartOffer")) {
+  board.smartOffers = { Giveaway: true };
+  board.seats = board.seats.slice(0, 4).map((row, i) => ({
+    ...row, date, member: "test" + (i + 1),
+  }));
+  for (const [i, p] of board.people.entries()) {
+    if (i === 1) continue;
+    p.rank = "Firefighter";
+    p.actingOfficerEligible = i === 2;
+    p.driverStatus = i === 3 ? "Cleared" : i === 4 ? "Ambulance only" : "Not cleared";
+  }
+  board = studioApply(board, {
+    action: "request", kind: "Giveaway", member: "test1", seat: "seat0",
+    dates: [], other: "", partner: "", note: "", type: "Giveaway",
+  }, now).board;
+}
 let version = 0;
 let choices = { push: [], text: [] };
 window.fetch = async (url, init) => {

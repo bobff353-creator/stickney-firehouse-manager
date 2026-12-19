@@ -576,6 +576,49 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     assert.deepEqual(await readRules("a"), dates);
     assert.deepEqual(await readRules("b"), dates);
     assert.equal(capture.length, 3);
+    for (const [action, kind, enabled] of [
+      ["smartOffers", "Giveaway", true], ["openingOptions", "Interest", false],
+    ]) {
+      const change = await preview({ action, kind, enabled });
+      assert.equal((await send(change, "b")).status, 403);
+      assert.equal((await send(change)).status, 200);
+      assert.equal((await get("b")).board[action][kind], enabled);
+    }
+    // Exercise the member projection and approval against actual station rows.
+    const tour = plus(day, 8);
+    await pg.exec(`
+      insert into employees values ('c','Member C',1,'off'),('d','Member D',1,'ff');
+      insert into employee_profiles(employee_id,start_date,driver_status)
+        values ('c','2020-01-01','Cleared'),('d','2020-01-01','Cleared');
+      insert into station_schedule_entries values ('smart','${tour}','pattern','');
+      insert into station_shift_slots values
+        ('offer','smart','Engine Driver','c','filled','','',0,'','',1),
+        ('move','smart','FF/Attendant','d','filled','','',0,'','',2),
+        ('open','smart','FF/Attendant',null,'open','','',0,'','',3);
+    `);
+    const commit = async (cmd, actor) => {
+      const body = await preview(cmd, actor);
+      const saved = await send(body, actor);
+      const result = await saved.json();
+      assert.equal(saved.status, 200, result.error);
+      return result.board;
+    };
+    const marked = await commit({ action: "openingAvailability", member: "b", seat: "open" }, "b");
+    assert.equal(marked.availability.find(a => a.availabilityDate === tour).endTime, "06:00");
+    assert.ok(!marked.tickets.some(t => t.seat === "open"));
+    await commit({ action: "request", member: "c", kind: "Giveaway", seat: "offer",
+      type: "Giveaway", dates: [], partner: "", other: "", note: "" }, "c");
+    const visible = (await get("b")).board;
+    const offerId = visible.tickets.find(t => t.seat === "offer").id;
+    assert.deepEqual(visible.smartViews[offerId].moves.map(m => m.after), ["d","b"]);
+    assert.ok(visible.availability.every(a => a.employeeId === "b"));
+    await commit({ action: "respond", id: offerId, decision: "Accept", as: "b" }, "b");
+    await commit({ action: "respond", id: offerId, decision: "Approve", as: "admin" }, "a");
+    const after = (await get("b")).board;
+    assert.equal(after.tickets.find(t => t.id === offerId).state, "Approved");
+    assert.equal(after.seats.find(s => s.id === "move").member, "b");
+    assert.equal(after.seats.find(s => s.id === "offer").member, "d");
+    assert.equal(after.seats.find(s => s.id === "open").member, "");
     department.id = "unrelated";
     assert.equal((await settings()).status, 403);
     assert.equal((await send()).status, 403);
@@ -844,4 +887,164 @@ test("individual deadline review shows the actual overlapping cutoff and cannot 
   assert.equal(requestDeadline(overlap,overlap.seats[0]),"2027-01-05T17:00");
   const cleared = change("");
   assert.match(cleared.changes.join(" "),/Requests close · 2027-01-15 17:00 Central/);
+});
+
+function smartCrew() {
+  const ff = { ...person, rank: "Firefighter", driverStatus: "Not cleared" };
+  return {
+    ...fixture,
+    smartOffers: { Trade: true, Giveaway: true },
+    people: [
+      { ...person },
+      { ...ff, id: "b", name: "Relief" },
+      { ...ff, id: "ao", name: "Acting", actingOfficerEligible: true },
+      { ...ff, id: "driver", name: "Driver", driverStatus: "Cleared" },
+      { ...ff, id: "med", name: "Medic", driverStatus: "Ambulance only" },
+    ],
+    seats: ["Officer/AO", "Engine Driver", "Ambulance Driver", "FF/Attendant"].map((role, i) => ({
+      ...overnight, role, id: ["engine", "second", "third", "fourth"][i],
+      member: ["a", "ao", "driver", "med"][i],
+    })),
+    availability: [{
+      employeeId: "b", availabilityDate: day, status: "available",
+      allDay: 0, startTime: "18:00", endTime: "06:00",
+    }],
+  };
+}
+const reliefView = (board) => project(board, { ...viewer, id: "b" }, now);
+test("smart setup requires setup permission, applies independently and leaves prior offers alone", () => {
+  const b = smartCrew();
+  delete b.smartOffers;
+  const cmd = { action: "smartOffers", kind: "Giveaway", enabled: true };
+  assert.throws(() => evaluate(b, cmd, viewer, now));
+  assert.throws(() => evaluate(b, cmd, { ...viewer, admin: true }, now));
+  const old = invite(b, "Giveaway", "");
+  const on = (board) => evaluate(board, cmd, { ...viewer, setup: true, admin: true }, now).board;
+  assert.equal(reliefView(on(old)).tickets.length, 0);
+  assert.equal(reliefView(invite(on(b), "Trade", "")).tickets.length, 0);
+  assert.equal(reliefView(invite(on(b), "Giveaway", "")).tickets.length, 1);
+  assert.throws(() => invite(on(b), "Giveaway", "b"), /cleared/);
+});
+test("smart officer giveaway previews the whole crew and applies every move at approval", () => {
+  const b = smartCrew();
+  const sent = invite(b, "Giveaway", "");
+  const view = reliefView(sent);
+  const expected = ["ao", "driver", "med", "b"];
+  assert.deepEqual(view.smartViews[view.tickets[0].id].moves.map((m) => m.after), expected);
+  const accepted = answer(sent);
+  assert.deepEqual(accepted.seats, b.seats);
+  assert.equal(accepted.tickets[0].state, "Pending");
+  assert.throws(() => evaluate(accepted, {
+    action: "respond", id: accepted.tickets[0].id, as: "admin", decision: "Approve",
+  }, { ...viewer, admin: true, id: "driver" }, now));
+  const approved = answer(accepted, "Approve", "admin");
+  assert.deepEqual(approved.seats.map((s) => s.member), expected);
+  assert.deepEqual(approved.seats.map((s) => s.id), b.seats.map((s) => s.id));
+  assert.equal(approved.tickets[0].moves.length, 4);
+  assert.deepEqual(new Set(approved.updates.map((u) => u.member)), new Set(["a", ...expected]));
+  assert.deepEqual(answer(accepted, "Deny", "admin").seats, b.seats);
+});
+test("smart coverage rejects broken chains, different hours, draft seats, stale approvals and insufficient consent", () => {
+  const sent = invite(smartCrew(), "Giveaway", "");
+  const accepted = answer(sent);
+  for (const change of [
+    (b) => b.people[2].actingOfficerEligible = false,
+    (b) => b.people[3].driverStatus = "Ambulance only",
+    (b) => b.people[4].active = false,
+    (b) => b.seats[2].startTime = "19:00",
+    (b) => b.seats[3].pattern = "another",
+    (b) => b.seats[3].extra = true,
+    (b) => b.availability[0].endTime = "05:59",
+    (b) => b.smartOffers.Giveaway = false,
+    (b) => b.draft = { rows: [{ before: b.seats[1], after: { ...b.seats[1], member: "" } }], saved: now },
+    (b) => b.tickets.unshift({ ...b.tickets.at(-1), id: "another", seat: "third", member: "driver", state: "Pending", partner: "med" }),
+  ]) {
+    const open = structuredClone(sent);
+    change(open);
+    assert.equal(reliefView(open).tickets.length, 0);
+    assert.throws(() => answer(open));
+    const pending = structuredClone(accepted);
+    change(pending);
+    assert.throws(() => answer(pending, "Approve", "admin"));
+  }
+  accepted.people[1].driverStatus = "Cleared";
+  assert.throws(() => answer(accepted, "Approve", "admin"), /changed/);
+});
+test("smart driver giveaway uses only the necessary lower seats, and an officer takes priority over an AO", () => {
+  const b = smartCrew();
+  b.seats.shift();
+  Object.assign(b.seats[0], { id: "engine", member: "a" });
+  b.approvals = roster.approvals;
+  const done = answer(invite(b, "Giveaway", ""));
+  assert.deepEqual(done.seats.map((s) => s.member), ["driver", "med", "b"]);
+  const ranked = smartCrew();
+  ranked.people[3].rank = "Lieutenant";
+  const moves = answer(invite(ranked, "Giveaway", "")).tickets[0].moves;
+  assert.deepEqual(moves.map((m) => m.after), ["driver", "med", "b"]);
+});
+test("smart trades check the return crew again at final agreement and approval", () => {
+  const b = smartCrew();
+  b.people[0].rank = "Firefighter";
+  b.people[0].driverStatus = "Not cleared";
+  b.seats[0].role = "FF/Attendant";
+  b.seats = [b.seats[0], ...smartCrew().seats.map((s, i) => ({
+    ...s, id: "back" + i, date: plus(day, 4), member: i ? s.member : "b",
+  }))];
+  b.people[1].rank = "Lieutenant";
+  const sent = invite(b, "Trade", "");
+  assert.deepEqual(reliefView(sent).smartViews[sent.tickets[0].id].returns, ["back0"]);
+  const proposed = answer(sent, "Accept", "b", "back0");
+  assert.equal(proposed.tickets[0].state, "Return proposed");
+  const stale = structuredClone(proposed);
+  stale.people[2].actingOfficerEligible = false;
+  assert.throws(() => answer(stale, "Accept", "a"));
+  const pending = answer(proposed, "Accept", "a");
+  assert.deepEqual(pending.seats, b.seats);
+  assert.deepEqual(answer(pending, "Approve", "admin").seats.map((s) => s.member),
+    ["b", "ao", "driver", "med", "a"]);
+  pending.people[4].driverStatus = "Not cleared";
+  assert.throws(() => answer(pending, "Approve", "admin"));
+});
+
+const fromOpening = { action: "openingAvailability", seat: "engine", member: "a" };
+const addHours = (b, time = before) => evaluate(b, fromOpening, viewer, time).board;
+test("opening options control each member choice independently without deleting past requests", () => {
+  const hide = (b, kind) => evaluate(b, { action: "openingOptions", kind, enabled: false },
+    { ...viewer, setup: true, admin: true }, before).board;
+  const prior = pickup(openingBoard, before, "Interest");
+  const b = hide(prior, "Interest");
+  assert.deepEqual(b.tickets, prior.tickets);
+  assert.equal(pickup(b, before).tickets.length, 2);
+  assert.throws(() => pickup(hide(openingBoard, "Interest"), before, "Interest"), /off/);
+  assert.throws(() => pickup(hide(b, "Pickup"), before), /off/);
+  assert.throws(() => addHours(hide(b, "Availability")), /off/);
+  assert.equal(addHours(hide(b, "Pickup")).availability.length, 1);
+  assert.throws(() => authorize(b, { action: "openingOptions" }, viewer));
+  assert.throws(() => authorize(b, { ...fromOpening, member: "b" }, { ...viewer, admin: true }));
+});
+test("opening availability keeps exact overnight hours, does not apply for a shift, and respects closing", () => {
+  const b = addHours(openingBoard);
+  assert.deepEqual(b.availability, [{
+    employeeId: "a", availabilityDate: block.to, startTime: "18:00", endTime: "06:00",
+    status: "available", allDay: 0, note: "",
+  }]);
+  assert.deepEqual(b.tickets, []);
+  assert.deepEqual(b.seats, openingBoard.seats);
+  assert.throws(() => addHours(b), /already available/);
+  assert.throws(() => addHours(scheduled({ ...monthly, block }), cutoff), /closed/);
+  assert.throws(() => addHours({ ...openingBoard, seats: [{ ...openingBoard.seats[0], member: "b" }] }), /open position/);
+  assert.throws(() => addHours(openingBoard, block.to + "T18:00"), /upcoming/);
+});
+test("opening availability only extends contiguous hours and protects unavailable days, series and notes", () => {
+  const entry = { ...addHours(openingBoard).availability[0], startTime: "12:00", endTime: "18:00", note: "Keep" };
+  const withEntry = (overrides = {}) => ({ ...openingBoard, availability: [{ ...entry, ...overrides }] });
+  assert.deepEqual(addHours(withEntry()).availability, [{ ...entry, endTime: "06:00" }]);
+  for (const change of [
+    { endTime: "16:00" }, { series: "weekly" }, { status: "unavailable" },
+    { status: "unavailable", availabilityDate: plus(block.to, 1), startTime: "02:00", endTime: "04:00" },
+  ]) {
+    const saved = withEntry(change);
+    assert.throws(() => addHours(saved));
+    assert.deepEqual(saved, withEntry(change));
+  }
 });

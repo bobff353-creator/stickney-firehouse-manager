@@ -78,7 +78,7 @@ export function PatternWorkers({
         </button>
       </div>
       {!people.length ? (
-        <p>Add members under People first.</p>
+        <p>Add members in Employees first.</p>
       ) : !ready ? (
         <small>
           Set an active shift, first date, repeat interval and positions to add
