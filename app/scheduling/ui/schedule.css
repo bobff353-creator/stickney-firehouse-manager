@@ -646,6 +646,10 @@ details[open] > summary {
 .admin nav {
   padding: 7px;
 }
+.admin nav button,
+.admin .panel > summary {
+  min-height: 44px;
+}
 .admin nav button {
   justify-content: start;
   border: none;

@@ -60,6 +60,12 @@ board.people = Array.from({ length: 50 }, (_, i) => ({
   push: false,
   sms: false,
 }));
+if (new URLSearchParams(location.search).has("withCrew")) {
+  board.crews = [{
+    id: "example-repeat", member: "test0", pattern: "night", role: roles[0],
+    linked: true, from: date, to: "2100-12-31", every: 6,
+  }];
+}
 board.seats = Array.from({ length: 4200 }, (_, i) => ({
   id: "seat" + i,
   date: plus(date, Math.floor(i / 12) - 150),

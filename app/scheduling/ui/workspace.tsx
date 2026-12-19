@@ -134,8 +134,7 @@ const sections = [
   "Build dates",
   "Fill rules",
   "Fill openings",
-  "Shifts",
-  "Recurring crews",
+  "Shift Builder",
   "Availability",
   "Conflicts",
   "Rules",
@@ -354,9 +353,9 @@ function Workspace({ initial }: { initial: State }) {
     plus(preferredDate, 0) === preferredDate;
   const task = params.get("adminTask") || "";
   const target: Record<string, Section> = {
-    patterns: "Shifts",
-    shiftTypes: "Shifts",
-    roster: "Recurring crews",
+    patterns: "Shift Builder",
+    shiftTypes: "Shift Builder",
+    roster: "Shift Builder",
     alerts: "Reminders",
     reminders: "Reminders",
     setup: "Build dates",
@@ -382,7 +381,12 @@ function Workspace({ initial }: { initial: State }) {
               ? "Shift board"
               : "Home",
     ),
-    [section, select] = useState<Section>(destination || "Build dates");
+    [section, select] = useState<Section>(destination || "Build dates"),
+    [crewsOpen, setCrewsOpen] = useState(destination === "Shift Builder" && task === "roster");
+  function openBuilder(showCrews: boolean) {
+    setCrewsOpen(showCrews);
+    select("Shift Builder");
+  }
   const [view, viewAs] = useState("Day"),
     [filter, narrow] = useState(""),
     [tour, filterTour] = useState(""),
@@ -1398,10 +1402,10 @@ function Workspace({ initial }: { initial: State }) {
                     place.
                   </p>
                   <div className="row">
-                    <button onClick={() => select("Shifts")}>
+                    <button onClick={() => openBuilder(false)}>
                       {active.length} shift patterns
                     </button>
-                    <button onClick={() => select("Recurring crews")}>
+                    <button onClick={() => openBuilder(true)}>
                       {b.crews.length} recurring assignments
                     </button>
                   </div>
@@ -1464,7 +1468,7 @@ function Workspace({ initial }: { initial: State }) {
               </button>
             </section>
           )}
-          {section === "Shifts" && (
+          {section === "Shift Builder" && (
             <>
               <button
                 className="primary"
@@ -1479,6 +1483,41 @@ function Workspace({ initial }: { initial: State }) {
               >
                 Set up Black, Gold and Red shifts
               </button>
+              <details
+                className="panel pad"
+                open={crewsOpen}
+                onToggle={(event) => setCrewsOpen(event.currentTarget.open)}
+              >
+                <summary>Recurring assignments ({b.crews.length})</summary>
+                <div className="stack">
+                  <p>Review workers across all shifts. To set up a crew for one shift, open its shift pattern.</p>
+                  <button
+                    className="primary"
+                    onClick={() => open({ kind: "crew" })}
+                  >
+                    <Plus /> Add recurring assignment
+                  </button>
+                  {!b.crews.length && <Empty>No recurring assignments.</Empty>}
+                  {b.crews.map((u) => (
+                    <button
+                      key={u.id}
+                      className="panel pad between"
+                      onClick={() => open({ kind: "crew", id: u.id })}
+                    >
+                      <span>
+                        {label(b, u.member)} · {u.role}
+                        <small>
+                          {title(b, u.pattern)} every {u.every} days · {u.from} to{" "}
+                          {u.linked && u.to === "2100-12-31"
+                            ? "end of pattern"
+                            : u.to}
+                        </small>
+                      </span>
+                      <Pencil />
+                    </button>
+                  ))}
+                </div>
+              </details>
               {b.patterns.map((t) => (
                 <button
                   key={t.id}
@@ -1503,35 +1542,6 @@ function Workspace({ initial }: { initial: State }) {
                         ).length
                       }{" "}
                       recurring workers
-                    </small>
-                  </span>
-                  <Pencil />
-                </button>
-              ))}
-            </>
-          )}
-          {section === "Recurring crews" && (
-            <>
-              <button
-                className="primary"
-                onClick={() => open({ kind: "crew" })}
-              >
-                <Plus /> Add recurring assignment
-              </button>
-              {!b.crews.length && <Empty>No recurring assignments.</Empty>}
-              {b.crews.map((u) => (
-                <button
-                  key={u.id}
-                  className="panel pad between"
-                  onClick={() => open({ kind: "crew", id: u.id })}
-                >
-                  <span>
-                    {label(b, u.member)} · {u.role}
-                    <small>
-                      {title(b, u.pattern)} every {u.every} days · {u.from} to{" "}
-                      {u.linked && u.to === "2100-12-31"
-                        ? "end of pattern"
-                        : u.to}
                     </small>
                   </span>
                   <Pencil />

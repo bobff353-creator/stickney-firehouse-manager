@@ -2,6 +2,16 @@
 
 The department Scheduling page uses the new shift board. Other departments and the read-only Test View retain their separate workspaces. The application resolves the department through the portal host and the employee through the authenticated login. A member cannot switch identities. Scheduling management and schedule setup are separate permissions. Employees remains authoritative for identity, service, pay rank, single-role status and clearance. A shorter scheduling end date can be saved in People. Check missing start dates there before using seniority. A saved recurring pattern can run without a hire date. For auto-fill, known dates sort before unknown dates at a seniority tie.
 
+## Shift Builder
+
+Open **Setup → Shift Builder** and choose a shift pattern to set its hours, positions and workers. Expand **Recurring assignments** to see repeats across shifts. Choose an assignment to edit it or use **Stop repeating**. The recurring assignment count in Month setup and existing roster links open this list directly.
+
+### Navigation decision · December 19, 2026
+
+Shift Builder replaces the separate Shifts and Recurring crews entries. Both workflows use the same saved assignments. Keeping the list inside the builder preserves individual edits and makes cross-shift review available without a second Setup tab. Permissions and the review and save steps stay the same.
+
+The isolated board retained the active button's colors and geometry at 1180 and 1388 CSS pixels. In both themes at 390 and 820 pixels, the longer label takes about 43–45 more pixels of width. At 390 it moves to the next row. Setup navigation now has a 44 px minimum target height. No horizontal page overflow was measured in these viewports. Physical devices and production records were outside this check.
+
 ## Plan a month
 
 1. Choose the month on Home and open Plan this month. Check the shift hours as well as the color name.

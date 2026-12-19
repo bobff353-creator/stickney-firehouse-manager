@@ -565,7 +565,7 @@ export function NewShifts({ b, stage, close, mark, day, now }: Props) {
       </details>
       {!rows.length && (
         <p>
-          No new names selected. Edit saved shifts in Setup / Shifts or add a
+          No new names selected. Edit saved shifts in Setup / Shift Builder or add a
           new shift below.
         </p>
       )}
@@ -892,7 +892,7 @@ export function MonthSetup({ b, stage, day, now, mark, close }: Props) {
           ))}
           <small>
             All times Central. Only future starts can be built. Create or edit
-            independent shifts under Setup / Shifts.
+            independent shifts under Setup / Shift Builder.
           </small>
 
           {mode !== "fill" && (
