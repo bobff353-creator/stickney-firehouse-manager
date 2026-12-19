@@ -11,7 +11,9 @@ import {
   scheduledStaffingForLog,
   next24DepartmentSchedule,
 } from "../app/department-schedule.ts";
-import { emptyBoard } from "../app/scheduling/lib/board.ts";
+import { alertsFor, blankAlert } from "../app/scheduling/lib/alerts.ts";
+import { defaultRequestDate, defaultWindow, nextDates, requestDeadline, upcomingRequests } from "../app/scheduling/lib/request-dates.ts";
+import { emptyBoard, apply, reminderPreview } from "../app/scheduling/lib/board.ts";
 const now = todayTime(),
   day = plus(now.slice(0, 10), 5),
   past = plus(day, -15);
@@ -563,6 +565,17 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     );
     await drain();
     assert.equal(capture.length, 3);
+    const dates = [{ first: day, time: "17:00", repeat: "monthly", block: defaultWindow(day, "monthly") }];
+    const value = alertsFor((await get()).board).find(a => a.kind === "shift_request");
+    const schedule = {action:"alert", value:{...value, enabled:true, offsets:[0], requestDates:dates}};
+    const dueSave = await preview(schedule);
+    assert.equal((await send(dueSave, "b")).status, 403);
+    assert.equal((await send(dueSave)).status, 200);
+    assert.equal((await send(dueSave)).status, 200);
+    const readRules = async actor => (await get(actor)).board.alerts.find(a => a.kind === "shift_request").requestDates;
+    assert.deepEqual(await readRules("a"), dates);
+    assert.deepEqual(await readRules("b"), dates);
+    assert.equal(capture.length, 3);
     department.id = "unrelated";
     assert.equal((await settings()).status, 403);
     assert.equal((await send()).status, 403);
@@ -745,4 +758,90 @@ test("two cleared people can swap rigs at the same time, including a later propo
     done.seats.map((s) => s.member),
     ["b", "a"],
   );
+});
+
+const monthly = { first: "2027-01-15", time: "17:00", repeat: "monthly" };
+const block = {from:"2027-02-03", to:"2027-02-10"};
+const dueCmd = (requestDates, props={}) => ({
+  action:"alert", value:{...blankAlert("shift_request"), requestDates, ...props},
+});
+const before = "2027-01-15T16:59", cutoff = "2027-01-15T17:00";
+const openingBoard = {...fixture,seats:[{...overnight,member:"",date:block.to}]};
+const scheduled = (...rules) => apply(openingBoard,dueCmd(rules),before).board;
+function pickup(b, time, kind="Pickup") {
+  return evaluate(b, {action:"request",kind,seat:"engine",member:"a",type:kind,
+    dates:[],partner:"",other:"",note:""},viewer,time).board;
+}
+
+test("monthly request dates roll across years and respect short months and leap days",()=>{
+  assert.deepEqual(defaultRequestDate("2026-12-19"),monthly);
+  const all = defaultWindow(monthly.first,"monthly");
+  assert.deepEqual(all,{from:"2027-02-01",to:"2027-02-28"});
+  const dates = nextDates({...monthly,block:all}, "2028-01-01T00:00");
+  assert.deepEqual(dates[0].range,{from:"2028-02-01",to:"2028-02-29"});
+  assert.equal(dates[1].range.to,"2028-03-31");
+  assert.deepEqual(nextDates({...monthly, first:"2027-01-31"},before).map(e=>e.due),
+    ["2027-01-31T17:00","2027-02-28T17:00","2027-03-31T17:00"]);
+});
+
+test("fortnightly and weekly preserve Central time, alternate months and single dates stay distinct",()=>{
+  const rule = {...monthly, first:"2027-03-07", repeat:"fortnight", block:{from:"2027-03-08",to:"2027-03-21"}};
+  assert.deepEqual(nextDates(rule,"2027-03-08T12:00")[0],
+    {due:"2027-03-21T17:00",range:{from:"2027-03-22",to:"2027-04-04"}});
+  assert.equal(nextDates({...rule,repeat:"weekly"},"2027-03-08T12:00")[0].due,"2027-03-14T17:00");
+  assert.equal(nextDates({...monthly,repeat:"alternate"},before)[1].due,"2027-03-15T17:00");
+  assert.deepEqual(nextDates({...monthly,repeat:"once"},"2027-01-16T00:00"),[]);
+  assert.equal(requestDeadline(scheduled({...monthly,repeat:"once",block}),{date:"2027-03-05"}),"");
+});
+
+test("request dates reach members with no pending tickets and leave late requests open by default",()=>{
+  const b=scheduled(monthly,{...monthly,first:"2027-01-25"});
+  assert.deepEqual(upcomingRequests(b,before),[cutoff,"2027-01-25T17:00","2027-02-15T17:00"]);
+  assert.ok(reminderPreview(b,"a",before).some(r=>r.when===cutoff && r.what.includes("Requests due")));
+  assert.equal(pickup(b,cutoff).tickets.length,1);
+  assert.equal(requestDeadline(b,{date:block.to,deadline:before}),before);
+  assert.equal(upcomingRequests(openingBoard,before).length,0);
+});
+
+test("blocking is inclusive by shift start, respects earlier per-seat deadlines and retains prior requests",()=>{
+  const b=scheduled({...monthly,block});
+  assert.equal(requestDeadline(b,{date:"2027-02-02"}),"");
+  assert.equal(requestDeadline(b,{date:block.from}),cutoff);
+  assert.equal(requestDeadline(b,{date:block.to}),cutoff);
+  assert.equal(requestDeadline(b,{date:"2027-02-11"}),"");
+  assert.equal(requestDeadline(b,{date:"2027-03-04"}),"2027-02-15T17:00");
+  assert.equal(requestDeadline(b,{date:block.from,deadline:before}),before);
+  assert.equal(requestDeadline(b,{date:block.from,deadline:"2027-01-20T12:00"}),cutoff);
+  for(const kind of ["Pickup","Interest"])assert.throws(()=>pickup(b,cutoff,kind),/Requests closed/);
+  const pending = pickup(b,before);
+  const paused = apply(pending,dueCmd([{...monthly,block}],{enabled:false}),cutoff).board;
+  assert.equal(requestDeadline(paused,paused.seats[0]),"");
+  assert.deepEqual(paused.tickets,pending.tickets);
+  const off=apply(b,dueCmd([monthly]),cutoff).board;
+  assert.equal(pickup(off,cutoff).tickets.length,1);
+  assert.deepEqual(off.seats,b.seats);
+});
+
+test("request schedules require setup permission and reject invalid ranges, duplicates or silently omitted rules",()=>{
+  const b=scheduled({...monthly,block});
+  for (const r of [{...monthly,first:"2027-02-30"},{...monthly,time:"24:00"},
+    {...monthly,block:{from:block.to,to:block.from}},{...monthly,block:{from:"2027-01-10",to:block.to}}])
+    assert.throws(()=>apply(b,dueCmd([r]),before));
+  assert.throws(()=>apply(b,dueCmd([monthly,monthly]),before),/duplicate/);
+  assert.throws(()=>apply(b,dueCmd(undefined),before),/Refresh/);
+  assert.throws(()=>apply(b,dueCmd([monthly],{...blankAlert("assigned")}),before));
+  assert.throws(()=>authorize(b,dueCmd([]),{...viewer,admin:true}));
+});
+
+test("individual deadline review shows the actual overlapping cutoff and cannot extend a block",()=>{
+  const b=scheduled({...monthly,block});
+  const change = until => apply(b,{action:"deadline",id:"engine",until},before);
+  const later = change("2027-01-25T08:00");
+  assert.match(later.changes.join(" "),/Requests close · 2027-01-15 17:00 Central/);
+  assert.match(later.warnings.join(" "),/recurring cutoff/);
+  assert.equal(requestDeadline(later.board,later.board.seats[0]),cutoff);
+  const overlap = scheduled({...monthly,block},{...monthly,first:"2027-01-05",block});
+  assert.equal(requestDeadline(overlap,overlap.seats[0]),"2027-01-05T17:00");
+  const cleared = change("");
+  assert.match(cleared.changes.join(" "),/Requests close · 2027-01-15 17:00 Central/);
 });

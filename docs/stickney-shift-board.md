@@ -12,6 +12,14 @@ Shift Builder replaces the separate Shifts and Recurring crews entries. Both wor
 
 The isolated board retained the active button's colors and geometry at 1180 and 1388 CSS pixels. In both themes at 390 and 820 pixels, the longer label takes about 43–45 more pixels of width. At 390 it moves to the next row. Setup navigation now has a 44 px minimum target height. No horizontal page overflow was measured in these viewports. Physical devices and production records were outside this check.
 
+## Shift request due dates
+
+In **Setup → Reminders → Shift requests**, choose **Add due date**. The suggested first date is the next 15th at 5 PM Central. Change the first date and time to match the department's policy. Choose monthly, every week, every two weeks, every two months or one time. Use **Add another due date** for independent schedules, such as the 1st and 15th each month. Up to 12 schedules can share the reminder. Check the upcoming dates before saving.
+
+**Block late requests** starts off. When on, choose the first and last shift start dates covered by that cutoff. For example, a January 15 deadline can apply to February 3 through February 10 only. A shift that starts February 10 and ends February 11 is included. The range repeats by the same calendar interval. Short months clamp dates to month-end, and a multi-day range ending on the last day continues through month-end. Only the first due date and later occurrences apply.
+
+Save through the existing review step. Pausing Shift requests also pauses its recurring blocks. The earliest active cutoff, including any individual deadline, governs new Pickup and Interest requests. Pending requests, trades, giveaways and leave are unchanged. The member home screen lists upcoming due dates. Reminder times are in-app previews only. No new email, text or push delivery is enabled.
+
 ## Plan a month
 
 1. Choose the month on Home and open Plan this month. Check the shift hours as well as the color name.

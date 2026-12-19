@@ -1,3 +1,4 @@
+import { dateSummary, nextDates, requestDeadline } from "./request-dates.ts";
 import { validReminderTiming } from "./scheduler-reminders.ts";
 import {
   checkChange,
@@ -8,6 +9,7 @@ import {
 } from "./hour-limits.ts";
 import {
   alertSchema,
+  atOffset,
   alertsFor,
   dated,
   timings,
@@ -845,6 +847,13 @@ export function apply(original: Board, input: Cmd, now: string) {
       a.id ? old?.kind === a.kind : a.kind === "custom",
       "Reopen the reminder.",
     );
+    if (a.requestDates !== undefined) {
+      check(a.kind === "shift_request", "Due dates belong under Shift requests.");
+      const keys = a.requestDates.map(r => r.first + "T" + r.time + r.repeat);
+      check(new Set(keys).size === keys.length, "Remove duplicate request schedules.");
+    } else if (old?.requestDates?.length) {
+      throw Error("Refresh and reopen Shift requests to keep the saved due dates.");
+    }
     check(!a.enabled || a.offsets.length, "Select at least one reminder time.");
     check(
       new Set(a.offsets).size === a.offsets.length,
@@ -903,6 +912,30 @@ export function apply(original: Board, input: Cmd, now: string) {
               a.members.map((id) => label(b, id)).join(", ")
           : "All active members",
       );
+    if (a.kind === "shift_request") {
+      for (const rule of a.requestDates ?? []) {
+        changes.push((a.enabled ? "" : "Paused · ") + dateSummary(rule));
+        if (a.enabled && rule.block) {
+          const upcoming = nextDates(rule, now, 1)[0];
+          if (upcoming?.range) changes.push("Next cutoff " + upcoming.due.replace("T", " ") +
+            " · Shift start dates " + upcoming.range.from + " through " + upcoming.range.to);
+        }
+      }
+      if (old?.requestDates?.length && !a.requestDates?.length)
+        changes.push("Remove all shift request due dates and their late-request blocks.");
+      if (old?.requestDates?.some(r => r.block) || a.requestDates?.some(r => r.block)) {
+        let closed = 0, reopened = 0;
+        for (const seat of b.seats) {
+          if (seat.member || !future(seat, now)) continue;
+          const before = requestDeadline(original, seat);
+          const after = requestDeadline(b, seat);
+          if (after && now >= after && (!before || now < before)) closed++;
+          if (before && now >= before && (!after || now < after)) reopened++;
+        }
+        warnings.push("New Pickup and Interest requests only. " + closed + " openings close now, " +
+          reopened + " reopen. Existing requests and individual cutoffs stay in place.");
+      }
+    }
     if (a.text) changes.push(a.text);
     warnings.push("Preview only. No push, email or text will be sent.");
   }
@@ -1971,9 +2004,13 @@ export function apply(original: Board, input: Cmd, now: string) {
         "Set the deadline before this open position starts.",
       );
       s.deadline = c.until;
+      const effective = requestDeadline(b, s);
       changes.push(
-        "Request cutoff · " + (c.until || "Shift start") + " · " + shift(s),
+        "Individual cutoff · " + (c.until || "None") + " · " + shift(s),
+        "Requests close · " + (effective ? effective.replace("T", " ") + " Central" : "Shift start"),
       );
+      if (effective && effective !== c.until)
+        warnings.push("An earlier recurring cutoff applies. Review Setup / Reminders / Shift requests.");
     }
   }
   if (c.action === "dropTour") {
@@ -2368,10 +2405,9 @@ export function apply(original: Board, input: Cmd, now: string) {
         t.state = "Offered";
         if (c.other) t.description += " for " + shift(find(c.other));
       } else {
-        check(
-          !s.member && (!s.deadline || now < s.deadline),
-          "This position is filled or closed.",
-        );
+        const deadline = requestDeadline(b, s);
+        check(!s.member, "This position is filled or closed.");
+        check(!deadline || now < deadline, "Requests closed " + deadline.replace("T", " ") + " Central.");
         eligible(s, p.id, false);
       }
     }
@@ -2672,8 +2708,9 @@ export function reminderPreview(b: Board, member: string, now: string) {
   const available = new Map<string, boolean>();
   for (const a of alertsFor(b)) {
     if (!a.enabled || (admin && a.kind !== "shift_request")) continue;
-    function add(target: string, detail: string) {
-      for (const when of previewTimes(a, target, now)) {
+    function add(target: string, detail: string, dueDate = false) {
+      const times = dueDate ? a.offsets.map(n => atOffset(target, n)).filter(t => t >= now) : previewTimes(a, target, now);
+      for (const when of times) {
         items.push({
           when,
           sms: !a.sms
@@ -2713,6 +2750,14 @@ export function reminderPreview(b: Board, member: string, now: string) {
         start = plus(monthEnd(start), 1);
       }
     } else if (a.kind === "shift_request") {
+      const dates = new Set<string>();
+      for (const rule of a.requestDates ?? []) {
+        for (const {due} of nextDates(rule, now, 55)) {
+          if (dates.has(due)) continue;
+          dates.add(due);
+          add(due, "Requests due " + due.replace("T", " ") + " Central", true);
+        }
+      }
       for (const t of b.tickets.filter(
         (t) =>
           pending(t) &&
@@ -2736,7 +2781,11 @@ export function reminderPreview(b: Board, member: string, now: string) {
           if (s.member === member) add(start, shift(s));
           continue;
         }
-        if (s.member || (s.deadline && s.deadline <= now)) continue;
+        if (s.member) continue;
+        const deadline = requestDeadline(b, s);
+        if (deadline && deadline <= now) continue;
+        // Shared due dates already get one preview, not one per open seat.
+        if (a.kind === "request_deadline" && (!s.deadline || s.deadline !== deadline)) continue;
         if (!available.has(s.id))
           available.set(
             s.id,
@@ -2749,7 +2798,7 @@ export function reminderPreview(b: Board, member: string, now: string) {
             ) && !reason(b, person, s),
           );
         if (!available.get(s.id)) continue;
-        const target = a.kind === "request_deadline" ? s.deadline : start;
+        const target = a.kind === "request_deadline" ? deadline : start;
         if (target) add(target, shift(s));
       }
     }

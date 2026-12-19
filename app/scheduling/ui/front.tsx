@@ -23,6 +23,7 @@ import {
   sums,
 } from "../lib/board";
 import { type StudioCmd, describe, rowId, staleRows } from "../lib/studio";
+import { upcomingRequests } from "../lib/request-dates";
 import { rosterEntries, submissionSummary } from "../lib/schedule-review";
 const monthName = (d: string) =>
   new Date(d.slice(0, 7) + "-01T12:00Z").toLocaleDateString("en-US", {
@@ -312,6 +313,7 @@ export function MemberHome({
   stage: Act;
   request: () => void;
 }) {
+  const dueDates = upcomingRequests(b, now);
   const next = b.seats
     .filter((s) => s.member === mine && future(s, now))
     .sort((a, c) =>
@@ -355,6 +357,16 @@ export function MemberHome({
           <p>No upcoming assignments</p>
         )}
       </section>
+      {dueDates.length > 0 && (
+        <button className="panel pad between" onClick={() => go("Openings")}>
+          <span>
+            <strong>Shift requests due · Central</strong>
+            {dueDates.map(d => <small key={d}>{d.replace("T", " ")}</small>)}
+            <small>Check each opening for its cutoff.</small>
+          </span>
+          <ChevronRight />
+        </button>
+      )}
       <div className="memberActions">
         {actions.map(([text, Icon, task]) => (
           <button

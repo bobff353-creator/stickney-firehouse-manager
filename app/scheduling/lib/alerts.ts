@@ -1,3 +1,4 @@
+import { requestDateSchema } from "./request-dates.ts";
 import { z } from "zod";
 import type { Board } from "./board.ts";
 
@@ -14,7 +15,7 @@ export const audiences = {
   open_shift_blast:
     "Eligible, available members who have not requested the opening. Counts back from shift start.",
   shift_request:
-    "Requesting members and the admin review list. Counts back from the pending shift’s start. Immediate updates cover submissions and decisions.",
+    "Due dates appear for all active members. Pending request reminders for members and admins still count back from shift start.",
   request_deadline:
     "Eligible members who have not requested the opening. Counts back from the request cutoff.",
   assigned: "The assigned member. Counts back from shift start.",
@@ -43,6 +44,7 @@ export const alertSchema = z.object({
   enabled: z.boolean(),
   offsets: z.array(z.number().int().min(0).max(525600)).max(64),
   target: z.string().max(16),
+  requestDates: z.array(requestDateSchema).max(12).optional(),
   members: z.array(z.string().min(1).max(70)).max(500),
 });
 export type Alert = z.infer<typeof alertSchema>;

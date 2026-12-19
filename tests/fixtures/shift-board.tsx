@@ -28,6 +28,7 @@ import {
   todayTime,
   roles,
 } from "../../app/scheduling/lib/board";
+import { blankAlert } from "../../app/scheduling/lib/alerts";
 import { studioApply } from "../../app/scheduling/lib/studio";
 const now = todayTime(),
   date = plus(now.slice(0, 10), 1);
@@ -64,6 +65,15 @@ if (new URLSearchParams(location.search).has("withCrew")) {
   board.crews = [{
     id: "example-repeat", member: "test0", pattern: "night", role: roles[0],
     linked: true, from: date, to: "2100-12-31", every: 6,
+  }];
+}
+if (new URLSearchParams(location.search).has("closedRange")) {
+  board.alerts = [{
+    ...blankAlert("shift_request"),
+    requestDates: [{
+      first: plus(date, -2), time: "17:00", repeat: "once",
+      block: { from: date, to: date },
+    }],
   }];
 }
 board.seats = Array.from({ length: 4200 }, (_, i) => ({

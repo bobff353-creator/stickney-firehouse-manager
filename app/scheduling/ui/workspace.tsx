@@ -66,6 +66,7 @@ import {
   UserRound,
   Menu,
 } from "lucide-react";
+import { requestDeadline } from "../lib/request-dates";
 import { RequestAlertEditor } from "./request-alerts";
 import { AlertCenter, AlertEditor, ReminderList } from "./alerts";
 import {
@@ -692,6 +693,8 @@ function Workspace({ initial }: { initial: State }) {
   function card(s: Seat, personal = false) {
     const name = label(b, s.member),
       openSeat = !s.member,
+      deadline = openSeat ? requestDeadline(b, s) : "",
+      closed = !!deadline && now >= deadline,
       hasIssue = issues.some((i) => i.slotIds.includes(s.id));
     if (personal && !openSeat && s.member !== mine)
       return (
@@ -732,7 +735,7 @@ function Workspace({ initial }: { initial: State }) {
               })
             : slot(s)
         }
-        disabled={personal && !future(s, now)}
+        disabled={personal && (closed || !future(s, now))}
       >
         <span className="role">
           {s.role}
@@ -748,7 +751,7 @@ function Workspace({ initial }: { initial: State }) {
               <span className="avatar">
                 <Plus />
               </span>
-              {personal ? "Request" : "Fill opening"}
+              {personal ? (closed ? "Requests closed" : "Request") : "Fill opening"}
             </>
           ) : (
             <>
@@ -760,7 +763,7 @@ function Workspace({ initial }: { initial: State }) {
         <span className="timing">
           {hoursText(s)}
           {s.note && <small>{s.note}</small>}
-          {s.deadline && <small>Due {s.deadline.replace("T", " ")}</small>}
+          {deadline && <small>{closed ? "Closed" : "Due"} {deadline.replace("T", " ")} CT</small>}
           {hasIssue && <small className="danger">Check conflict</small>}
           {personal &&
             b.updates?.some(
@@ -2856,6 +2859,7 @@ function EditorForm({
   const [notice, updateNotice] = useState(b.notice);
   const [r, rules] = useState(b.rules),
     [mode, setMode] = useState<"mandatory" | "voluntary">("voluntary");
+  const recurringCutoff = orig && !orig.member && requestDeadline(b, { date: orig.date });
   const [cut, cutAt] = useState(orig?.deadline || ""),
     [split, splitAt] = useState(""),
     [from, start] = useState(e.date || monthStart(day)),
@@ -3356,6 +3360,9 @@ function EditorForm({
               </p>
               {orig.member ? null : (
                 <>
+                  {recurringCutoff && (
+                    <small>Recurring cutoff · {recurringCutoff.replace("T", " ")} Central. The earlier cutoff applies.</small>
+                  )}
                   {field(
                     "Request deadline · Central",
                     cut,
@@ -3950,6 +3957,7 @@ function EditorForm({
   }
   if (e.kind === "request") {
     const offered = b.seats.find((x) => x.id === q.seat);
+    const deadline = offered && requestDeadline(b, offered);
     const choices = b.seats
       .filter(
         (x) =>
@@ -4198,6 +4206,7 @@ function EditorForm({
               (kind) => request({ ...q, kind }),
             )}
             <p>Interest is informational. Pickup requires approval.</p>
+            {deadline && <p>Requests {now >= deadline ? "closed" : "close"} {deadline.replace("T", " ")} Central.</p>}
             {b.plan?.requestedOnly && (
               <p>
                 Choose Pickup to be considered for this opening during

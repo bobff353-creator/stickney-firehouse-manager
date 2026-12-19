@@ -1,4 +1,6 @@
 "use client";
+import { RequestDates } from "./request-dates";
+import { dateSummary } from "../lib/request-dates";
 import { useState } from "react";
 import {
   type Alert,
@@ -75,7 +77,8 @@ export function AlertCenter({
         </div>
         <p>
           Choose a category to set the message, timing and delivery options.
-          These reminders are previews only. Use My request alerts above for
+          Members see due dates in My schedule. Blocking takes effect when saved.
+          Delivery is preview only. Use My request alerts above for
           admin notifications. Members can see reminders in My schedule.
         </p>
         <div className="limitRow stack">
@@ -110,6 +113,7 @@ export function AlertCenter({
                 {a.enabled ? timings(a) : "Paused"}
                 {dated(a) && a.target ? " · " + a.target.replace("T", " ") : ""}
               </small>
+              {a.requestDates?.map((r,i) => <small key={i}>{!a.enabled && "Paused · "}{dateSummary(r)}</small>)}
               <small>
                 Push {a.push ? "selected" : "off"} · Text{" "}
                 {a.sms ? "opt-in only" : "off"}
@@ -213,6 +217,10 @@ export function AlertEditor({
         />
         Enable reminder
       </label>
+      {a.kind === "shift_request" && (
+        <RequestDates rules={a.requestDates ?? []} enabled={a.enabled} now={now}
+          change={requestDates => patch({requestDates})}/>
+      )}
       <label className="field">
         Title
         <input
@@ -371,7 +379,7 @@ export function AlertEditor({
         Text message · Opted-in members only
       </label>
       <small>
-        This reminder is a preview. Admin request alerts are separate.
+        Delivery is a preview only. Admin request alerts are separate.
       </small>
       {!everyone && !a.members.length && (
         <small className="alert">Choose at least one member.</small>
