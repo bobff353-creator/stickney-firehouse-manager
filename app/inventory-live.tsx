@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import PortalModuleMenu from "./components/PortalModuleMenu";
+import InventoryImportWizard from "./inventory-import-wizard";
 import InventoryOperations from "./inventory-operations";
 import { ApparatusSetupNavigation, type ApparatusSetupArea } from "./inventory-admin-navigation";
 import {RigIdentifiers} from "./rig-setup"
@@ -1042,7 +1043,11 @@ export default function Inventory360({
                   notify={showToast}
                 />
               ))}
-              {setupWorkspace !== "apparatus" && ((setupWorkspace !== "repairs" && setupWorkspace !== "maintenance") || canManageRepairs) && (
+              {setupWorkspace === "import" && <InventoryImportWizard repairs={canManageRepairs} onOpen={(area,rig)=>{
+                if (rig) setSetupRigId(rig);
+                openSetup(area);
+              }} />}
+              {setupWorkspace !== "apparatus" && setupWorkspace !== "import" && ((setupWorkspace !== "repairs" && setupWorkspace !== "maintenance") || canManageRepairs) && (
                 <InventoryOperations key={setupWorkspace} adminWorkspace
                   view={setupWorkspace === "repairs" || setupWorkspace === "maintenance" ? "service" : setupWorkspace === "stock" ? "stock" : setupWorkspace === "air" ? "air" : "builder"}
                   setupSection={setupWorkspace === "equipment" || setupWorkspace === "checks" || setupWorkspace === "settings" ? setupWorkspace : undefined}

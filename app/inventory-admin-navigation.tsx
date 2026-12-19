@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { InventoryWorkIcon } from "./inventory-work-icon";
 
-export type ApparatusSetupArea = "checks" | "apparatus" | "equipment" | "air" | "stock" | "repairs" | "maintenance" | "settings";
+export type ApparatusSetupArea = "checks" | "apparatus" | "equipment" | "air" | "stock" | "repairs" | "maintenance" | "settings" | "import";
 
 const primary = [
   { id: "apparatus", label: "Apparatus & locations", icon: "rig" },
@@ -14,6 +14,7 @@ const other = [
   { id: "stock", label: "Medication & stock" },
   { id: "repairs", label: "Work orders" },
   { id: "maintenance", label: "Preventive maintenance" },
+  { id: "import", label: "Import records" },
   { id: "settings", label: "Fleet settings" },
 ] as const;
 

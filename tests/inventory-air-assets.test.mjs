@@ -252,3 +252,45 @@ test("1204 registration is scoped, atomic and preserves old checks, pack pairing
   assert.equal((await pg.query("select * from inventory_air_check_history($1,$2)",[other,entries[0].mounted_equipment_id])).rows.length,0);
  } finally { await pg.close(); }
 });
+
+test('import previews are read only, scoped, reject stale results, skip duplicates and roll back as a unit',async()=>{
+ const pg=await setup();
+ try {
+   await pg.exec(`alter table inventory_equipment add column model_year int, add column service_notes text,
+     add column response_type text,add column parent_equipment_id uuid,add column supply_batches jsonb;
+     alter table inventory_work_orders alter column id set default gen_random_uuid(), add column opened_at timestamptz,
+     add column odometer integer,add column labor_hours numeric,add column parts_used text,add column next_service_due_mileage integer;`);
+   const load=file=>fs.readFileSync(new URL('../supabase/migrations/'+file,import.meta.url),'utf8');
+   await pg.exec(load('20261219051120_inventory_equipment_group.sql'));
+   await pg.exec(load('20261217034500_inventory_paired_air_checks.sql').split('CREATE OR REPLACE FUNCTION public.inventory_start_air_check')[0].split('END $function$')[0]+'END $function$;');
+   await pg.exec(load('20261219052135_inventory_import_records.sql'));
+   const run=async(kind,rows,review=null,department=dept)=>(await pg.query('select inventory_import_records($1,$2,$3,$4) as result',[department,kind,JSON.stringify(rows),review&&JSON.stringify(review)])).rows[0].result;
+   const row={rig:'Fixture engine',compartment:'Officer seat',name:'Nozzle',quantity_needed:'2',group:'nozzles'};
+   const preview=(await run('equipment',[row])).rows;
+   assert.equal(preview[0].status,'ready');
+   assert.equal((await pg.query('select count(*)::int n from inventory_equipment')).rows[0].n,1);
+   assert.equal((await run('equipment',[row,row])).rows[1].status,'error');
+   assert.equal((await run('equipment',[{...row,rig:'Other department'}])).rows[0].status,'error');
+   await assert.rejects(run('equipment',[row],null,other),/permission/);
+   await assert.rejects(run('equipment',[{...row,quantity_needed:'1'}],preview),/Preview changed/);
+   const save=async(kind,rows)=>{
+     const result=await run(kind,rows);
+     assert.ok(result.rows.every(r=>r.status==='ready'),JSON.stringify(result));
+     assert.equal((await run(kind,rows,result.rows)).added,rows.length);
+     assert.ok((await run(kind,rows)).rows.every(r=>r.status==='skip'));
+     await assert.rejects(run(kind,rows,result.rows),/Preview changed/);
+   };
+   await save('equipment',[row,{...row,name:'Jump Bag',item_kind:'bag',quantity_needed:'1'}]);
+   await save('medication',[{...row,name:'Test medication',container:'Jump Bag',quantity_on_hand:'1',expiration_date:'2028-05-01'}]);
+   assert.deepEqual((await pg.query("select check_types from inventory_equipment where name='Test medication'")).rows[0].check_types,['drug']);
+   await save('air',[{...row,name:'Test pack',asset_id:'P1',kind:'pack'},{...row,name:'Test cylinder',asset_id:'B1',kind:'bottle'}]);
+   const repair={rig:row.rig,summary:'Test regulator',repair_date:'2025-06-06',work_performed:'Replaced seal',asset_id:'P1',cost:'5.00'};
+   await save('maintenance',[repair]);
+   assert.equal((await pg.query("select count(*)::int n from inventory_work_orders w join inventory_equipment e on e.id=w.equipment_id where w.status='closed' and e.asset_number='P1'")).rows[0].n,1);
+   const batch=[{...row,name:'New 1'},{...row,name:'New 2',group:'invalid'}];
+   await assert.rejects(run('equipment',batch,(await run('equipment',batch)).rows),/inventory_equipment_group_check/);
+   assert.equal((await run('equipment',[batch[0]])).rows[0].status,'ready');
+   await pg.exec("set fixture.allowed='no'");
+   await assert.rejects(run('maintenance',[repair]),/permission/);
+ } finally {await pg.close();}
+});
