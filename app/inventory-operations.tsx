@@ -27,7 +27,7 @@ import { equipmentServiceSchedules, serviceDateLabel, serviceReminders, serviceS
 /* Authenticated inventory images must load directly so the browser sends the department session cookie. */
 /* eslint-disable @next/next/no-img-element */
 
-import { FormEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FormEvent, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { inventoryPreviewItems } from "./inventory-preview";
 import { ambulanceJumpBagChecklist, checklistLocation } from "./inventory-check-containers";
@@ -611,6 +611,7 @@ export default function InventoryOperations({
   const [repairSearch, setRepairSearch] = useState("");
   const [unassignedOnly, setUnassignedOnly] = useState(false);
   const [repairApparatus, setRepairApparatus] = useState("all");
+  const [repairToComplete, setRepairToComplete] = useState<Row | null>(null);
   const [repairFilter, setRepairFilter] = useState("open");
   const [repairPriority, setRepairPriority] = useState("all");
   const [selectedMaintenanceOrder, setSelectedMaintenanceOrder] = useState<Row | null>(null);
@@ -1464,6 +1465,12 @@ export default function InventoryOperations({
   const openRepairs = data.workOrders.filter(openRepair);
   const unassignedRepairs = openRepairs.filter(item => !item.assigned_to && !value(item, "assigned_employee_ids") && !value(item, "assigned_employee_names"));
   const unassignedRepairIds = new Set(unassignedRepairs.map(item => value(item,"id")));
+  const repairButton = (item: Row) => canManageRepairs && (
+    <button type="button" className="repair-launch" aria-haspopup="dialog"
+      disabled={Boolean(busy)} onClick={() => setRepairToComplete(item)}>
+      Record completed repair
+    </button>
+  );
   const filteredRepairs = filterRepairOrders(data.workOrders, { query: repairSearch, apparatus: repairApparatus, status: repairFilter, priority: repairPriority })
     .filter(item => (!linkedRepairId || value(item,"id") === linkedRepairId) && (!unassignedOnly || unassignedRepairIds.has(value(item,"id"))));
   const openEquipmentIds = useMemo(() => new Set([...data.exceptions, ...data.workOrders.filter(openRepair)].filter(row => !["resolved", "cancelled"].includes(value(row, "status"))).map(row => value(row, "equipment_id")).filter(Boolean)), [data.exceptions, data.workOrders]);
@@ -2359,7 +2366,7 @@ export default function InventoryOperations({
               <h3>{value(item, "summary")}</h3><p>{value(item, "apparatus_name")} · {formatStatus(normalizedRepairStatus(item))}</p>
               {item.details && <p>{value(item, "details")}</p>}<CheckRepairNotes item={item}/>
               <RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} />
-              <RepairCompletionForm item={item} busy={Boolean(busy)} onComplete={action} />
+              {repairButton(item)}
             </article>)}</div>
             {!maintenanceOrders.some(openRepair) && <p>No open work for this selection.</p>}
           </section>}
@@ -2446,7 +2453,7 @@ export default function InventoryOperations({
           </section> : null}
           {!maintenanceMode && (!adminWorkspace || !repairPath) && <>{!adminWorkspace && <section className="ops-card assigned-repairs">
             <header><div><span>MY ASSIGNED REPAIRS</span><h2>Repairs assigned to this employee</h2></div><b>{myOpenRepairs.length} open</b></header>
-            {myOpenRepairs.length ? <div className="ops-list">{myOpenRepairs.map((item) => <article key={value(item, "id")}><div><strong>{value(item, "summary")}</strong><small>{value(item, "apparatus_name")} · Opened {formatDate(item.opened_at)}</small></div><span className={`priority-${value(item, "priority")}`}>{value(item, "priority")} · {formatStatus(normalizedRepairStatus(item))}</span><p>{value(item, "details")}</p><CheckRepairNotes item={item}/>{canManageRepairs ? <><RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} /><RepairCompletionForm item={item} busy={Boolean(busy)} onComplete={action} /></> : null}</article>)}</div> : <div className="ops-empty"><strong>No repairs assigned to you</strong><p>Open notices assigned to this employee will appear here and on the home page.</p></div>}
+            {myOpenRepairs.length ? <div className="ops-list">{myOpenRepairs.map((item) => <article key={value(item, "id")}><div><strong>{value(item, "summary")}</strong><small>{value(item, "apparatus_name")} · Opened {formatDate(item.opened_at)}</small></div><span className={`priority-${value(item, "priority")}`}>{value(item, "priority")} · {formatStatus(normalizedRepairStatus(item))}</span><p>{value(item, "details")}</p><CheckRepairNotes item={item}/>{canManageRepairs ? <><RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} />{repairButton(item)}</> : null}</article>)}</div> : <div className="ops-empty"><strong>No repairs assigned to you</strong><p>Open notices assigned to this employee will appear here and on the home page.</p></div>}
           </section>}
           <section className="ops-card repair-workspace">
             <header><div><span>ALL REPAIR RECORDS</span><h2>Repair board</h2><p>Find the vehicle or problem, then update its existing repair. {adminWorkspace ? "Find service history and documents in Preventive maintenance." : "Find completed records in Maintenance history."}</p></div><b>{openRepairs.length} open</b></header>
@@ -2468,10 +2475,17 @@ export default function InventoryOperations({
             <p role="status">{filteredRepairs.length} of {data.workOrders.length} repair records shown</p>
             {filteredRepairs.length ? <div className="repair-board repair-board-filtered">{repairStages.filter(([stage]) => repairFilter === "all" || (repairFilter === "open" ? stage !== "closed" : repairFilter === stage)).map(([stage, label]) => {
               const stageItems = filteredRepairs.filter((item) => normalizedRepairStatus(item) === stage);
-              return <section key={stage} className={`repair-column stage-${stage}`}><header><strong>{label}</strong><span>{stageItems.length}</span></header>{stageItems.length ? stageItems.map((item) => <article key={value(item, "id")}><div><strong>{value(item, "summary")}</strong><small>{value(item, "apparatus_name")} · Opened {formatDate(item.opened_at)}</small></div><span className={`priority-${value(item, "priority")}`}>{formatStatus(item.priority)}</span>{value(item, "details") ? <p>{value(item, "details")}</p> : null}<CheckRepairNotes item={item}/>{Array.isArray(item.assigned_employee_names) && item.assigned_employee_names.length ? <small>Assigned to {item.assigned_employee_names.join(", ")}</small> : stage !== "closed" && !item.assigned_to ? <small>Unassigned</small> : null}{stage === "closed" ? <p>Repaired {value(item, "repair_date")} · Cost {recordedRepairCost(item.repair_cost)}{value(item, "vendor") ? ` · ${value(item, "vendor")}` : ""}<br />{value(item, "resolution_notes")}</p> : canManageRepairs ? <><RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} /><RepairCompletionForm item={item} busy={Boolean(busy)} onComplete={action} /></> : null}</article>) : <p className="repair-column-empty">No repairs</p>}</section>;
+              return <section key={stage} className={`repair-column stage-${stage}`}><header><strong>{label}</strong><span>{stageItems.length}</span></header>{stageItems.length ? stageItems.map((item) => <article key={value(item, "id")}><div><strong>{value(item, "summary")}</strong><small>{value(item, "apparatus_name")} · Opened {formatDate(item.opened_at)}</small></div><span className={`priority-${value(item, "priority")}`}>{formatStatus(item.priority)}</span>{value(item, "details") ? <p>{value(item, "details")}</p> : null}<CheckRepairNotes item={item}/>{Array.isArray(item.assigned_employee_names) && item.assigned_employee_names.length ? <small>Assigned to {item.assigned_employee_names.join(", ")}</small> : stage !== "closed" && !item.assigned_to ? <small>Unassigned</small> : null}{stage === "closed" ? <p>Repaired {value(item, "repair_date")} · Cost {recordedRepairCost(item.repair_cost)}{value(item, "vendor") ? ` · ${value(item, "vendor")}` : ""}<br />{value(item, "resolution_notes")}</p> : canManageRepairs ? <><RepairStatusControl item={item} busy={Boolean(busy)} onUpdate={action} />{repairButton(item)}</> : null}</article>) : <p className="repair-column-empty">No repairs</p>}</section>;
             })}</div> : <div className="ops-empty"><strong>{data.workOrders.length ? "No repairs match these filters" : "No repair records yet"}</strong><p>{data.workOrders.length ? "Change the apparatus, status, or priority, or reset to open repairs." : "Failed inspections and assigned repair notices create records automatically."}</p></div>}
           </section>
           </>}
+          {canManageRepairs && repairToComplete && <RepairCompletionForm
+            item={repairToComplete}
+            busy={Boolean(busy)}
+            error={error}
+            onComplete={action}
+            onDismiss={() => setRepairToComplete(null)}
+          />}
           {canManageRepairs && ((!adminWorkspace && !maintenanceMode) || maintenanceMode && maintenanceSection === "history" && repairPath !== "work") && <section className="ops-card apparatus-maintenance-history">
             <header><div><span>PERMANENT APPARATUS RECORD</span><h2>Maintenance history</h2><p>Filter by apparatus to review every repair, who performed it, costs, parts, mileage, and uploaded documents.</p></div><b>{visibleMaintenanceHistory.length} records</b></header>
             {!maintenanceMode && <label className="maintenance-apparatus-filter">Apparatus<select value={maintenanceApparatusId} onChange={(event) => setMaintenanceApparatusId(event.target.value)}><option value="all">All apparatus</option>{data.apparatus.map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(item, "name")}</option>)}</select></label>}
@@ -2908,33 +2922,90 @@ function RepairStatusControl({
 }
 
 function RepairCompletionForm({
-  item,
-  busy,
-  onComplete,
+  item, busy, error, onComplete, onDismiss,
 }: {
   item: Row;
   busy: boolean;
+  error: string;
   onComplete: (name: string, payload: Record<string, unknown>) => Promise<boolean>;
+  onDismiss: () => void;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [dirty, setDirty] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useUnsavedWork(dirty, busy);
+  useLayoutEffect(() => {
+    const panel = dialog.current!;
+    panel.showModal();
+    return () => panel.close();
+  }, []);
+
+  function cancel() {
+    if (!busy && (!dirty || window.confirm("Discard the repair details you entered?"))) onDismiss();
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setFailed(false);
+    const form = new FormData(event.currentTarget);
+    const saved = await onComplete(`close-${value(item, "id")}`, {
+      action: "close_work_order", workOrderId: value(item, "id"),
+      repairDate: form.get("repairDate"),
+      repairCost: form.get("repairCost"),
+      serviceType: form.get("serviceType"),
+      odometer: form.get("odometer"),
+      laborHours: form.get("laborHours"),
+      vendor: form.get("vendor"),
+      performedBy: form.get("performedBy"),
+      invoiceNumber: form.get("invoiceNumber"),
+      partsUsed: form.get("partsUsed"),
+      nextServiceDueDate: form.get("nextServiceDueDate"),
+      nextServiceDueMileage: form.get("nextServiceDueMileage"),
+      resolutionNotes: form.get("resolutionNotes")
+    });
+    if (saved) onDismiss();
+    else setFailed(true);
+  }
+
   return (
-    <details className="repair-completion-disclosure"><summary>Record completed repair</summary><form className="repair-completion-form" onSubmit={(event) => {
-      event.preventDefault();
-      const form = new FormData(event.currentTarget);
-      void onComplete(`close-${value(item, "id")}`, { action: "close_work_order", workOrderId: value(item, "id"), repairDate: form.get("repairDate"), repairCost: form.get("repairCost"), serviceType: form.get("serviceType"), odometer: form.get("odometer"), laborHours: form.get("laborHours"), vendor: form.get("vendor"), performedBy: form.get("performedBy"), invoiceNumber: form.get("invoiceNumber"), partsUsed: form.get("partsUsed"), nextServiceDueDate: form.get("nextServiceDueDate"), nextServiceDueMileage: form.get("nextServiceDueMileage"), resolutionNotes: form.get("resolutionNotes") });
-    }}>
-      <label>Repair date<input name="repairDate" type="date" required /></label>
-      <label>Service type<select name="serviceType" defaultValue={value(item, "service_type") || "repair"}><option value="inspection">Inspection</option><option value="preventive">Preventive maintenance</option><option value="repair">Repair</option><option value="recall">Recall</option><option value="tires">Tires</option><option value="fluids">Fluids</option><option value="electrical">Electrical</option><option value="body">Body</option><option value="other">Other</option></select></label>
-      <label>Cost<input name="repairCost" type="number" min="0" step="0.01" defaultValue="0.00" required /></label>
-      <label>Current mileage / odometer<input name="odometer" type="number" min="0" step="1" defaultValue={value(item, "odometer")} /></label>
-      <label>Labor hours<input name="laborHours" type="number" min="0" step="0.25" /></label>
-      <label>Vendor / shop<input name="vendor" /></label>
-      <label>Technician / work performed by<input name="performedBy" /></label>
-      <label>Invoice / PO<input name="invoiceNumber" /></label>
-      <label>Next service date<input name="nextServiceDueDate" type="date" /></label>
-      <label>Next service mileage<input name="nextServiceDueMileage" type="number" min="0" step="1" /></label>
-      <label className="ops-span-2">Parts and materials<textarea name="partsUsed" rows={2} /></label>
-      <label className="ops-span-2">Repair details<textarea name="resolutionNotes" rows={3} required /></label>
-      <button className="ops-primary" disabled={busy}>Save completed work</button>
-    </form></details>
+    <dialog ref={dialog} className="repair-dialog" aria-labelledby="repair-title"
+      onCancel={event => { event.preventDefault(); cancel(); }}>
+      <form onChange={() => setDirty(true)} onSubmit={submit}>
+        <header>
+          <h2 id="repair-title">Record completed repair</h2>
+          <button type="button" disabled={busy} onClick={cancel}>Cancel</button>
+        </header>
+        <div className="repair-body">
+          <div className="repair-context">
+            <strong>{value(item, "apparatus_name")} · {value(item, "summary")}</strong>
+            {value(item, "details") && <p>{value(item, "details")}</p>}
+            <CheckRepairNotes item={item} />
+          </div>
+          <fieldset disabled={busy}>
+            <legend>Repair record</legend>
+            <label>Repair date (required)<input name="repairDate" type="date" required /></label>
+            <label>Service type<select name="serviceType" defaultValue={value(item, "service_type") || "repair"}><option value="inspection">Inspection</option><option value="preventive">Preventive maintenance</option><option value="repair">Repair</option><option value="recall">Recall</option><option value="tires">Tires</option><option value="fluids">Fluids</option><option value="electrical">Electrical</option><option value="body">Body</option><option value="other">Other</option></select></label>
+            <label>Cost ($, required)<input name="repairCost" type="number" min="0" step="0.01" defaultValue="0.00" required /></label>
+            <label className="repair-wide">Repair details (required)<textarea name="resolutionNotes" rows={3} required /></label>
+          </fieldset>
+          <fieldset disabled={busy}>
+            <legend>Additional details (optional)</legend>
+            <label>Current mileage<input name="odometer" type="number" min="0" step="1" defaultValue={value(item, "odometer")} /></label>
+            <label>Labor hours<input name="laborHours" type="number" min="0" step="0.25" /></label>
+            <label>Technician<input name="performedBy" /></label>
+            <label>Vendor / shop<input name="vendor" /></label>
+            <label>Invoice / PO<input name="invoiceNumber" /></label>
+            <label className="repair-wide">Parts and materials<textarea name="partsUsed" rows={2} /></label>
+            <label>Next service date<input name="nextServiceDueDate" type="date" /></label>
+            <label>Next service mileage<input name="nextServiceDueMileage" type="number" min="0" step="1" /></label>
+          </fieldset>
+        </div>
+        <footer>
+          {failed && <p role="alert">{error || "Save could not start. Wait for other changes to finish and try again."}</p>}
+          <button className="ops-primary" disabled={busy}>{busy ? "Saving…" : "Save completed work"}</button>
+        </footer>
+      </form>
+    </dialog>
   );
 }

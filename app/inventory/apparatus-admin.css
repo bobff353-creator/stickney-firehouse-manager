@@ -287,3 +287,155 @@
 @media (max-width: 560px) {
   .setup-library-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Repair board appears in both Work orders and the crew repair workspace. */
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow .inventory-ops {
+  & .repair-column {
+    background: var(--crew-soft);
+    color: var(--crew-ink);
+    border: 1px solid var(--crew-line);
+    border-radius: 12px;
+    padding: 12px;
+    gap: 12px;
+  }
+  & .repair-column > header strong { color: var(--crew-ink); font-size: 17px; text-transform: none; }
+  & .repair-column > header span {
+    background: var(--crew-card);
+    color: var(--crew-ink);
+    min-width: 28px;
+    height: 28px;
+    font-size: 14px;
+    border-radius: 16px;
+  }
+  & .repair-column-empty { color: var(--crew-muted); font-size: 15px; padding: 6px 2px; }
+  & .repair-column article {
+    background: var(--crew-card);
+    color: var(--crew-ink);
+    border: 1px solid var(--crew-line);
+    border-radius: 9px;
+    gap: 10px;
+    grid-template-columns: minmax(0,1fr);
+  }
+  & .repair-column article strong { color: var(--crew-ink); font-size: 16px; }
+  & .repair-column article small { color: var(--crew-muted); font-size: 14px; }
+  & .repair-column article p { color: var(--crew-ink); font-size: 15px; }
+  & .repair-column article > span { font-size: 12px; color: #13253a; }
+  & .repair-launch {
+    background: var(--crew-soft);
+    color: var(--crew-icon);
+    border: 1px solid var(--crew-line);
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 700;
+    min-height: 46px;
+    padding: 10px;
+    cursor: pointer;
+  }
+  & .repair-launch:hover { border-color: var(--crew-icon); }
+
+  & .repair-dialog {
+    --panel-padding: clamp(14px, 3vw, 24px);
+    width: min(880px, 94vw);
+    max-width: none;
+    max-height: none;
+    margin: auto;
+    padding: 0;
+    color: var(--crew-ink);
+    background: var(--crew-card);
+    border: 1px solid var(--crew-line);
+    border-radius: 16px;
+    box-shadow: 0 20px 60px #08152355;
+    overflow: hidden;
+    color-scheme: light dark;
+    &::backdrop { background: #081523aa; }
+    & form {
+      display: grid;
+      grid-template-rows: auto minmax(0,1fr) auto;
+      max-height: 92dvh;
+      margin: 0;
+      padding: 0;
+      gap: 0;
+    }
+    & :is(header, footer) {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px var(--panel-padding);
+      background: var(--crew-card);
+    }
+    & header { justify-content: space-between; border-bottom: 1px solid var(--crew-line); }
+    & h2 { margin: 0; font-size: clamp(18px, 3vw, 23px); color: var(--crew-ink); line-height: 1.25; }
+    & footer { justify-content: flex-end; border-top: 1px solid var(--crew-line); }
+    & footer [role=alert] {
+      margin: 0 auto 0 0;
+      max-height: 16dvh;
+      overflow: auto;
+      font-size: 15px;
+      color: var(--crew-ink);
+      padding-left: 10px;
+      border-left: 4px solid #dc4355;
+    }
+    & button {
+      border: 1px solid var(--crew-line);
+      background: var(--crew-card);
+      color: var(--crew-ink);
+      padding: 10px 16px;
+      border-radius: 9px;
+      min-height: 46px;
+      font-size: 16px;
+      font-weight: 700;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    & button.ops-primary { background: var(--crew-red); color: white; border-color: transparent; }
+    & button.ops-primary:hover { background: var(--crew-red-hover); }
+    & .repair-body { overflow: auto; overscroll-behavior: contain; padding: var(--panel-padding); }
+    & .repair-context {
+      border-radius: 10px;
+      padding: 14px;
+      background: var(--crew-soft);
+      overflow-wrap: anywhere;
+    }
+    & .repair-context :is(strong, p) { color: var(--crew-ink); font-size: 16px; }
+    & .repair-context p { margin: 4px 0 0; }
+    & fieldset {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      min-width: 0;
+      border: 0;
+      margin: 22px 0 0;
+      padding: 0;
+      background: transparent;
+    }
+    & legend { color: var(--crew-ink); font-size: 18px; font-weight: 750; padding: 0 0 12px; }
+    & label { display: grid; min-width: 0; align-content: end; gap: 6px; color: var(--crew-ink); font-size: 15px; font-weight: 600; }
+    & :is(input,select,textarea) {
+      min-width: 0;
+      width: 100%;
+      min-height: 46px;
+      box-sizing: border-box;
+      border: 1px solid #8295ac;
+      border-radius: 8px;
+      background: var(--crew-card);
+      color: var(--crew-ink);
+      padding: 10px;
+      font-size: 16px;
+      font-weight: 400;
+    }
+    & .repair-wide { grid-column: 1 / -1; }
+    @media (max-width: 760px) {
+      & fieldset { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    }
+    @media (max-width: 560px) {
+      width: 100%;
+      border: 0;
+      border-radius: 0;
+      & form { height: 100dvh; max-height: none; }
+      & fieldset { grid-template-columns: minmax(0,1fr); }
+      & footer { flex-direction: column; padding-bottom: max(12px,env(safe-area-inset-bottom)); }
+      & footer button { width: 100%; }
+    }
+  }
+}
+body:has(.repair-dialog[open]) { overflow: hidden; }
