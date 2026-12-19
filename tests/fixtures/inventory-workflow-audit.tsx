@@ -171,6 +171,14 @@ window.fetch=async(input,init)=>{
   const fail=document.getElementById('fail-save') as HTMLInputElement;
   if(fail.checked){fail.checked=false;return bad('Simulated save failure. Your edits were not saved.',503);}
   if(init.body instanceof FormData) {
+   if(url==='/api/operations/documents'&&admin){
+    const order=data.workOrders.find((row:any)=>row.id===(init.body as FormData).get('workOrderId'));
+    if(!order||!init.body.get('note')||!(init.body.get("file") instanceof File))return bad('Choose a work order, file and label.');
+    const doc={id:init.body.get("uploadId"),work_order_id:order.id,document_type:init.body.get("documentType"),note:init.body.get("note"),original_filename:(init.body.get("file") as File).name};
+    data.workOrderDocuments??=[];
+    if(!data.workOrderDocuments.some((row:any)=>row.id===doc.id))data.workOrderDocuments.push(doc);
+    return ok({document:doc});
+   }
    if(!phoneJourney || url!=='/api/operations/evidence')return bad('Photo storage is not simulated by this workflow fixture.');
    const itemId=init.body.get('checkItemId');
    const item=data.checkItems.find((row:any)=>row.id===itemId);
@@ -216,7 +224,7 @@ window.fetch=async(input,init)=>{
    const item=data.equipment.find((row:any)=>row.id===b.equipmentId),parent=data.equipment.find((row:any)=>row.id===b.containerId);
    if(!admin||!item||!parent)return bad('No editable item',403);
    if(item.updated_at!==b.expectedUpdatedAt)return bad('This item changed. Refresh contents.',409);
-   if(b.operation==='edit'){item.name=b.name;item.quantity_required=b.quantityRequired;if(b.responseType)item.response_type=b.responseType;if(b.requiredFields)item.check_fields=b.requiredFields;if(b.expirationDate!==undefined)item.expiration_date=b.expirationDate||null;}
+   if(b.operation==='edit'){item.equipment_group=b.equipmentGroup;item.name=b.name;item.quantity_required=b.quantityRequired;if(b.responseType)item.response_type=b.responseType;if(b.requiredFields)item.check_fields=b.requiredFields;if(b.expirationDate!==undefined)item.expiration_date=b.expirationDate||null;}
    else {if(b.operation==='add'&&item.compartment_id!==parent.compartment_id)return bad('Different compartment');item.parent_equipment_id=b.operation==='add'?parent.id:null;}
    item.kit_pouch_id=b.operation==='remove'?null:b.pouchId;
    if(b.batches){item.supply_batches=b.batches;item.item_type='consumable';}
@@ -226,7 +234,7 @@ window.fetch=async(input,init)=>{
    if(!admin)return bad('Administrator only',403);
    const previous=data.equipment.find((item:any)=>item.id===b.createAttemptId);
    if(previous)return previous.name===b.name&&previous.quantity_required===b.quantityRequired?ok({equipment:previous,replayed:true}):bad('Create request details changed',409);
-   const item={...base,kit_pouch_id:b.pouchId,supply_batches:b.batches,id:b.createAttemptId||crypto.randomUUID(),name:b.name,quantity_required:b.quantityRequired,expiration_date:b.expirationDate||null,item_type:b.itemType,parent_equipment_id:b.parentEquipmentId,check_types:b.checkTypes,response_type:b.responseType||'pass_fail',check_fields:b.requiredFields||[],updated_at:stamp()};data.equipment.push(item);persist();
+   const item={...base,equipment_group:b.equipmentGroup,kit_pouch_id:b.pouchId,supply_batches:b.batches,id:b.createAttemptId||crypto.randomUUID(),name:b.name,quantity_required:b.quantityRequired,expiration_date:b.expirationDate||null,item_type:b.itemType,parent_equipment_id:b.parentEquipmentId,check_types:b.checkTypes,response_type:b.responseType||'pass_fail',check_fields:b.requiredFields||[],updated_at:stamp()};data.equipment.push(item);persist();
    const lose=document.getElementById('lose-create') as HTMLInputElement|null;if(lose?.checked){lose.checked=false;return bad('Simulated lost confirmation after saving',503);}
    return ok({equipment:item});
   }
@@ -286,7 +294,7 @@ window.fetch=async(input,init)=>{
   if(b.action==='update_equipment'){
    const item=data.equipment.find((e:any)=>e.id===b.equipmentId);
    if(!admin||!item)return bad('No editable equipment',403);
-   Object.assign(item,{name:b.name,quantity_required:Number(b.quantityRequired),check_types:b.checkTypes,response_type:b.responseType,check_fields:b.requiredFields,check_alert:b.checkAlert,barcode:b.barcode,updated_at:stamp()});return ok({equipment:item});
+   Object.assign(item,{name:b.name,equipment_group:b.equipmentGroup,quantity_required:Number(b.quantityRequired),check_types:b.checkTypes,response_type:b.responseType,check_fields:b.requiredFields,check_alert:b.checkAlert,barcode:b.barcode,updated_at:stamp()});return ok({equipment:item});
   }
   if(b.action==='create_notice'||b.action==='create_work_order'){
    data.workOrders.push({id:crypto.randomUUID(),apparatus_id:b.apparatusId,apparatus_name:rig.name,equipment_id:b.equipmentId,status:'open',priority:b.priority,summary:b.summary||b.notes,details:b.details||b.notes,created_at:stamp(),opened_at:stamp(),opened_by:'Fictional crew',repair_cost:0,labor_hours:0,service_type:b.serviceType||'repair',assigned_employee_names:b.assignedEmployeeNames});return ok();

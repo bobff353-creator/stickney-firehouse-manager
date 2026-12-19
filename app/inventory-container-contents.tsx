@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
+import {equipmentGroups, equipmentGroupLabel} from './inventory-equipment-groups';
 import ItemCheckFields from './inventory-item-check-fields';
 import { checkEntryOptions, type ItemCheckField } from './inventory-drug-model';
 import { useUnsavedWork } from './use-unsaved-work';
@@ -12,7 +13,7 @@ type Draft = ReturnType<typeof itemDraft>;
 function itemDraft(pouchId:string, supply:boolean, item?:Row) {
   const saved = item || {};
   const lots = batches(saved);
-  return {item, supply, pouchId, name:text(saved,'name'), needed:text(saved,'quantity_required')||'1',
+  return {item, supply, pouchId, group:text(saved,"equipment_group"), name:text(saved,'name'), needed:text(saved,'quantity_required')||'1',
     expires:text(saved,'expiration_date'), mode:text(saved,'response_type')||(supply?'quantity':'pass_fail'),
     fields:(Array.isArray(saved.check_fields)?saved.check_fields:[]) as ItemCheckField[],
     lots:lots.length?lots.map(b=>({count:String(b.quantity),date:b.date})):[{count:'',date:text(saved,'expiration_date')}],
@@ -21,6 +22,7 @@ function itemDraft(pouchId:string, supply:boolean, item?:Row) {
 function BatchInfo({item}:{item:Row}) {
   const status=kitStatus(item);
   return <>
+    {item.equipment_group && <small>{equipmentGroupLabel(item.equipment_group)}</small>}
     <span>{isSupply(item) && <>On hand <b>{status.onHand??'Unknown'}</b> · </>}Needed <b>{text(item,'quantity_required')||1}</b></span>
     {batches(item).map(({date,quantity},i)=>{
       const days=stockExpiryDays(date);
@@ -83,7 +85,7 @@ export default function InventoryContainerContents({ container, equipment, busy,
     }
     if(supply&&lots.some(b=>!/^\d{1,7}$/.test(b.count))){setError('Enter a whole quantity on hand for each batch. Enter 0 if empty.');return;}
     setError('');
-    const data={name,quantityRequired:Number(needed),responseType:mode,requiredFields:fields,pouchId:pouchId||null,
+    const data={name,equipmentGroup:draft.group,quantityRequired:Number(needed),responseType:mode,requiredFields:fields,pouchId:pouchId||null,
       ...(supply?{batches:lots.map(b=>({date:b.date,quantity:Number(b.count)}))}:{expirationDate:expires})};
     if(!item)setLocked(true);
     const saved=item?await onAction('container-item',{...data,action:'manage_container_item',containerId:container.id,equipmentId:item.id,
@@ -98,7 +100,7 @@ export default function InventoryContainerContents({ container, equipment, busy,
   const term=filter.trim().toLowerCase();
   const groups=pouches.map(p=>{
     const all=children.filter(i=>findPouch(i.kit_pouch_id).id===p.id);
-    const items=all.filter(i=>[p.name,i.name,i.barcode,i.serial_number].join(' ').toLowerCase().includes(term))
+    const items=all.filter(i=>[p.name,i.name,i.barcode,i.serial_number,equipmentGroupLabel(i.equipment_group)].join(' ').toLowerCase().includes(term))
       .sort((a,b)=>text(a,'name').localeCompare(text(b,'name')));
     return {p,all,items};
   }).filter(({p,items})=>!term||items.length||p.name.toLowerCase().includes(term));
@@ -126,7 +128,10 @@ export default function InventoryContainerContents({ container, equipment, busy,
     </div>:draft?<div className="kit-stack">
       <h4>{draft.item?'Edit':'Add'} {draft.supply?'supply':'equipment'}</h4>
       <div className="kit-grid">
-        <label>{draft.supply?'Supply':'Equipment'} name<input disabled={blocked} value={draft.name} maxLength={180} onChange={e=>change({name:e.target.value})}/></label>
+        <label>{draft.supply?'Supply':'Equipment'} name<input placeholder={draft.supply?"Example: Gauze pads":"Example: 1¾-inch fog nozzle"} disabled={blocked} value={draft.name} maxLength={180} onChange={e=>change({name:e.target.value})}/></label>
+        <label>Equipment group<select value={draft.group} disabled={blocked} onChange={e=>change({group:e.target.value})}>
+          <option value="">Unassigned</option>{equipmentGroups.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+        </select></label>
         <label>Compartment inside {text(container,'name')}<select disabled={blocked} value={draft.pouchId} onChange={e=>change({pouchId:e.target.value})}>{draft.pouchId&&!pouches.some(p=>p.id===draft.pouchId)&&<option value={draft.pouchId}>Removed · choose another</option>}{pouches.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>
         <label>Quantity needed<input disabled={blocked} value={draft.needed} type="number" inputMode="numeric" min={1} onChange={e=>change({needed:e.target.value})}/></label>
         {!draft.supply&&<label>Expiration date (optional)<input type="date" disabled={blocked} value={draft.expires} onChange={e=>change({expires:e.target.value,...(e.target.value&&draft.mode!=='medication'?{mode:'equipment_readings',fields:[...new Set<ItemCheckField>([...draft.fields,'expiration_date'])]}:{})})}/></label>}
@@ -167,8 +172,9 @@ export default function InventoryContainerContents({ container, equipment, busy,
         <button className="kit-primary" type="button" disabled={busy||detailsDirty} onClick={()=>{setPouch({id:crypto.randomUUID(),name:'',version:container.updated_at??null,adding:true});reveal()}}>Add compartment</button>
       </div>
       {detailsDirty&&<p>Save container details before changing compartments.</p>}
+      <p>Use a compartment for each pocket or tray. Add reusable tools under Equipment and track batches and expiration dates under Supplies.</p>
       <div className="kit-tools">
-        <label>Find contents<input type="search" value={filter} placeholder="Item, compartment, barcode" onChange={e=>setFilter(e.target.value)}/></label>
+        <label>Find contents<input type="search" value={filter} placeholder="Name, group, location or barcode" onChange={e=>setFilter(e.target.value)}/></label>
         {pouches.length>1&&!term&&<button type="button" onClick={()=>setExpanded(pouches.every(p=>expanded.includes(p.id))?[]:pouches.map(p=>p.id))}>{pouches.every(p=>expanded.includes(p.id))?'Collapse all':'Expand all'}</button>}
         <button type="button" disabled={busy} onClick={()=>void onRefresh()}>Refresh</button>
       </div>

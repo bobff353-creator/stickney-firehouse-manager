@@ -1,4 +1,5 @@
 "use client";
+import { equipmentGroups, equipmentGroupLabel } from "./inventory-equipment-groups";
 import { announceFleetChange } from "./fleet-check-refresh";
 import { dailyBeforeWeekly, rigQueue, otherRigChecks, rigCheckLabels, rigReportsSavedToday, type CheckType, type RigJob } from "./inventory-rig-queue";
 import {CrewBoard,VisualRig,Handoff,PrintLabel,RepairFollowup} from "./rig-workspace"
@@ -570,6 +571,8 @@ export default function InventoryOperations({
   const [equipmentSort, setEquipmentSort] = useWorkspaceViewState<"rig" | "name" | "compartment" | "status">("equipment-sort", "rig");
   const [equipmentAttention, setEquipmentAttention] = useState("all");
   const [repairEquipment, setRepairEquipment] = useState<Row | null>(null);
+  const [groupFilter, setGroupFilter] = useState("");
+  const [editorLocation, setEditorLocation] = useState("");
   const [setupSearch, setSetupSearch] = useState("");
   const [setupLocation, setSetupLocation] = useState({rigId:initialApparatusId,locationId:initialSetupCompartment,containerId:''});
   const [builderTask, setBuilderTask] = useState(startPreview?"preview":setupSection === "checks" ? "library" : "items");
@@ -592,7 +595,7 @@ export default function InventoryOperations({
   }, [loading, selectedDirectoryEquipment, view]);
   const editingContainer = Boolean(canSetup && editingEquipment && isInventoryContainer(editingEquipment,data.equipment));
   const showingContents = editingContainer && editorSection === "contents";
-  const openEquipmentEditor = (item: Row, section = "basics") => { if (item.scba_asset_kind) { onAir(); return; } setContainerDraftDirty(false); setEquipmentDraft({id:value(item,'id'),dirty:false}); setError(""); setMessage(""); setEditorSection(section); setEditingEquipment(item); };
+  const openEquipmentEditor = (item: Row, section = "basics") => { if (item.scba_asset_kind) { onAir(); return; } setContainerDraftDirty(false); setEquipmentDraft({id:value(item,'id'),dirty:false}); setError(""); setMessage(""); setEditorSection(section); setEditorLocation(value(item,"compartment_id")); setEditingEquipment(item); };
   const closeEquipmentEditor = () => { if (confirmLeavingWork()) { setEditingEquipment(null); setEquipmentDraft({id:'',dirty:false}); } };
   const changeBuilderTask = (task: string) => {
     setBuilderTask(task);
@@ -1134,15 +1137,17 @@ export default function InventoryOperations({
     finally{itemSaveGeneration.current+=1;mutationPending.current=false;setBusy('');}
   }
 
-  async function uploadMaintenanceDocument(workOrderId: string, file: File, documentType: string, note: string) {
+  async function uploadMaintenanceDocument(workOrderId: string, file: File, documentType: string, note: string, uploadId?: string) {
     const form = new FormData();
     form.set("workOrderId", workOrderId);
     form.set("file", file);
+    if (uploadId) form.set("uploadId", uploadId);
     form.set("documentType", documentType);
     form.set("note", note);
-    const response = await fetch("/api/operations/documents", { method: "POST", body: form });
+    const response = await fetch("/api/operations/documents", { method: "POST", body: form, signal: AbortSignal.timeout(45000) });
     const payload = await response.json().catch(() => ({})) as { document?: { id?: string }; error?: string };
-    if (!response.ok || !payload.document?.id) throw new Error(payload.error || "The service document could not be saved.");
+    if (response.status === 413) throw new Error("This file is too large. Choose a smaller photo or PDF.");
+    if (!response.ok || !payload.document?.id || (uploadId && uploadId !== payload.document.id)) throw new Error(payload.error || "Upload unconfirmed. Retry the same file before adding another.");
     await load({ background: true, fresh: true });
     setMessage("Service document added to the apparatus maintenance history.");
   }
@@ -1376,16 +1381,17 @@ export default function InventoryOperations({
   );
   const setupItems = view === "builder" && builderTask === "items" ? setupLocationFilter.items.filter(item => {
     if (setupSection !== "equipment" && !showAllTemplateItems && !checklistParentIds.has(value(item, "id")) && !(Array.isArray(item.check_types) && item.check_types.includes(templateType))) return false;
+    if (groupFilter && (item.equipment_group || "unassigned") !== groupFilter) return false;
     if (setupQuery) {
       const parent = equipmentById.get(value(item, "parent_equipment_id"));
       const parentName = parent && !parent.retired_at && !parent.parent_equipment_id &&
         parent.apparatus_id === item.apparatus_id && parent.compartment_id === item.compartment_id ? parent.name : "";
-      if (![item.name, item.barcode, item.compartment_label, parentName].some(field => String(field || "").toLowerCase().includes(setupQuery))) return false;
+      if (![item.name, item.barcode, item.compartment_label, parentName, equipmentGroupLabel(item.equipment_group)].some(field => String(field || "").toLowerCase().includes(setupQuery))) return false;
     }
     return !duplicatesOnly || selectedEquipment.some(other => other.id !== item.id && other.compartment_id === item.compartment_id && value(other, "name").trim().toLowerCase() === value(item, "name").trim().toLowerCase());
   }) : [];
   const setupGroups = setupItems.length ? inventoryAdminGroups(setupItems, selectedEquipment) : [];
-  const expandContents = Boolean(setupQuery || duplicatesOnly || setupLocationFilter.containerId || setupSection === "checks");
+  const expandContents = Boolean(groupFilter || setupQuery || duplicatesOnly || setupLocationFilter.containerId || setupSection === "checks");
   const selectedCompartments = data.compartments.filter((item) => value(item, "apparatus_id") === selectedApparatusId);
   const entryLocation = setupEntry.rig === selectedApparatusId && selectedCompartments.some(item => value(item, "id") === setupEntry.compartment)
     ? setupEntry.compartment : "";
@@ -1431,6 +1437,7 @@ export default function InventoryOperations({
     setSetupLimit(24);
     setShowAllTemplateItems(false);
     setSetupSearch("");
+    setGroupFilter("");
     setDuplicatesOnly(false);
     setSetupLocation({ rigId: selectedApparatusId, locationId: "", containerId: "" });
     if (destination === "schedules") setScheduleFilter({ rig: selectedApparatusId, type });
@@ -2178,7 +2185,7 @@ export default function InventoryOperations({
             const payload = {
               action: "create_equipment", compartmentId: entryLocation, parentEquipmentId: entryParent || null,
               name: String(fields.get("name") || "").trim(), itemType: entryKind, quantityRequired: Number(fields.get("quantityRequired")),
-              equipmentCategory: fields.get("equipmentCategory"), manufacturer: fields.get("manufacturer"),
+              equipmentGroup: fields.get("equipmentGroup"), equipmentCategory: fields.get("equipmentCategory"), manufacturer: fields.get("manufacturer"),
               model: fields.get("model"), modelYear:fields.get("modelYear"), serialNumber: fields.get("serialNumber"), barcode: fields.get("barcode"),
               expirationDate: fields.get("expirationDate"), checkTypes: fields.getAll("checkTypes"),
               responseType: requireExpiration && fields.get("responseType") !== "medication" ? "equipment_readings" : fields.get("responseType"),
@@ -2212,7 +2219,8 @@ export default function InventoryOperations({
             <fieldset className="ops-form ops-form-wide ops-span-2" disabled={Boolean(busy)}>
               <legend>What are you adding?</legend>
               <label>Item kind<select name="itemType" value={entryKind} disabled={Boolean(entryParent)} onChange={(event) => setSetupEntry({ rig: selectedApparatusId, compartment: entryLocation, parent: "", kind: event.target.value })}><option value="individual">Individual item</option><option value="kit">Kit</option><option value="bag">Bag</option><option value="toolbox">Toolbox</option><option value="container">Case / other container</option></select></label>
-              <label>Item name<input name="name" required maxLength={180} /></label>
+              <label>Item name<input name="name" required maxLength={180} placeholder="e.g. 1¾-inch fog nozzle" /></label>
+              <EquipmentGroupField />
               <label>Required quantity<input name="quantityRequired" type="number" min="1" step="1" defaultValue="1" required /></label>
               {containerKinds.includes(entryKind) ? <p className="ops-help">Save to open the main compartment. Add more compartments, equipment and supplies there.</p> : <>
                 <label>Expiration date (if known)<input name="expirationDate" type="date" aria-describedby="setup-expiration-help" /></label>
@@ -2222,7 +2230,7 @@ export default function InventoryOperations({
               <details className="ops-span-2">
                 <summary>More settings: barcode, asset details and checklists</summary>
                 <div className="ops-form ops-form-wide">
-                  <label>Equipment category<select name="equipmentCategory" defaultValue="equipment"><option value="equipment">Equipment</option><option value="vehicle">Vehicle</option><option value="air_pack">Air pack</option></select></label>
+                  <label>Issue category<select name="equipmentCategory" defaultValue="equipment"><option value="equipment">Equipment</option><option value="vehicle">Vehicle</option><option value="air_pack">Air pack</option></select></label>
                   <label>Manufacturer<input name="manufacturer" /></label>
                   <label>Model<input name="model" /></label><label>Model year<input name="modelYear" type="number" min={1900} max={2100}/></label>
                   <label>Serial number<input name="serialNumber" /></label>
@@ -2239,7 +2247,7 @@ export default function InventoryOperations({
         <section className="ops-card inventory-admin-list" hidden={builderTask !== "items"}>
           <header><h2>{setupSection === "checks" ? "Checklist items by location" : "Inventory items"}</h2></header>
           <div className="setup-search-row">
-          <label>Find an item<input type="search" value={setupSearch} onChange={event => { setSetupSearch(event.target.value); setSetupLimit(24); }} placeholder="Name, location, or barcode" /></label>
+          <label>Find an item<input type="search" value={setupSearch} onChange={event => { setSetupSearch(event.target.value); setSetupLimit(24); }} placeholder="Name, group, location or barcode" /></label>
           <div className="inventory-location-filters">
             <label>Compartment / location<select value={setupLocationFilter.locationId} onChange={event=>{setSetupLocation({rigId:selectedApparatusId,locationId:event.target.value,containerId:''});setSetupLimit(24);}}><option value="">All compartments / locations</option>{setupLocationFilter.locations.map(location=><option key={location.id} value={location.id}>{location.label}</option>)}{setupLocationFilter.hasUnassigned&&<option value="unassigned">Location not assigned</option>}</select></label>
             <label>Bag, kit, case or toolbox<select value={setupLocationFilter.containerId} disabled={!setupLocationFilter.locationId} onChange={event=>{setSetupLocation({rigId:selectedApparatusId,locationId:setupLocationFilter.locationId,containerId:event.target.value});setSetupLimit(24);}}><option value="">{setupLocationFilter.locationId?'All items in this location':'Choose a compartment / location first'}</option><option value="loose">Not inside another item</option>{setupLocationFilter.containers.map(container=><option key={value(container,'id')} value={value(container,'id')}>{value(container,'name')} · {['bag','kit','toolbox','container'].includes(value(container,'item_type'))?formatStatus(container.item_type):'Contains items'}</option>)}</select></label>
@@ -2247,14 +2255,19 @@ export default function InventoryOperations({
           </div>
           {setupLocationFilter.locationId&&<p className="ops-help">{setupLocationFilter.containers.length?'Choose a bag, kit, case or toolbox to see its contents.':'No bags, kits, cases or toolboxes are saved in this location.'}</p>}
           {setupLocationFilter.locations.some(location => location.id === setupLocationFilter.locationId) && setupSection !== "checks" && <button type="button" onClick={() => startSetupEntry(setupLocationFilter.locationId)}>Add item in this compartment</button>}
+          <label className="inventory-group-filter">Equipment group<select value={groupFilter} onChange={event=>{setGroupFilter(event.target.value);setSetupLimit(24);}}>
+            <option value="">All groups</option>
+            <option value="unassigned">Unassigned</option>
+            {equipmentGroups.map(([id,label])=><option value={id} key={id}>{label}</option>)}
+          </select></label>
           <details className="inventory-admin-filters"><summary>Item filters</summary>
             {setupSection !== "equipment" && <label><input type="checkbox" checked={showAllTemplateItems} onChange={event => { setShowAllTemplateItems(event.target.checked); setSetupLimit(24); }} /> Include items from other checklists</label>}
             <label><input type="checkbox" checked={duplicatesOnly} onChange={event => { setDuplicatesOnly(event.target.checked); setSetupLimit(24); }} /> Matching names in the same compartment</label>
           </details>
-          <div className="inventory-filter-summary"><p role="status">{setupItems.length} {setupItems.length===1?'item':'items'} match</p><button type="button" onClick={()=>{setSetupLocation({rigId:selectedApparatusId,locationId:'',containerId:''});setSetupSearch('');setDuplicatesOnly(false);setShowAllTemplateItems(false);setSetupLimit(24);}}>Clear item filters</button></div>
+          <div className="inventory-filter-summary"><p role="status">{setupItems.length} {setupItems.length===1?'item':'items'} match</p><button type="button" onClick={()=>{setSetupLocation({rigId:selectedApparatusId,locationId:'',containerId:''});setSetupSearch('');setGroupFilter('');setDuplicatesOnly(false);setShowAllTemplateItems(false);setSetupLimit(24);}}>Clear item filters</button></div>
           <div className="inventory-admin-item-list">
             {setupGroups.slice(0, setupLimit).map(({item, children, total}) => <article key={value(item, "id")}>
-              <div><h3>{value(item, "name")}</h3><p>{value(item, "compartment_label") || "Location not assigned"} · Qty {value(item, "quantity_required") || "1"}</p></div>
+              <div><h3>{value(item, "name")}</h3><p>{value(item, "compartment_label") || "Location not assigned"}{item.equipment_group && " · " + equipmentGroupLabel(item.equipment_group)} · Qty {value(item, "quantity_required") || "1"}</p></div>
               <button type="button" aria-label={`Edit ${value(item, "name")}`} onClick={() => openEquipmentEditor(item, setupSection === "checks" ? "checks" : "basics")}>Edit</button>
               {isInventoryContainer(item,data.equipment) && <div className="setup-container-tools">
                 {children.length > 0 ? <details open={expandContents}>
@@ -2266,7 +2279,7 @@ export default function InventoryOperations({
                       const pocket = kitPouches(item).find(p => p.id === child.kit_pouch_id);
                       return <li key={value(child,"id")}>
                         <div><strong>{value(child,"name")}</strong>
-                          <p>{pocket ? pocket.name + " · " : ""}Qty {value(child,"quantity_required") || "1"}</p>
+                          <p>{pocket ? pocket.name + " · " : ""}{child.equipment_group && equipmentGroupLabel(child.equipment_group) + " · "}Qty {value(child,"quantity_required") || "1"}</p>
                         </div>
                         <button type="button" aria-label={`Edit ${value(child,"name")}`} onClick={() => openEquipmentEditor(child, setupSection === "checks" ? "checks" : "basics")}>Edit</button>
                       </li>;
@@ -2481,6 +2494,8 @@ export default function InventoryOperations({
           </>}
           {canManageRepairs && repairToComplete && <RepairCompletionForm
             item={repairToComplete}
+            documents={documentsForOrder(value(repairToComplete,"id"))}
+            onAttach={uploadMaintenanceDocument}
             busy={Boolean(busy)}
             error={error}
             onComplete={action}
@@ -2497,8 +2512,8 @@ export default function InventoryOperations({
                 <p>{value(item, "details") || value(item, "resolution_notes") || "No service detail recorded."}</p>
                 <dl><div><dt>Work performed by</dt><dd>{value(item, "performed_by") || value(item, "vendor") || value(item, "assigned_to") || "Not recorded"}</dd></div><div><dt>Service date</dt><dd>{value(item, "repair_date") || "Open"}</dd></div><div><dt>Odometer</dt><dd>{value(item, "odometer") ? Number(item.odometer).toLocaleString() : "Not recorded"}</dd></div><div><dt>Labor</dt><dd>{value(item, "labor_hours") ? `${value(item, "labor_hours")} hours` : "Not recorded"}</dd></div><div><dt>Cost</dt><dd>{recordedRepairCost(item.repair_cost)}</dd></div><div><dt>Invoice / PO</dt><dd>{value(item, "invoice_number") || "Not recorded"}</dd></div><div><dt>Next service</dt><dd>{value(item, "next_service_due_date") || "Not scheduled"}{value(item, "next_service_due_mileage") ? ` · ${Number(item.next_service_due_mileage).toLocaleString()} miles` : ""}</dd></div></dl>
                 {value(item, "parts_used") ? <p><strong>Parts/materials:</strong> {value(item, "parts_used")}</p> : null}
-                <div className="maintenance-documents"><strong>Documents</strong>{documents.length ? documents.map((document) => <a key={value(document, "id")} href={value(document, "url")} target="_blank" rel="noreferrer" download><span>{formatStatus(document.document_type)}</span><b>{value(document, "original_filename")}</b><small>{formatDate(document.uploaded_at)}</small></a>) : <span>No service tickets or receipts uploaded.</span>}</div>
-                <div className="maintenance-actions"><button type="button" onClick={() => printMaintenanceTicket(item)}>Print service ticket</button>{canManageRepairs ? <form onSubmit={(event) => {
+                <div className="maintenance-documents"><strong>Documents</strong>{documents.length ? documents.map((document) => <a key={value(document, "id")} href={value(document, "url")} target="_blank" rel="noreferrer" download><span>{formatStatus(document.document_type)}</span><b>{value(document, "note") || value(document, "original_filename")}</b>{value(document, "note") && <small>{value(document, "original_filename")}</small>}<small>{formatDate(document.uploaded_at)}</small></a>) : <span>No service tickets or receipts uploaded.</span>}</div>
+                <div className="maintenance-actions"><button type="button" onClick={() => printMaintenanceTicket(item)}>Print service ticket</button>{canManageRepairs && openRepair(item) ? <button type="button" onClick={()=>setRepairToComplete(item)} disabled={Boolean(busy)}>Open repair &amp; attachments</button> : canManageRepairs ? <form onSubmit={(event) => {
                   event.preventDefault();
                   const form = new FormData(event.currentTarget);
                   const file = form.get("file");
@@ -2506,7 +2521,7 @@ export default function InventoryOperations({
                   setBusy(`document-${orderId}`);
                   const formElement = event.currentTarget;
                   void uploadMaintenanceDocument(orderId, file, String(form.get("documentType") || "other"), String(form.get("note") || "")).then(() => formElement.reset()).catch((caught) => setError(caught instanceof Error ? caught.message : "The service document could not be saved.")).finally(() => setBusy(""));
-                }}><select name="documentType" aria-label="Document type"><option value="service_ticket">Service ticket</option><option value="receipt">Receipt</option><option value="invoice">Invoice</option><option value="warranty">Warranty</option><option value="inspection">Inspection</option><option value="photo">Photo</option><option value="other">Other</option></select><input name="file" type="file" accept="application/pdf,image/*" aria-label="Choose service document" required /><input name="note" placeholder="Optional document note" aria-label="Document note" /><button disabled={Boolean(busy)}>Upload document</button></form> : null}</div>
+                }}><select name="documentType" aria-label="Document type"><option value="service_ticket">Service ticket</option><option value="receipt">Receipt</option><option value="invoice">Invoice</option><option value="warranty">Warranty</option><option value="inspection">Inspection</option><option value="photo">Photo</option><option value="other">Other</option></select><input name="file" type="file" accept="application/pdf,image/*" aria-label="Choose service document" required /><input name="note" placeholder="Attachment label" aria-label="Attachment label" maxLength={500} required /><button disabled={Boolean(busy)}>Upload document</button></form> : null}</div>
               </article></details>;
             })}</div> : <div className="ops-empty"><strong>No maintenance history for this apparatus.</strong><p>Create a repair or preventive maintenance work order to begin its permanent record.</p></div>}
           </section>}
@@ -2747,6 +2762,11 @@ export default function InventoryOperations({
             }
             const previewAfterSave = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("data-preview") === "true";
             const form = new FormData(event.currentTarget);
+            const parentId = form.get("parentEquipmentId");
+            if (parentId && !data.equipment.some(row=>row.id===parentId && row.compartment_id===form.get("compartmentId")) &&
+              (parentId!==editingEquipment.parent_equipment_id || form.get("compartmentId")!==editingEquipment.compartment_id)) {
+              setEditorSection("basics");setError("Choose a container in the selected compartment or leave the item loose.");return;
+            }
             const checkAlert=JSON.parse(String(form.get("checkAlert")||"null"));
             const problem=checkAlertProblem(checkAlert,form.get("responseType"),form.getAll("checkFields"),form.getAll("checkTypes"));
             if(problem){setEditorSection("alerts");setError(problem);return;}
@@ -2755,7 +2775,7 @@ export default function InventoryOperations({
               try {
                 setBusy("edit-equipment");
                 const schedule = serviceScheduleInput(Object.fromEntries(form.entries()));
-                const saved = await action("edit-equipment", { action: "update_equipment", checkAlert, serviceSchedule: schedule, expectedUpdatedAt: editingEquipment.updated_at ?? null, equipmentId: value(editingEquipment, "id"), compartmentId: form.get("compartmentId"), name: form.get("name"), manufacturer: form.get("manufacturer"), model: form.get("model"), modelYear:form.get("modelYear"), serialNumber: form.get("serialNumber"), barcode: form.get("barcode"), quantityRequired: form.get("quantityRequired"), equipmentCategory: form.get("equipmentCategory"), checkTypes: form.getAll("checkTypes"), itemType: form.get("itemType"), parentEquipmentId: form.get("parentEquipmentId"), purchaseDate: form.get("purchaseDate"), inServiceDate: form.get("inServiceDate"), expirationDate: form.get("expirationDate"), responseType: form.get("responseType"), requiredFields: form.getAll("checkFields"), weeklyRecurrence: form.get("weeklyRecurrence"), serviceStatus: form.get("serviceStatus"), serviceNotes: form.get("serviceNotes"), retirementReason: form.get("retirementReason") });
+                const saved = await action("edit-equipment", { action: "update_equipment", checkAlert, serviceSchedule: schedule, expectedUpdatedAt: editingEquipment.updated_at ?? null, equipmentId: value(editingEquipment, "id"), compartmentId: form.get("compartmentId"), name: form.get("name"), manufacturer: form.get("manufacturer"), model: form.get("model"), modelYear:form.get("modelYear"), serialNumber: form.get("serialNumber"), barcode: form.get("barcode"), quantityRequired: form.get("quantityRequired"), equipmentGroup: form.get("equipmentGroup"), equipmentCategory: form.get("equipmentCategory"), checkTypes: form.getAll("checkTypes"), itemType: form.get("itemType"), parentEquipmentId: form.get("parentEquipmentId"), purchaseDate: form.get("purchaseDate"), inServiceDate: form.get("inServiceDate"), expirationDate: form.get("expirationDate"), responseType: form.get("responseType"), requiredFields: form.getAll("checkFields"), weeklyRecurrence: form.get("weeklyRecurrence"), serviceStatus: form.get("serviceStatus"), serviceNotes: form.get("serviceNotes"), retirementReason: form.get("retirementReason") });
                 if (saved && photo instanceof File && photo.size > 0) {
                   await uploadEquipmentPhoto(editingEquipment, photo);
                   await load();
@@ -2781,16 +2801,23 @@ export default function InventoryOperations({
             <nav className="inventory-task-nav" aria-label="Equipment editing sections">{[
               ...(editingContainer ? [["contents","Contents"]] : []),
               ["basics","Item & location"],["checks","Checklists"],["alerts","Notifications"],["asset","Service & details"],
-            ].map(([id,label]) => <button key={id} type="button" aria-pressed={editorSection === id} disabled={Boolean(busy)} onClick={() => setEditorSection(id)}>{label}</button>)}</nav>
+            ].map(([id,label]) => <button key={id} type="button" aria-pressed={editorSection === id} disabled={Boolean(busy)} onClick={() => {setEditorSection(id); equipmentEditorRef.current?.querySelector(".editor-body")?.scrollTo(0,0);}}>{label}</button>)}</nav>
+            <div className="editor-body">
             {showingContents && equipmentDraft.dirty && <p role="status">Container details have unsaved changes. Use Save container from Item &amp; location, Checklists, or Service &amp; details.</p>}
             {!showingContents && containerDraftDirty && <p role="status">An item in Contents has unsaved changes. Return to Contents to save or cancel its edit.</p>}
             {editorSection === "asset" && value(editingEquipment, "photo_url") ? <img className="equipment-editor-photo" src={value(editingEquipment, "photo_url")} alt={value(editingEquipment, "name")} /> : null}
             <div className="ops-form ops-form-wide inventory-editor-group" data-editor-section="basics" hidden={editorSection !== "basics"}>
-              <label>Apparatus and compartment<select name="compartmentId" defaultValue={value(editingEquipment, "compartment_id")}>{data.apparatus.flatMap((apparatus) => data.compartments.filter((item) => value(item, "apparatus_id") === value(apparatus, "id")).map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(apparatus, "name")} · {value(item, "label")}</option>))}</select></label>
-              <label>Item name<input name="name" defaultValue={value(editingEquipment, "name")} required /></label>
-              <label>Type<select name="equipmentCategory" defaultValue={value(editingEquipment, "equipment_category")}><option value="vehicle">Vehicle</option><option value="air_pack">Air pack</option><option value="equipment">Equipment</option></select></label>
-              <label>Item / grouping type<select name="itemType" defaultValue={value(editingEquipment, "item_type") || "individual"}><option value="individual">Individual item</option><option value="kit">Kit</option><option value="bag">Bag</option><option value="toolbox">Tool box</option><option value="container">Case / other container</option><option value="consumable">Consumable</option></select></label>
-              <EquipmentContainerPicker key={value(editingEquipment, "id")} item={editingEquipment} equipment={data.equipment} apparatus={data.apparatus} busy={Boolean(busy)} onCreate={async (name, itemType) => {
+              <div className="editor-guide"><h4>Identify the item</h4><p>Use the name crews look for, including size or capacity. Keep the rig and location in the storage fields below.</p></div>
+              <label>Item name (required)<input name="name" defaultValue={value(editingEquipment, "name")} placeholder="e.g. 1¾-inch fog nozzle" required /></label>
+              <EquipmentGroupField group={value(editingEquipment,"equipment_group")} />
+              <label>Required quantity<input name="quantityRequired" type="number" min="1" step="1" required defaultValue={value(editingEquipment, "quantity_required")} /></label>
+              <label>Item kind<select name="itemType" defaultValue={value(editingEquipment, "item_type") || "individual"}><option value="individual">Individual item</option><option value="kit">Kit</option><option value="bag">Bag</option><option value="toolbox">Toolbox</option><option value="container">Case / other container</option><option value="consumable">Consumable</option></select></label>
+              <label>Issue category<select name="equipmentCategory" defaultValue={value(editingEquipment, "equipment_category") || "equipment"}>{categoryOptions.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+              <p>Equipment group helps you find similar items. Issue category distinguishes vehicle, air pack and equipment problems.</p>
+              <div className="editor-guide"><h4>Where it’s stored</h4><p>Select the rig and compartment first. For a loose item, leave the container unselected.</p></div>
+              <label>Apparatus and compartment<select name="compartmentId" value={editorLocation} required onChange={event=>setEditorLocation(event.target.value)}>
+                {!data.compartments.some(c=>c.id===editorLocation) && <option value="">Choose a compartment</option>}{data.apparatus.flatMap((apparatus) => data.compartments.filter((item) => value(item, "apparatus_id") === value(apparatus, "id")).map((item) => <option key={value(item, "id")} value={value(item, "id")}>{value(apparatus, "name")} · {value(item, "label")}</option>))}</select></label>
+              <EquipmentContainerPicker location={editorLocation} key={value(editingEquipment, "id")} item={editingEquipment} equipment={data.equipment} apparatus={data.apparatus} busy={Boolean(busy)} onCreate={async (name, itemType) => {
                 const form = equipmentEditorRef.current;
                 if (!form) throw new Error("Reopen the item editor and try again.");
                 const fields = new FormData(form);
@@ -2804,9 +2831,9 @@ export default function InventoryOperations({
                   return value(container, "id");
                 } finally { setBusy(""); }
               }} />
-              <label>Required quantity<input name="quantityRequired" type="number" min="1" defaultValue={value(editingEquipment, "quantity_required")} /></label>
             </div>
             <div className="ops-form ops-form-wide inventory-editor-group" data-editor-section="asset" hidden={editorSection !== "asset"}>
+              <div className="editor-guide"><h4>Identification and service</h4><p>Copy details from the equipment label or purchase record. Leave unknown dates blank. Use the serial number for the manufacturer’s ID and the barcode for the department tag.</p></div>
               <label>Manufacturer<input name="manufacturer" defaultValue={value(editingEquipment, "manufacturer")} /></label>
               <label>Model<input name="model" defaultValue={value(editingEquipment, "model")} /></label>
               <label>Model year<input name="modelYear" type="number" min={1900} max={2100} defaultValue={value(editingEquipment,"model_year")}/></label>
@@ -2816,22 +2843,25 @@ export default function InventoryOperations({
               <label>Placed in service<input name="inServiceDate" type="date" defaultValue={value(editingEquipment, "in_service_date")} /></label>
               <label>Expiration date<input name="expirationDate" type="date" readOnly={Boolean(editingEquipment.supply_batches)} defaultValue={value(editingEquipment, "expiration_date")} />{editingEquipment.supply_batches&&<small>Edit batches in the container contents.</small>}</label>
               <label>Service status<select name="serviceStatus" defaultValue={value(editingEquipment, "service_status") || "in_service"}><option value="in_service">In service</option><option value="out_of_service">Out of service</option><option value="in_repair">In repair</option><option value="retired">Retired</option></select></label>
-              <label>Retirement reason<input name="retirementReason" defaultValue={value(editingEquipment, "retirement_reason")} placeholder="Required when retiring equipment" /></label>
-              <label className="ops-span-2">Asset and service notes<textarea name="serviceNotes" rows={3} defaultValue={value(editingEquipment, "service_notes")} placeholder="Condition, warranty, inspection interval, replacement notes, or service history" /></label>
+              <label>Retirement reason<input name="retirementReason" defaultValue={value(editingEquipment, "retirement_reason")} placeholder="Required if retired" /></label>
+              <label className="ops-span-2">Asset and service notes<textarea name="serviceNotes" rows={3} defaultValue={value(editingEquipment, "service_notes")} placeholder="Condition, warranty or repair history" /></label>
               <ServiceScheduleFields key={value(editingEquipment, "id")} item={editingEquipment} />
               <label className="ops-span-2">Take or attach item photo<input name="photo" type="file" accept="image/*" capture="environment" /></label>
             </div>
             <div className="ops-form ops-form-wide inventory-editor-group" data-editor-section="checks" hidden={editorSection !== "checks"}>
-              <fieldset className="container-required-fields"><legend>Required for each item — selecting a field uses quantity + readings</legend>{itemCheckFields.map(([key,label])=><label key={key}><input type="checkbox" name="checkFields" value={key} onChange={event=>{const select=event.currentTarget.form?.elements.namedItem('responseType') as HTMLSelectElement|null;if(select)select.value='equipment_readings';}} defaultChecked={Array.isArray(editingEquipment.check_fields)&&editingEquipment.check_fields.includes(key)}/>{label}</label>)}</fieldset><label>Check response<select name="responseType" defaultValue={value(editingEquipment, "response_type") || "pass_fail"}>{checkEntryOptions.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-              <fieldset className="ops-check-grid ops-span-2"><legend>Required check parameters</legend>{inspectionTypes.map(([id, label]) => <label key={id}><input type="checkbox" name="checkTypes" value={id} defaultChecked={Array.isArray(editingEquipment.check_types) && editingEquipment.check_types.includes(id)} /> {label}</label>)}</fieldset>
-              <p className="ops-span-2">Checked boxes include this item in those saved checklists. Existing inspection results are not erased.</p>
+              <div className="editor-guide"><h4>Choose the checks and crew response</h4><p>Select where crews should see this item. Changes apply to new checks. Saved results and checks in progress stay intact.</p></div>
+              <fieldset className="ops-check-grid ops-span-2"><legend>Include on these checklists</legend>{inspectionTypes.map(([id, label]) => <label key={id}><input type="checkbox" name="checkTypes" value={id} defaultChecked={Array.isArray(editingEquipment.check_types) && editingEquipment.check_types.includes(id)} /> {label}</label>)}</fieldset>
               <label>Weekly frequency<select name="weeklyRecurrence" defaultValue={value(editingEquipment, "weekly_recurrence") || "every_week"}><option value="every_week">Every weekly check</option><option value="first_third_saturday">First and third Saturdays of the month</option></select></label>
-              <p className="ops-span-2">Weekly frequency applies to new weekly checks in America/Chicago time. Saved and in-progress checks keep their original item list.</p>
+              <label>Check response<select name="responseType" defaultValue={value(editingEquipment, "response_type") || "pass_fail"}>{checkEntryOptions.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+              <fieldset className="container-required-fields"><legend>Readings per item</legend><p>Choosing a reading also requires a quantity count.</p>{itemCheckFields.map(([key,label])=><label key={key}><input type="checkbox" name="checkFields" value={key} onChange={event=>{const select=event.currentTarget.form?.elements.namedItem('responseType') as HTMLSelectElement|null;if(select)select.value='equipment_readings';}} defaultChecked={Array.isArray(editingEquipment.check_fields)&&editingEquipment.check_fields.includes(key)}/>{label}</label>)}</fieldset>
+              <p className="weekly-hint">Weekly frequency applies only to Weekly mechanical inspection, using Chicago time.</p>
             </div>
+            {editorSection==="alerts" && <div className="editor-guide"><h4>Item notifications</h4><p>Choose who sees an alert and which check results trigger it. Use Admin master settings to cover a whole checklist.</p></div>}
             <ItemAlerts key={value(editingEquipment,"id")} initial={editingEquipment.check_alert} active={editorSection==="alerts"}/>
             {editingContainer && <div hidden={!showingContents}>
               <InventoryContainerContents key={value(editingEquipment,"id")} container={data.equipment.find(row=>row.id===editingEquipment.id) || editingEquipment} detailsDirty={equipmentDraft.dirty} equipment={data.equipment} busy={Boolean(busy)} onAction={action} message={message} onDraftChange={reportContainerDraft} onRefresh={() => load({background:true,fresh:true})} />
             </div>}
+            </div>
             <div className="inventory-editor-footer" hidden={showingContents && !error}>
               <button className="ops-scan-button" type="button" hidden={showingContents} onClick={() => { setScannerTarget("edit"); setScannerOpen(true); }}>Scan barcode</button>
               <button className="ops-primary" hidden={showingContents} disabled={Boolean(busy)}>{editingContainer ? "Save container" : "Save item"}</button>
@@ -2857,7 +2887,15 @@ export default function InventoryOperations({
   );
 }
 
-function EquipmentContainerPicker({ item, equipment, apparatus, busy, onCreate }: {
+function EquipmentGroupField({group = ""}: {group?: string}) {
+  return <label>Equipment group<select name="equipmentGroup" defaultValue={group}>
+    <option value="">Unassigned</option>
+    {equipmentGroups.map(([id,label])=><option value={id} key={id}>{label}</option>)}
+  </select></label>;
+}
+
+function EquipmentContainerPicker({ item, equipment, apparatus, location, busy, onCreate }: {
+  location: string;
   item: Row;
   equipment: Row[];
   apparatus: Row[];
@@ -2871,15 +2909,15 @@ function EquipmentContainerPicker({ item, equipment, apparatus, busy, onCreate }
   const [notice, setNotice] = useState("");
   const [failed, setFailed] = useState(false);
   return <div className="ops-span-2">
-    <label>Contained in kit, bag, or tool box<select name="parentEquipmentId" value={selected} disabled={busy} onChange={(event) => {
-      if (event.target.value === "__create__") { setCreating(true); setNotice(""); return; }
+    <label>Stored inside (optional)<select name="parentEquipmentId" value={selected} disabled={busy} onChange={(event) => {
       setSelected(event.target.value);
     }}>
-      <option value="">Not grouped inside another item</option>
-      {equipment.filter((entry) => value(entry, "id") !== value(item, "id") && ["kit", "bag", "toolbox", "container"].includes(value(entry, "item_type"))).map((entry) => <option key={value(entry, "id")} value={value(entry, "id")}>{value(apparatus.find((rig) => value(rig, "id") === value(entry, "apparatus_id")) || {}, "name")} · {value(entry, "name")}</option>)}
-      <option value="__create__">+ Create new kit, bag, or tool box…</option>
+      <option value="">Loose in the selected compartment</option>
+      {equipment.filter((entry) => value(entry, "id") !== value(item, "id") && (selected === entry.id || (!entry.retired_at && entry.compartment_id === location && !entry.parent_equipment_id)) && ["kit", "bag", "toolbox", "container"].includes(value(entry, "item_type"))).map((entry) => <option key={value(entry, "id")} value={value(entry, "id")}>{value(apparatus.find((rig) => value(rig, "id") === value(entry, "apparatus_id")) || {}, "name")} · {value(entry, "name")}</option>)}
+      {selected && !equipment.some(row=>row.id===selected) && <option value={selected}>Saved container unavailable</option>}
     </select></label>
-    {!creating ? <button type="button" disabled={busy} onClick={() => { setCreating(true); setNotice(""); }}>Create new kit, bag, or tool box</button> : <fieldset>
+    {selected && !equipment.some(row=>row.id===selected && row.compartment_id===location) && <p role="alert">Review the container. Choose one in the selected compartment or leave the item loose.</p>}
+    {!creating ? <button type="button" disabled={busy} onClick={() => { setCreating(true); setNotice(""); }}>Create a bag, kit, case or toolbox</button> : <fieldset>
       <legend>Create container</legend>
       <p>The container will be saved in the apparatus and compartment selected above.</p>
       <label>Container name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Tool box, Hydrant bag, High-rise bag…" maxLength={120} disabled={busy} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} /></label>
@@ -2922,18 +2960,59 @@ function RepairStatusControl({
 }
 
 function RepairCompletionForm({
-  item, busy, error, onComplete, onDismiss,
+  item, documents, busy, error, onComplete, onDismiss, onAttach,
 }: {
   item: Row;
   busy: boolean;
   error: string;
   onComplete: (name: string, payload: Record<string, unknown>) => Promise<boolean>;
   onDismiss: () => void;
+  documents: Row[];
+  onAttach: (orderId: string, file: File, type: string, label: string, uploadId: string) => Promise<void>;
 }) {
+  const [attachment, setAttachment] = useState<{file: File; id: string} | null>(null);
+  const [docType, setDocType] = useState("receipt");
+  const [docLabel, setDocLabel] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [uploaded, setUploaded] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const labelInput = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [dirty, setDirty] = useState(false);
   const [failed, setFailed] = useState(false);
-  useUnsavedWork(dirty, busy);
+  const locked = uploading || busy;
+  const pending = Boolean(attachment || docLabel.trim());
+  useUnsavedWork(dirty || pending, locked);
+
+  function clearAttachment() {
+    if (fileInput.current) fileInput.current.value = "";
+    setAttachment(null);
+    setDocLabel("");
+    setUploadError("");
+  }
+
+  async function attach() {
+    if (locked) return;
+    if (!attachment || !docLabel.trim()) {
+      setUploadError(attachment ? "Give this attachment a label." : "Choose a file first.");
+      (attachment ? labelInput : fileInput).current?.focus();
+      return;
+    }
+    setUploading(true);
+    setUploadError("");
+    setUploaded("");
+    try {
+      await onAttach(value(item,"id"), attachment.file, docType, docLabel.trim(), attachment.id);
+      setUploaded(docLabel.trim());
+      clearAttachment();
+    } catch (caught) {
+      setUploadError(caught instanceof Error && caught.name === "Error" ? caught.message : "Upload unconfirmed. Retry this attachment before choosing another.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
   useLayoutEffect(() => {
     const panel = dialog.current!;
     panel.showModal();
@@ -2941,12 +3020,17 @@ function RepairCompletionForm({
   }, []);
 
   function cancel() {
-    if (!busy && (!dirty || window.confirm("Discard the repair details you entered?"))) onDismiss();
+    if (!locked && (!(dirty || pending) || window.confirm("Discard unsaved details? Documents already attached stay on the work order."))) onDismiss();
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (locked) return;
+    if (pending) {
+      setUploadError("Attach the file or clear the selection before completing the repair.");
+      fileInput.current?.focus();
+      return;
+    }
     setFailed(false);
     const form = new FormData(event.currentTarget);
     const saved = await onComplete(`close-${value(item, "id")}`, {
@@ -2971,10 +3055,10 @@ function RepairCompletionForm({
   return (
     <dialog ref={dialog} className="repair-dialog" aria-labelledby="repair-title"
       onCancel={event => { event.preventDefault(); cancel(); }}>
-      <form onChange={() => setDirty(true)} onSubmit={submit}>
+      <form onChange={e => {if (!(e.target as HTMLElement).closest(".repair-files")) setDirty(true);}} onSubmit={submit}>
         <header>
           <h2 id="repair-title">Record completed repair</h2>
-          <button type="button" disabled={busy} onClick={cancel}>Cancel</button>
+          <button type="button" disabled={locked} onClick={cancel}>Cancel</button>
         </header>
         <div className="repair-body">
           <div className="repair-context">
@@ -2982,14 +3066,40 @@ function RepairCompletionForm({
             {value(item, "details") && <p>{value(item, "details")}</p>}
             <CheckRepairNotes item={item} />
           </div>
-          <fieldset disabled={busy}>
+          <fieldset disabled={locked}>
             <legend>Repair record</legend>
             <label>Repair date (required)<input name="repairDate" type="date" required /></label>
             <label>Service type<select name="serviceType" defaultValue={value(item, "service_type") || "repair"}><option value="inspection">Inspection</option><option value="preventive">Preventive maintenance</option><option value="repair">Repair</option><option value="recall">Recall</option><option value="tires">Tires</option><option value="fluids">Fluids</option><option value="electrical">Electrical</option><option value="body">Body</option><option value="other">Other</option></select></label>
             <label>Cost ($, required)<input name="repairCost" type="number" min="0" step="0.01" defaultValue="0.00" required /></label>
             <label className="repair-wide">Repair details (required)<textarea name="resolutionNotes" rows={3} required /></label>
           </fieldset>
-          <fieldset disabled={busy}>
+          <fieldset className="repair-files" disabled={locked}>
+            <legend>Attachments (optional)</legend>
+            <p className="repair-wide">Attach one receipt, invoice, parts list or photo at a time. Each file saves immediately to this work order and stays in Maintenance history even if you cancel the repair form.</p>
+            {documents.map(doc => <a className="repair-wide" key={value(doc,"id")} href={value(doc,"url")} target="_blank" rel="noreferrer" download>
+              {formatStatus(doc.document_type)} · {value(doc,"note") || value(doc,"original_filename")}
+            </a>)}
+            <label>Document type<select value={docType} onChange={e=>setDocType(e.target.value)}>
+              <option value="receipt">Receipt</option><option value="invoice">Invoice</option>
+              <option value="service_ticket">Service ticket</option><option value="warranty">Warranty</option>
+              <option value="inspection">Inspection</option><option value="photo">Photo</option>
+              <option value="other">Parts list or other record</option>
+            </select></label>
+            <label className="repair-file-label">Attachment label<input ref={labelInput} value={docLabel} maxLength={500} placeholder="e.g. Backup alarm parts receipt" onChange={e=>setDocLabel(e.target.value)} /></label>
+            <label className="repair-wide">PDF or photo<input ref={fileInput} type="file" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={e=>{
+              const file=e.target.files?.[0];
+              setAttachment(file ? {id:crypto.randomUUID(),file} : null);
+              setUploadError("");
+              setUploaded("");
+            }}/></label>
+            {uploadError && <p className="repair-wide" role="alert">{uploadError}</p>}
+            {uploaded && <p className="repair-wide" role="status">Attached to this work order · {uploaded}</p>}
+            {pending && <div className="repair-wide">
+              <button type="button" disabled={locked} onClick={()=>void attach()}>{uploading?"Attaching…":"Attach to work order"}</button>
+              <button type="button" disabled={locked} onClick={clearAttachment}>Clear selection</button>
+            </div>}
+          </fieldset>
+          <fieldset disabled={locked}>
             <legend>Additional details (optional)</legend>
             <label>Current mileage<input name="odometer" type="number" min="0" step="1" defaultValue={value(item, "odometer")} /></label>
             <label>Labor hours<input name="laborHours" type="number" min="0" step="0.25" /></label>
@@ -3003,7 +3113,7 @@ function RepairCompletionForm({
         </div>
         <footer>
           {failed && <p role="alert">{error || "Save could not start. Wait for other changes to finish and try again."}</p>}
-          <button className="ops-primary" disabled={busy}>{busy ? "Saving…" : "Save completed work"}</button>
+          <button className="ops-primary" disabled={locked}>{busy ? "Saving…" : "Save completed work"}</button>
         </footer>
       </form>
     </dialog>

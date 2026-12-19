@@ -53,7 +53,26 @@ export async function POST(request: Request) {
     .maybeSingle();
   if (!order) return privateJson({ error: "The selected repair record was not found." }, 404);
 
-  const id = crypto.randomUUID();
+  // A lost response can be retried without saving the same attachment twice.
+  const uploadId = clean(form.get("uploadId"), 80);
+  if (uploadId && (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(uploadId) || !note)) {
+    return privateJson({error: "Choose the file again and enter an attachment label."}, 400);
+  }
+  const id = uploadId || crypto.randomUUID();
+  if (uploadId) {
+    const {data: existing,error: readError} = await supabase.from("inventory_work_order_documents")
+      .select("id,document_type,note,original_filename,byte_size,mime_type,uploaded_by")
+      .eq("department_id",departmentId).eq("work_order_id",workOrderId).eq("id",id).maybeSingle();
+    if (readError) return privateJson({error:"Could not check this attachment. Retry before adding another file."},503);
+    if (existing) {
+      if (existing.document_type !== documentType || existing.note !== note ||
+        existing.original_filename !== file.name.slice(0,240) || existing.byte_size !== file.size ||
+        existing.mime_type !== file.type || existing.uploaded_by !== session.context.user.email) {
+        return privateJson({error:"This attachment was already saved with different details. Check maintenance history."},409);
+      }
+      return privateJson({document:{id},replayed:true});
+    }
+  }
   const extension = file.type === "application/pdf" ? "pdf" : file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : ["image/heic", "image/heif"].includes(file.type) ? "heic" : "jpg";
   const objectKey = `${departmentId}/${order.apparatus_id}/maintenance/${workOrderId}/${id}.${extension}`;
   const { error: uploadError } = await supabase.storage.from(mediaBucket).upload(objectKey, file, { contentType: file.type, upsert: false });

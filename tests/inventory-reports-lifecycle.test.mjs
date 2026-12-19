@@ -17,7 +17,7 @@ test("equipment directory supports search, apparatus filtering, and sorting", ()
 });
 
 test("administrators can manage complete asset lifecycle and grouping", () => {
-  for (const label of ["Item / grouping type", "Contained in kit, bag, or tool box", "Purchase date", "Placed in service", "Expiration date", "Check response", "Service status", "Retirement reason"]) {
+  for (const label of ["Item kind", "Stored inside (optional)", "Equipment group", "Issue category", "Purchase date", "Placed in service", "Expiration date", "Check response", "Service status", "Retirement reason"]) {
     assert.match(operations, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
   assert.match(operations, /Create repair ticket/);

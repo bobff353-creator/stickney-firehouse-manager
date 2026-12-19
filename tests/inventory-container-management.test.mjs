@@ -1,3 +1,4 @@
+import * as groups from '../app/inventory-equipment-groups.ts';
 import * as vehicleReadings from '../app/inventory-vehicle-readings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +15,7 @@ function fixture(options={}){
  const rows=[{id:'box',department_id:'dept',apparatus_id:'rig',compartment_id:'place',item_type:'toolbox',name:'Box',retired_at:null,updated_at:'v1'},{id:'tool',department_id:'dept',apparatus_id:'rig',compartment_id:'place',parent_equipment_id:null,item_type:'individual',name:'Hammer',quantity_required:1,retired_at:null,updated_at:'v1',service_notes:'Keep service notes',check_types:['inventory'],serial_number:'Keep serial'}];
  const queries=[],history=[{equipment_id:'tool',equipment_name:'Original hammer',result:'pass'}];
  const db={from(table){const query={table,filters:[],changes:null};queries.push(query);const builder={select(){return builder;},eq(k,v){query.filters.push([k,v]);return builder;},is(k,v){return builder.eq(k,v);},update(changes){query.changes=changes;return builder;},async insert(record){if(rows.some(row=>row.id===record.id))return {error:{code:'23505'}};rows.push({retired_at:null,updated_at:null,...record});return {error:options.insertRace?{code:'23505'}:null};},async maybeSingle(){assert.ok(query.filters.some(([k,v])=>k==='department_id'&&v==='dept'),'every lookup/write is department scoped');const row=table==='inventory_compartments'?{id:'place',apparatus_id:'rig'}:rows.find(r=>query.filters.every(([k,v])=>r[k]===v));if(!row)return {data:null};if(query.changes){if(options.race)return {data:null};if(options.fail)return {error:Error('Fixture write failure')};Object.assign(row,query.changes);}return {data:structuredClone(row)};}};return builder;}};
- const imports={'../../inventory-vehicle-readings':vehicleReadings, '../../inventory-drug-model':drug,'../../inventory-check-recurrence':recurrence,'../../inventory-index':index,'../../lib/private-packet-response':{privatePacketResponse},'../../inventory-service-schedule':{serviceScheduleInput},'../../inventory-air-input':{airAssetInput,airSaveError},'../../lib/supabase-server':{createInventorySupabaseClient:async()=>db},'../../lib/inventory-session':{verifyInventoryRequest:async()=>({ok:true,context:{department:{id:'dept'},user:{id:'user',email:'fixture@example.test'}}}),sameOriginInventoryRequest:()=>!options.foreignOrigin,canMutateInventory:(_c,p)=>{assert.equal(p,'inventory.setup.manage');return !options.member;},sessionFailureResponse:()=>Response.json({}, {status:401})}};
+ const imports={'../../inventory-equipment-groups':groups,'../../inventory-vehicle-readings':vehicleReadings, '../../inventory-drug-model':drug,'../../inventory-check-recurrence':recurrence,'../../inventory-index':index,'../../lib/private-packet-response':{privatePacketResponse},'../../inventory-service-schedule':{serviceScheduleInput},'../../inventory-air-input':{airAssetInput,airSaveError},'../../lib/supabase-server':{createInventorySupabaseClient:async()=>db},'../../lib/inventory-session':{verifyInventoryRequest:async()=>({ok:true,context:{department:{id:'dept'},user:{id:'user',email:'fixture@example.test'}}}),sameOriginInventoryRequest:()=>!options.foreignOrigin,canMutateInventory:(_c,p)=>{assert.equal(p,'inventory.setup.manage');return !options.member;},sessionFailureResponse:()=>Response.json({}, {status:401})}};
  const exports={};new Function('require','exports',code)(n=>{assert.ok(n in imports,n);return imports[n];},exports);
  return {rows,queries,history,post:body=>exports.POST(new Request('https://fixture.test/api/operations',{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}}))};
 }
@@ -160,7 +161,7 @@ test("a missing air pack is recorded as a failure with notes, never a fabricated
     return {data:structuredClone(row)};
    }};
  }};
- const imports={'../../inventory-vehicle-readings':vehicleReadings,'../../inventory-drug-model':drug,'../../inventory-check-recurrence':recurrence,'../../inventory-index':index,'../../lib/private-packet-response':{privatePacketResponse},'../../inventory-service-schedule':{serviceScheduleInput},'../../inventory-air-input':{airAssetInput,airSaveError},'../../lib/supabase-server':{createInventorySupabaseClient:async()=>db},'../../lib/inventory-session':{verifyInventoryRequest:async()=>({ok:true,context:{department:{id:'department'},user:{id:'user',email:'fixture@example.test'}}}),sameOriginInventoryRequest:()=>true,canMutateInventory:(_c,p)=>p==='inventory.check'}};
+ const imports={'../../inventory-equipment-groups':groups,'../../inventory-vehicle-readings':vehicleReadings,'../../inventory-drug-model':drug,'../../inventory-check-recurrence':recurrence,'../../inventory-index':index,'../../lib/private-packet-response':{privatePacketResponse},'../../inventory-service-schedule':{serviceScheduleInput},'../../inventory-air-input':{airAssetInput,airSaveError},'../../lib/supabase-server':{createInventorySupabaseClient:async()=>db},'../../lib/inventory-session':{verifyInventoryRequest:async()=>({ok:true,context:{department:{id:'department'},user:{id:'user',email:'fixture@example.test'}}}),sameOriginInventoryRequest:()=>true,canMutateInventory:(_c,p)=>p==='inventory.check'}};
  const api={};new Function("require","exports",code)(n=>imports[n],api);
  const save=patch=>api.POST(new Request("https://fixture.invalid/api/operations",{method:"POST",body:JSON.stringify({action:"record_scba_entry",entryId:"line",result:"failed",issueKind:"missing",expectedCheckedAt:null,harnessNumber:"PACK",cylinderNumber:"BOTTLE",notes:"Fixture missing",...patch})}));
  assert.equal((await save({notes:""})).status,400);
@@ -175,4 +176,24 @@ test("a missing air pack is recorded as a failure with notes, never a fabricated
  assert.equal((await save({issueKind:"damaged",expectedCheckedAt:entry.checked_at,psi:"3890"})).status,200);
  assert.equal(entry.issue_kind,"damaged");
  assert.equal(entry.psi,3890);
+});
+
+test('saved group stays independent of checklist, issue type and kit membership',async()=>{
+ const f=fixture();
+ const create={action:'create_equipment',compartmentId:'place',parentEquipmentId:'box',name:'Fog nozzle',quantityRequired:1,itemType:'individual',equipmentGroup:'nozzles',equipmentCategory:'equipment',checkTypes:['inventory'],createAttemptId:'f5b18662-1852-470a-b220-c2035070f995'};
+ assert.equal((await f.post(create)).status,201);
+ const nozzle=f.rows.at(-1);
+ assert.equal(nozzle.equipment_group,'nozzles');
+ assert.equal(nozzle.equipment_category,'equipment');
+ assert.deepEqual(nozzle.check_types,['inventory']);
+ assert.equal((await f.post({...create,equipmentGroup:'hand_tools'})).status,409);
+ assert.equal((await f.post({...create,equipmentGroup:'invalid'})).status,400);
+ const edit={action:'manage_container_item',operation:'edit',equipmentId:nozzle.id,containerId:'box',name:nozzle.name,quantityRequired:1,expectedUpdatedAt:null};
+ assert.equal((await f.post({...edit,equipmentGroup:'hose'})).status,200);
+ assert.equal(nozzle.equipment_group,'hose');
+ assert.equal(nozzle.parent_equipment_id,'box');
+ assert.equal((await f.post({...edit,expectedUpdatedAt:nozzle.updated_at})).status,200);
+ assert.equal(nozzle.equipment_group,'hose');
+ assert.equal((await f.post({...edit,expectedUpdatedAt:nozzle.updated_at,equipmentGroup:''})).status,200);
+ assert.equal(nozzle.equipment_group,null);
 });

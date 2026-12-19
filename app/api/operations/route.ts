@@ -1,3 +1,4 @@
+import {validEquipmentGroup} from "../../inventory-equipment-groups";
 import {checkAlertProblem,drugSchema,drugModes,itemCheckFields,validDrugDate} from "../../inventory-drug-model";
 import { savedVehicleReading, vehicleReading, vehicleReadingResult } from "../../inventory-vehicle-readings";
 import { createInventorySupabaseClient } from "../../lib/supabase-server";
@@ -120,7 +121,7 @@ export async function GET(request: Request) {
         .order("sort_order"),
       collectPages((from, to) => supabase
         .from("inventory_equipment")
-        .select("id,apparatus_id,compartment_id,name,manufacturer,model,model_year,serial_number,barcode,quantity_required,equipment_category,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,kit_pouches,kit_pouch_id,supply_batches,purchase_date,in_service_date,expiration_date,response_type,check_fields,check_alert,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role")
+        .select("id,apparatus_id,compartment_id,name,manufacturer,model,model_year,serial_number,barcode,quantity_required,equipment_category,equipment_group,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,kit_pouches,kit_pouch_id,supply_batches,purchase_date,in_service_date,expiration_date,response_type,check_fields,check_alert,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role")
         .eq("department_id", departmentId)
         .order("item_order")
         .order("name")
@@ -691,6 +692,9 @@ export async function POST(request: Request) {
       return privateJson({equipment:result.data});
     }
 
+    if (["create_equipment", "update_equipment", "manage_container_item"].includes(action) && !validEquipmentGroup(body.equipmentGroup)) {
+      return privateJson({error: "Choose a listed equipment group or leave it unassigned."}, 400);
+    }
     if (action === "manage_container_item") {
       const equipmentId=clean(body.equipmentId,80),containerId=clean(body.containerId,80),operation=clean(body.operation,20);
       if(!['add','remove','edit'].includes(operation)||!Object.hasOwn(body,'expectedUpdatedAt'))return privateJson({error:'Choose an action and refresh the saved item before editing.'},400);
@@ -710,6 +714,7 @@ export async function POST(request: Request) {
         const name=clean(body.name),quantity=Number(body.quantityRequired);
         if(!name||!Number.isInteger(quantity)||quantity<1)return privateJson({error:'Enter a name and whole quantity of at least 1.'},400);
         changes.name=name;changes.quantity_required=quantity;
+        if(body.equipmentGroup!==undefined) changes.equipment_group=body.equipmentGroup||null;
         if (body.expirationDate !== undefined) {
           const date = clean(body.expirationDate, 40);
           if (date && !validDrugDate(date)) return privateJson({ error: 'Enter a valid expiration date.' }, 400);
@@ -782,6 +787,7 @@ export async function POST(request: Request) {
         serial_number: clean(body.serialNumber, 120) || null,
         barcode: clean(body.barcode, 120) || null,
         quantity_required: Math.max(1, number(body.quantityRequired, 1)),
+        ...(body.equipmentGroup !== undefined ? {equipment_group: body.equipmentGroup || null} : {}),
         equipment_category: issueCategories.has(clean(body.equipmentCategory, 40))
           ? clean(body.equipmentCategory, 40)
           : "equipment",
@@ -912,6 +918,7 @@ export async function POST(request: Request) {
         serial_number: clean(body.serialNumber, 120) || null,
         barcode: clean(body.barcode, 120) || null,
         quantity_required: Math.max(1, number(body.quantityRequired, 1)),
+        ...(body.equipmentGroup !== undefined ? {equipment_group: body.equipmentGroup || null} : {}),
         equipment_category: issueCategories.has(clean(body.equipmentCategory, 40))
           ? clean(body.equipmentCategory, 40)
           : "equipment",

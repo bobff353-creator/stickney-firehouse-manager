@@ -21,10 +21,10 @@ export function ServiceScheduleFields({ item }: { item: Record<string, unknown> 
   try { if (enabled && interval) preview = serviceDates({ last_serviced_date: last, service_interval_months: interval, service_reminder_months: lead }, today); }
   catch (caught) { error = caught instanceof Error ? caught.message : "Review the service schedule."; }
   return <fieldset className="service-schedule-fields"><legend>Service schedule & reminder</legend>
-    <p>Choose the interval required for this item. After completed service, update Last serviced and save to start its next cycle. This does not change hydro-test dates or mark equipment safe to use.</p>
+    <p>Choose how often this item needs service. For a reminder, enter the last completed service date. Update that date after each service. This does not change hydro-test dates or mark equipment safe to use.</p>
     <div className="service-schedule-grid">
       <label>Last serviced<input type="date" name="last_serviced_date" value={last} min="1900-01-01" max={today} required={enabled} onChange={event => setLast(event.target.value)} /></label>
-      <label>Service every<select aria-label="Service every" value={intervalChoice} onChange={event => setIntervalChoice(event.target.value)}><option value="">No recurring service reminder</option>{intervals.map(([id, label]) => <option key={id} value={id}>{label}</option>)}<option value="custom">Custom months…</option></select></label>
+      <label>Service every<select aria-label="Service every" value={intervalChoice} onChange={event => setIntervalChoice(event.target.value)}><option value="">No reminder</option>{intervals.map(([id, label]) => <option key={id} value={id}>{label}</option>)}<option value="custom">Custom months…</option></select></label>
       {intervalChoice === "custom" ? <label>Service interval in months<input type="number" min={1} max={600} step={1} required value={customInterval} onChange={event => setCustomInterval(event.target.value)} /></label> : null}
       {enabled ? <label>Show reminder in Due Now<select aria-label="Show reminder in Due Now" value={leadChoice} onChange={event => setLeadChoice(event.target.value)}>{leads.map(([id, label]) => <option key={id} value={id}>{label}</option>)}<option value="custom">Custom months before…</option></select></label> : null}
       {enabled && leadChoice === "custom" ? <label>Reminder months before<input type="number" min={0} max={Math.min(120, Number(interval) - 1)} step={1} required value={customLead} onChange={event => setCustomLead(event.target.value)} /></label> : null}

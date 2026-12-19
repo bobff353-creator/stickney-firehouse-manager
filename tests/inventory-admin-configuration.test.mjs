@@ -27,7 +27,7 @@ test("admin configuration exposes vehicle, check, and equipment location control
   assert.match(operations, /Check schedules/);
   assert.match(operations, /Read-only member checklist preview/);
   assert.match(operations, /Apparatus and compartment/);
-  assert.match(operations, /Required check parameters/);
+  assert.match(operations, /Include on these checklists/);
 });
 
 test("administrator setup avoids a single scroll-of-death workspace", () => {
