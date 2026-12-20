@@ -25,7 +25,21 @@
   color: var(--ink, #132b43);
 }
 
+/* The portal keeps a dark workspace even with a light device preference. */
+@media screen {
+  .workspace.bento-rest .safety-saved-drafts {
+    background: #141e30;
+    border-color: #415575;
+    color: #f1f5f9;
+  }
+  .workspace.bento-rest .safety-saved-drafts article { border-color: #415575; }
+  .workspace.bento-rest .safety-saved-drafts article span { color: #cbd5e1; }
+  .workspace.bento-rest .safety-inspections-page .safety-template-card .safety-template-icon { color: #fff; }
+}
+
 .safety-saved-drafts header { justify-content: space-between; }
+.safety-saved-drafts h2 { font-size: 20px; font-weight: 700; }
+.safety-saved-drafts article strong { font-size: 17px; line-height: 1.4; }
 .safety-saved-drafts :is(h2, p) { margin: 0; }
 
 .safety-saved-drafts article {

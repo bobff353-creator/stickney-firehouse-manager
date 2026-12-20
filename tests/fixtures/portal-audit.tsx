@@ -104,7 +104,11 @@ const payloads: Record<string, unknown> = {
   "/api/maps-config": { apiKey: "" },
   "/api/field-preplans": { preplans: [], buildings: [], features: [], photos: [], canEdit: isAdmin },
   "/api/field-hydrants": { hydrants: [], canEdit: isAdmin },
-  "/api/safety-inspections": { viewer, templates: [{ id: "fixture-template", slug: "fictional", title: "Fictional safety check", description: "Preview only", cadence: "monthly", category: "Safety", locationOptions: "[]", active: 1 }], templateItems: [], inspections: [], inspection: null, results: [], attachments: [] },
+  "/api/safety-inspections": { viewer, templates: [{ id: "fixture-template", slug: "fictional", title: "Fictional safety check", description: "Preview only", cadence: "monthly", category: "Safety", locationOptions: "[]", active: 1 }], templateItems: [], inspections: params.has("draft-audit") ? Array.from({ length: 6 }, (_, index) => ({
+    id: "fixture-draft-" + index, templateId: "fixture-template", templateTitle: index === 1 ? "Fictional Public Works Monthly Fire Extinguisher Inspection" : "Fictional safety check",
+    updatedAt: "2026-09-1" + index + "T10:00:00Z", inspectionDate: "2026-09-1" + index, inspectionLocation: "", inspectorName: "Test inspector", status: index === 5 ? "submitted" : "draft",
+    totalItems: 80, passedItems: index, deficientItems: 0, notApplicableItems: 0, canEdit: index !== 2,
+  })) : [], inspection: null, results: [], attachments: [] },
   "/api/respond": { departmentId: "fixture", activeCall: null, preplan: null, match: null, cadUpdates: [], apparatusFilter: null, generatedAt: now, recentCalls: [], boxCard: null, nearestHydrants: [], operational: null, photos: [], features: [], connection: { status: "connected", label: "Fictional connection", stale: false, lastUpdatedAt: now } },
   "/api/incident-command": { incident: null, preplan: null, personnel: employees, cadUnits: [], state: null, events: [], canManage: isAdmin, connection: { status: "connected", label: "Fictional connection", stale: false, lastUpdatedAt: now }, generatedAt: now },
   "/api/digital-twin": { apparatus: [] },
