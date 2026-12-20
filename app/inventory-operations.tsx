@@ -2409,11 +2409,13 @@ export default function InventoryOperations({
           </details>
           <div className="inventory-filter-summary"><p role="status">{setupItems.length} {setupItems.length===1?'item':'items'} match</p><button type="button" onClick={()=>{setSetupLocation({rigId:selectedApparatusId,locationId:'',containerId:''});setSetupSearch('');setGroupFilter('');setDuplicatesOnly(false);setShowAllTemplateItems(false);setSetupLimit(24);}}>Clear item filters</button></div>
           <div className="inventory-admin-item-list">
-            {setupGroups.slice(0, setupLimit).map(({item, children, total}) => <article key={value(item, "id")}>
-              <div><h3>{value(item, "name")}</h3><p>{value(item, "compartment_label") || "Location not assigned"}{item.equipment_group && " · " + equipmentGroupLabel(item.equipment_group)} · Qty {value(item, "quantity_required") || "1"}</p></div>
-              {setupSection === "equipment" && <a className="record-link" href={"/inventory?equipment=" + encodeURIComponent(value(item,"id"))}
-                onClick={event => { if (!confirmLeavingWork()) event.preventDefault(); }}>View record</a>}
-              <button type="button" aria-label={`Edit ${value(item, "name")}`} onClick={() => openEquipmentEditor(item, setupSection === "checks" ? "checks" : "basics")}>Edit</button>
+            {setupGroups.slice(0, setupLimit).map(({item, children, total}) => <article key={value(item, "id")} aria-labelledby={`setup-item-${value(item,"id")}`}>
+              <div className="setup-item-identity"><h3 id={`setup-item-${value(item,"id")}`}>{value(item, "name")}</h3><p>{value(item, "compartment_label") || "Location not assigned"}{item.equipment_group && " · " + equipmentGroupLabel(item.equipment_group)} · Qty {value(item, "quantity_required") || "1"}</p></div>
+              <div className="setup-item-actions">
+                {setupSection === "equipment" && <a className="record-link" href={"/inventory?equipment=" + encodeURIComponent(value(item,"id"))}
+                  onClick={event => { if (!confirmLeavingWork()) event.preventDefault(); }}>View record</a>}
+                <button type="button" aria-label={`Edit ${value(item, "name")}`} onClick={() => openEquipmentEditor(item, setupSection === "checks" ? "checks" : "basics")}>Edit</button>
+              </div>
               {isInventoryContainer(item,data.equipment) && <div className="setup-container-tools">
                 {children.length > 0 ? <details open={expandContents}>
                   <summary>{children.length === total

@@ -35,8 +35,38 @@ try {
    const directory=page.locator('.inventory-admin-item-list');
    const box=directory.locator('article').filter({has:btn('Manage contents of TEST Tool box')});
    const tools=box.getByRole('list',{name:'Inside TEST Tool box'});
-   await box.getByText('14 items inside',{exact:true}).click();
+   const summary=box.getByText('14 items inside',{exact:true});
+   await summary.waitFor();
+   await directory.getByRole('article',{name:'TEST Tool box',exact:true}).waitFor();
+   const verifyGroup = async () => {
+     const result=await box.evaluate(row=>{
+       const rect=node=>node.getBoundingClientRect();
+       const card=rect(row);
+       const inside=node=>{const b=rect(node);return b.left>=card.left&&b.right<=card.right+1&&b.top>=card.top&&b.bottom<=card.bottom+1};
+       const controls=[...row.querySelectorAll('button,a,summary')].filter(el=>!el.closest('details:not([open]) ul')&&el.getClientRects().length);
+       const group=row.querySelector('.setup-container-tools');
+       const view=rect(row.querySelector('.record-link'));
+       const edit=rect(row.querySelector('.setup-item-actions button'));
+       return {
+         oneCard:parseFloat(getComputedStyle(row).borderTopWidth)>0&&getComputedStyle(group).borderTopWidth==='0px',
+         aligned:Math.abs(view.top-edit.top)<2,
+         contained:controls.every(inside),
+         touch:controls.every(el=>rect(el).height>=44),
+         separate:controls.every((a,i)=>controls.slice(i+1).every(b=>{
+           const x=rect(a),y=rect(b);
+           return x.right<=y.left||y.right<=x.left||x.bottom<=y.top||y.bottom<=x.top;
+         })),
+       };
+     });
+     for(const [name,ok] of Object.entries(result))assert.ok(ok,width+' '+colorScheme+' '+name);
+   };
+   await box.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+   await page.screenshot({path:out+'/'+width+'-'+colorScheme+'-grouped.png'});
+   await verifyGroup();
+   await summary.press('Enter');
+   await tools.waitFor();
    assert.equal(await tools.getByRole('listitem').count(),14);
+   await verifyGroup();
    assert.equal(await directory.getByRole('heading',{name:/TEST Box tool/}).count(),0);
    await box.screenshot({path:out+'/'+width+'-'+colorScheme+'-directory.png'});
    assert.ok(await box.evaluate(e=>e.scrollWidth<=e.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1));
@@ -61,7 +91,16 @@ try {
    await btn('Save and add contents').click();
    await btn('Add compartment').waitFor();
    await shot('empty');
-   assert.equal(await panel.locator('.inventory-task-nav').evaluate(nav=>getComputedStyle(nav).gridTemplateColumns.split(' ').length),width===390?2:5);
+   const editorTabs=await panel.locator('.inventory-task-nav').evaluate(nav=>{
+     const bounds=nav.getBoundingClientRect();
+     const buttons=[...nav.querySelectorAll('button')].map(button=>button.getBoundingClientRect());
+     return {
+       count:buttons.length,
+       rows:new Set(buttons.map(b=>b.top)).size,
+       fits:buttons.every(b=>b.left>=bounds.left&&b.right<=bounds.right+1&&b.height>=44),
+     };
+   });
+   assert.deepEqual(editorTabs,{count:5,rows:width===390?2:1,fits:true});
    await btn('Add compartment').click();
    await panel.getByLabel('Compartment name').fill('Upper pocket');
    await btn('Save compartment').click();
