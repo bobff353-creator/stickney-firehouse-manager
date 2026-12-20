@@ -78,6 +78,7 @@ export default function TodayDashboard({ departmentName, allowedPages, onNavigat
     ["Daily Duties", "Daily duties", "Station jobs for this shift"],
     ["Scheduling", "Schedule", scheduleDetail],
     ["My Timesheet", "My timesheet", "Hours and corrections"],
+    ["Task Queue", "Department follow-ups", "Overdue, upcoming, missing dates and my tasks"],
   ] as Array<[PortalPage, string, string]>).filter(([page]) => can(page));
 
   return <section className="today-workspace" data-test-safe aria-labelledby="today-title">

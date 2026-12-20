@@ -29,6 +29,17 @@ test('inventory shares portal labels and routes without carrying apparatus/check
   for(const page of navigation.portalPages){const url=navigation.portalPageUrl('/','',page);assert.equal(navigation.portalPageFromSearch(url.slice(1)),page);assert.ok(!/[?&](apparatus|check)=/.test(url));}
 });
 
+test('department follow-ups keep the authorized route but stay out of all menu groups',()=>{
+  const pages=menu.portalNavigationForPermissions(['dashboard.view','command_center.view','daily_log.view']);
+  assert.ok(pages.includes('Task Queue'));
+  assert.equal(navigation.portalPageFromSearch('?page=task-queue&display=portal'),'Task Queue');
+  assert.equal(navigation.portalPageLabel('Task Queue'),'Department follow-ups');
+  const entries=menu.portalToolGroups(pages).flatMap(group=>group.items.map(item=>item.page));
+  assert.ok(!entries.includes('Task Queue'));
+  assert.ok(entries.includes('Activity Timeline') && entries.includes('Daily Log'));
+  assert.ok(!menu.portalNavigationForPermissions(['daily_log.view']).includes('Task Queue'));
+});
+
 test('menu does not fetch, poll, prefetch or remount the inventory workspace',()=>{
   const source=read('app/components/PortalModuleMenu.tsx'),inventory=read('app/inventory-live.tsx');
   assert.doesNotMatch(source,/fetch\(|setInterval|usePermissions|payroll-app|SmartAlerts|from ["']next\/link/);

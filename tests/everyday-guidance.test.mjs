@@ -50,7 +50,12 @@ test('Today task buttons only navigate to granted tools and never write records'
  const today=load('app/today-dashboard.tsx',{react,'./portal-status':{readPortalJson:()=>{throw Error('No reads during navigation render');}},'./visible-poller':{},'./employee-names':{},'./workflow-status':{},'./scheduler-member-view':{},'./scheduler-workspace-model':{},'./shift-overview':{shiftPacketStale:()=>true}}).default;
  const actions=[];const tree=today({departmentName:'Fictional department',allowedPages:['Inventory','My Timesheet','Scheduling'],onNavigate:page=>actions.push(page)});
  const nav=walk(tree).find(n=>n.props?.className==='today-actions');const buttons=walk(nav).filter(n=>n.type==='button');assert.equal(buttons.length,3);buttons.forEach(b=>b.props.onClick());assert.deepEqual(actions,['Inventory','Scheduling','My Timesheet']);
- assert.doesNotMatch(renderToStaticMarkup(tree),/Open shift log|Open a call|See station duties/);
+ assert.doesNotMatch(renderToStaticMarkup(tree),/Open shift log|Open a call|See station duties|Department follow-ups/);
+ const withQueue=today({departmentName:'Fictional department',allowedPages:['Dashboard','Task Queue'],onNavigate:page=>actions.push(page)});
+ const tile=walk(withQueue).find(n=>n.props?.['data-tool']==='Task Queue');
+ assert.match(renderToStaticMarkup(tile),/Department follow-ups/);
+ tile.props.onClick();
+ assert.equal(actions.at(-1),'Task Queue');
 });
 
 test('Today puts the personal shift in the permitted schedule shortcut and labels stale data',()=>{

@@ -64,6 +64,9 @@
   #portal-workspace .crew-primary-nav button:hover { background: #244264; }
   #portal-workspace .crew-primary-nav button[aria-current=page] { background: #145b94; }
 }
+@media screen and (min-width: 981px) {
+  #portal-workspace .today-actions button[data-tool="Task Queue"]:nth-child(3n + 1) { grid-column: 1 / -1; }
+}
 @media screen and (max-width: 980px) {
   /* The fixed task bar already has these destinations. Retain the personal shift. */
   .app-shell:has(.mobile-bottom-tabs) .mobile-menu-toggle,

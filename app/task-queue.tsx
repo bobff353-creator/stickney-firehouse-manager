@@ -24,8 +24,8 @@ export default function TaskQueue(){
  function choose(patch:Partial<QueueView>){setView(v=>({...v,...patch,page:0,scroll:0}));}
  function openTask(href:string){const saved={...view,page:currentPage,scroll:window.scrollY};setView(saved);const here=new URL(window.location.href);here.searchParams.set('queueView',JSON.stringify(saved));window.history.replaceState(window.history.state,'',here.pathname+here.search);const next=new URL(href,window.location.origin);next.searchParams.set('queueReturn',JSON.stringify(saved));window.location.assign(next.pathname+next.search);}
  function exportCsv(items:QueueTask[],filters:QueueView,snapshot:Packet){try{const url=URL.createObjectURL(new Blob([taskQueueCsv(items,filters,snapshot)],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='task-queue.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setDownloadError('');}catch{setDownloadError('The download could not start. Keep this view open and retry.');}}
- return <section className="connected-work task-queue" aria-label="Task queue">
-  <header><div><p className="cw-eyebrow">Department work</p><h1>Task queue</h1><p>Review assigned work and recorded due dates. Open a task to update it in its original workspace.</p></div><button disabled={busy} onClick={()=>void load()}>{busy?'Loading…':'Refresh tasks'}</button></header>
+ return <section className="connected-work task-queue" aria-label="Department follow-ups">
+  <header><div><p className="cw-eyebrow">Department work</p><h1>Department follow-ups</h1><p>Review assigned work and recorded due dates. Open a task to update it in its original workspace.</p></div><button disabled={busy} onClick={()=>void load()}>{busy?'Loading…':'Refresh tasks'}</button></header>
   {error&&<p className="cw-notice" role="alert">{error} <button onClick={()=>void load()}>Retry</button></p>}
   {packet&&<>
    <p className="cw-caption">Loaded {new Date(packet.generatedAt).toLocaleString('en-US',{timeZone:'America/Chicago'})} · Department dates use America/Chicago.</p>

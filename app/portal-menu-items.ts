@@ -12,7 +12,7 @@ export const featuredNavPages = new Set<NavItem>(featuredNavItems.map((item) => 
 export type PortalToolItem = { label: string; page: NavItem };
 export type PortalToolGroup = { label: string; icon: IconName; items: PortalToolItem[] };
 export const adminNavGroups: PortalToolGroup[] = [
-  { label: "Operations", icon: "log", items: [{ label: "Command Center", page: "Command Center" }, { label: "Live Operations Board", page: "Operations Board" }, { label: "Activity Timeline", page: "Activity Timeline" }, { label: "Task queue", page: "Task Queue" }, { label: "Daily Log", page: "Daily Log" }, { label: "Box Cards", page: "Box Cards" }] },
+  { label: "Operations", icon: "log", items: [{ label: "Command Center", page: "Command Center" }, { label: "Live Operations Board", page: "Operations Board" }, { label: "Activity Timeline", page: "Activity Timeline" }, { label: "Daily Log", page: "Daily Log" }, { label: "Box Cards", page: "Box Cards" }] },
   { label: "Field", icon: "search", items: [{ label: "Respond", page: "Respond" }, { label: "Command Board", page: "Command Board" }, { label: "Preplans", page: "Field Preplans" }, { label: "Road Closures", page: "Road Closures" }, { label: "Safety Inspections", page: "Safety Inspections" }] },
   { label: "Scheduling", icon: "clock", items: [{ label: "Station Scheduler", page: "Scheduling" }] },
   { label: "Private pilots", icon: "document", items: [{ label: "NERIS Reporting · Private pilot", page: "NERIS Reporting" }, { label: "Training · Private pilot", page: "Training" }, { label: "Fire Inspections · Private pilot", page: "Fire Inspections" }] },
@@ -24,7 +24,7 @@ export const adminNavGroups: PortalToolGroup[] = [
 ];
 
 export function portalToolGroups(pages: readonly PortalPage[]): PortalToolGroup[] {
-  const otherPages = pages.filter(page => page !== "My Account" && !featuredNavPages.has(page));
+  const otherPages = pages.filter(page => page !== "My Account" && page !== "Task Queue" && !featuredNavPages.has(page));
   const groups = adminNavGroups.map(group => ({
     ...group,
     items: group.items.filter(item => otherPages.includes(item.page)),
