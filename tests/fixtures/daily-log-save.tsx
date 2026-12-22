@@ -61,6 +61,10 @@ window.fetch = async (input, init) => {
     return Response.json({ ok: true, adminUnlocked: true, autosaveEnabled: true, saveVersion: version });
   }
   if (params.has('board')&&body.action==='handoff'&&body.expectedVersion===version){
+    if (body.mode==='in' && body.crewToAdd?.length) {
+      if (!body.crewConfirmed || body.crewToAdd.some((row:{shiftKey:string})=>row.shiftKey!==body.shiftKey)) return Response.json({error:'Check crew'},{status:400});
+      saved = { staffing: [...(saved?.staffing ?? []), ...body.crewToAdd], calls: saved?.calls ?? [], shiftNotes: saved?.shiftNotes ?? '' };
+    }
     let item=approvals.find(a=>a.shiftKey===body.shiftKey);
     if(!item){item={shiftKey:body.shiftKey};approvals.push(item)}
     const key=body.mode==='in'?'signIn':'signOut';

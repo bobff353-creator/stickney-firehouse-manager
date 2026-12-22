@@ -287,3 +287,44 @@ test("missing schedule data never marks a logged firefighter as unscheduled", ()
   assert.equal(shiftRoster([entry("a")], [])[0].difference, "Not scheduled");
   assert.deepEqual(shiftRoster([], undefined), []);
 });
+
+test("officer sign-in records only the reviewed shift and later corrections recalculate payroll", async () => {
+  const f = await fixture(day);
+  try {
+    await f.pg.exec("CREATE UNIQUE INDEX shift_approval ON firehouse.daily_log_approvals(log_date,shift_key)");
+    await f.prepare(day);
+    const morning = { employeeId:"a", shiftKey:"morning", timeIn:"06:00", timeOut:"12:00", actingOfficer:false };
+    const afternoon = { ...morning, employeeId:"b", shiftKey:"afternoon", timeIn:"12:00", timeOut:"18:00" };
+    const hours = async () => (await f.pg.query("SELECT employee_id, hours::float AS hours FROM firehouse.time_entries WHERE work_date=$1 AND category='shift' ORDER BY employee_id",[day])).rows;
+    const sign = (rows,extra={}) => f.handoff(day,{crewConfirmed:true,crewToAdd:rows,...extra});
+    assert.equal((await f.post(day,[afternoon])).status,200);
+    assert.equal((await sign([morning],{crewConfirmed:false})).status,400);
+    assert.equal((await sign([afternoon])).status,400);
+    assert.equal((await sign([morning,morning])).status,400);
+    assert.equal((await sign([morning],{expectedVersion:0})).status,409);
+    assert.deepEqual(await hours(),[{employee_id:"b",hours:6}]);
+    const result=await sign([morning]);
+    assert.equal(result.status,200,await result.text());
+    assert.deepEqual(await hours(),[{employee_id:"a",hours:6},{employee_id:"b",hours:6}]);
+    assert.equal((await sign([{...morning,timeIn:"12:00",timeOut:"12:30"}])).status,409);
+    assert.deepEqual(await hours(),[{employee_id:"a",hours:6},{employee_id:"b",hours:6}]);
+    // A later administrator must unlock a closed log before correcting it.
+    await f.pg.exec("UPDATE firehouse.daily_logs SET locked=1");
+    const corrected={...morning,timeOut:"11:30"};
+    assert.equal((await f.post(day,[corrected,afternoon])).status,423);
+    const unlock = await f.api.POST(new Request("https://fixture.invalid/api/logbook", {
+      method:"POST", headers:{"content-type":"application/json"},
+      body:JSON.stringify({action:"adminUnlock",logDate:day,expectedVersion:await f.version(day)}),
+    }));
+    assert.equal(unlock.status,200,await unlock.text());
+    assert.equal((await f.post(day,[corrected,afternoon])).status,200);
+    assert.deepEqual(await hours(),[{employee_id:"a",hours:5.5},{employee_id:"b",hours:6}]);
+    await f.pg.exec("UPDATE firehouse.pay_periods SET status='finalized'");
+    assert.equal((await f.post(day,[morning,afternoon])).status,409);
+    assert.equal((await sign([{...morning,timeIn:"18:00",timeOut:"06:00",shiftKey:"overnight"}],{shiftKey:"overnight"})).status,409);
+    assert.deepEqual(await hours(),[{employee_id:"a",hours:5.5},{employee_id:"b",hours:6}]);
+    assert.equal((await f.pg.query("SELECT count(*)::int AS n FROM firehouse.daily_log_approvals WHERE sign_in_at IS NOT NULL")).rows[0].n,1);
+  } finally {
+    await f.pg.close();
+  }
+});

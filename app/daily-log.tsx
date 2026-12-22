@@ -131,8 +131,6 @@ type LogPayload = {
     revisions?: Revision[];
   };
   staffing: StaffingRow[];
-  staffingSource?: "department_schedule" | "daily_log";
-  schedulePrefilled?: boolean;
   calls: CallRow[];
   approvals: Approval[];
   recentNotes: RecentNote[];
@@ -144,7 +142,7 @@ type LogPayload = {
   canUnlock?: boolean;
   error?: string;
 };
-type Handoff = { shiftKey: string; shiftTitle: string; mode: "in" | "out" };
+type Handoff = { additions: StaffingRow[]; shiftKey: string; shiftTitle: string; mode: "in" | "out" };
 type OfflineDraft = {
   expectedVersion?: number;
   savedAt: string;
@@ -492,7 +490,9 @@ export default function DailyLog({
   const [isOnline, setIsOnline] = useState(true);
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [logAudit, setLogAudit] = useState<LogPayload["log"] | null>(null);
-  const [schedulePrefilled, setSchedulePrefilled] = useState(false);
+  // These rows never enter the day-wide autosave or its recovery snapshot.
+  const [crewEdits, setCrewEdits] = useState<Record<string, StaffingRow[]>>({});
+  const hasCrewEdits = Object.keys(crewEdits).length > 0;
   const loaded = useRef(false);
   const currentDay = useRef(chicagoOperationalContext().operationalDate);
   const saveInFlight = useRef(false);
@@ -506,7 +506,7 @@ export default function DailyLog({
   const [recoveryReview, setRecoveryReview] = useState<{ date: string; request: number; draft: LogSnapshot; draftVersion: number | undefined; server: LogPayload; saved: LogSnapshot } | null>(null);
   const latestSave = useRef({ logDate, staffing, calls, shiftNotes });
   const readOnly = loading || loadError || loadedDate !== logDate || !canManage || (locked && !adminUnlocked) || saveConflict;
-  useUnsavedWork(dirty, saving || handoffSaving);
+  useUnsavedWork(dirty || hasCrewEdits, saving || handoffSaving);
   useUnsavedWork(handoffOpen&&!handoffSaving);
   const holiday = useMemo(() => savedHoliday?.date===logDate?savedHoliday.holiday:holidayForDate(logDate), [logDate,savedHoliday]);
   useEffect(() => {
@@ -574,7 +574,7 @@ export default function DailyLog({
       setCanUnlock(Boolean(data.canUnlock));
       setDirty(restore);
       setDeviceDraftSaved(restore);
-      setSchedulePrefilled(!restore && Boolean(data.schedulePrefilled));
+
       if (restore) setMessage("Unsaved work restored from this device");
       if (conflict) setMessage("Your draft and the saved log differ. Review the changes below to resume editing.");
       setLastSynced(serverUpdatedAt);
@@ -585,7 +585,7 @@ export default function DailyLog({
     } catch (error) {
       if (request !== loadRequest.current) return;
       setLoadError(true);
-      setSchedulePrefilled(false);
+
       // Keep any device draft untouched until server access and version are verified.
       setMessage(error instanceof Error ? error.message : "Unable to load log");
     } finally {
@@ -623,6 +623,7 @@ export default function DailyLog({
       if (operationalDate !== currentDay.current && !dirty && !saveInFlight.current && confirmLeavingWork()) {
         currentDay.current = operationalDate;
         setPane("home");setSelected(currentLogShift());setExpandedShifts([currentLogShift()]);
+        setCrewEdits({});
         setLogDate(operationalDate);
       } else if (!dirty && !saveInFlight.current && !locked && dailyLogDateIsAutoLocked(logDate)) {
         void loadLog(logDate);
@@ -658,7 +659,7 @@ export default function DailyLog({
       setSaveSlow(false);
       setSaveError(false);
       saveRetryRequired.current = false;
-      // Schedule confirmation also needs unsaved-work and offline protection.
+      // Keep in-flight saves protected while waiting for server confirmation.
       setDirty(true);
       if (!silent) setMessage("");
       let confirmed = false;
@@ -701,7 +702,7 @@ export default function DailyLog({
           if (!Number.isSafeInteger(result.saveVersion) || result.saveVersion! < 0)
             throw new Error("The server did not confirm a saved version. Keep this page open and retry.");
           savedVersions.current.set(current.logDate, result.saveVersion);
-          setSchedulePrefilled(false);
+
           saveAgain.current = versionAtStart !== editVersion.current;
           if (!saveAgain.current) {
             try { window.localStorage.removeItem(draftKey(current.logDate)); } catch { /* The server save is still confirmed. */ }
@@ -843,6 +844,7 @@ export default function DailyLog({
     autosaveAuthorized.current = false;
     setPane("home");setSelected(date === chicagoOperationalContext().operationalDate?currentLogShift():"morning");
     setExpandedShifts([date === chicagoOperationalContext().operationalDate ? currentLogShift() : "morning"]);
+    setCrewEdits({});
     setLogDate(date);
   }
   function openPane(next:Pane,category?:LogNoteCategory){
@@ -861,8 +863,44 @@ export default function DailyLog({
     setEditingCalls(current => [...current, call.id]);
     requestAnimationFrame(()=>document.getElementById("log-call-"+call.id)?.querySelector("input")?.focus());
   }
+  // Keep previously recorded hours (including split/AO entries) authoritative.
+  // An edited list can deliberately be empty, e.g. everyone was relieved.
+  const proposals = new Map<string, StaffingRow[]>();
+  for (const { key } of shiftSections) {
+    if (readOnly || approvals.some(a => a.shiftKey === key && (a.signInAt || a.signOutAt))) continue;
+    const planned = plan?.scheduled?.filter(row => row.shiftKey === key) ?? [];
+    const additions = missingPeople(planned, staffing.filter(row => row.shiftKey === key));
+    if (crewEdits[key] || additions.length) {
+      proposals.set(key, crewEdits[key] ?? additions.map(row => ({
+        id: row.id, employeeId: row.employeeId, shiftKey: key,
+        timeIn: row.timeIn, timeOut: row.timeOut, actingOfficer: false,
+      })));
+    }
+  }
+  const pendingCrew = [...proposals.values()].flat();
+  const displayedCrew = [...staffing, ...pendingCrew];
+  function editCrew(id: string, update: (rows: StaffingRow[]) => StaffingRow[]) {
+    const pending = pendingCrew.find(row => row.id === id);
+    if (pending) {
+      const key = pending.shiftKey;
+      setCrewEdits(current => ({ ...current, [key]: update(current[key] ?? proposals.get(key)!) }));
+      return;
+    }
+    // Do not immediately bring back a scheduled person the editor just removed.
+    const key = staffing.find(row => row.id === id)?.shiftKey;
+    if (key && !crewEdits[key] && !approvals.some(a => a.shiftKey === key && a.signInAt)) {
+      const before = proposals.get(key) ?? [];
+      const after = update(staffing);
+      const removed = staffing.some(row => row.shiftKey === key && row.employeeId &&
+        !after.some(candidate => candidate.shiftKey === key && candidate.employeeId === row.employeeId));
+      if (removed) setCrewEdits(current => ({...current, [key]: before}));
+    }
+    setStaffing(update);
+    markDirty();
+  }
+
   function selectStaffEmployee(id: string, employeeId: string) {
-    setStaffing((current) => {
+    editCrew(id, (current) => {
       const rows = current.map((row) =>
         row.id === id ? { ...row, employeeId } : { ...row },
       );
@@ -882,25 +920,21 @@ export default function DailyLog({
       }
       return rows;
     });
-    markDirty();
   }
   function setActingOfficer(id: string, actingOfficer: boolean) {
-    setStaffing((rows) =>
+    editCrew(id, (rows) =>
       rows.map((row) => (row.id === id ? { ...row, actingOfficer } : row)),
     );
-    markDirty();
   }
   function setStaffTimeIn(id: string, timeIn: string) {
-    setStaffing((rows) =>
+    editCrew(id, (rows) =>
       rows.map((row) => (row.id === id ? { ...row, timeIn,timeInInstant:"",timeOutInstant:"" } : row)),
     );
-    markDirty();
   }
   function setStaffTimeOut(id: string, timeOut: string) {
-    setStaffing((rows) =>
+    editCrew(id, (rows) =>
       rows.map((row) => (row.id === id ? { ...row, timeOut,timeOutInstant:"" } : row)),
     );
-    markDirty();
   }
   function updateCall(id: string, patch: Partial<CallRow>) {
     if (readOnly) return;
@@ -1030,7 +1064,14 @@ export default function DailyLog({
     }
     setMessage("");
     setStep(0);setCrewConfirmed(false);setDutiesConfirmed(false);setActivityConfirmed(false);setNoNotes(false);
-    setHandoff({ shiftKey, shiftTitle, mode });
+    const additions = mode === "in" ? proposals.get(shiftKey) ?? [] : [];
+    if (additions.some(row => !row.employeeId || !row.timeIn || !row.timeOut)) {
+      openPane("staffing");
+      setExpandedShifts([shiftKey]);
+      setMessage("Complete or remove unfinished crew rows before signing in.");
+      return;
+    }
+    setHandoff({ shiftKey, shiftTitle, mode, additions });
     setHandoffError("");
     setOfficerId("");
     setEquipment(cleanEquipment());
@@ -1070,6 +1111,7 @@ export default function DailyLog({
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         action: "handoff",
+        crewToAdd: handoff.additions,
         expectedVersion: savedVersions.current.get(logDate),crewConfirmed,activityConfirmed,dutiesConfirmed,noNotes,
         logDate,
         shiftKey: handoff.shiftKey,
@@ -1095,6 +1137,7 @@ export default function DailyLog({
       handoff.mode === "in"
         ? "Officer signed in and equipment approved"
         : "Officer signed out and shift approved";
+    setCrewEdits(current => { const next = {...current}; delete next[handoff.shiftKey]; return next; });
     setHandoff(null);setPane("home");setSelected(handoff.shiftKey);
     await loadLog(logDate);
     setMessage(previous=>previous||successMessage);
@@ -1154,11 +1197,11 @@ export default function DailyLog({
   const officerLabel=(id:string)=>{const name=employees.find(e=>e.id===id)?.name;return name?displayName(name):"Name unavailable"};
   const assignedDuty=(key:string)=>plan?.duties?.find(d=>d.shiftKey===dutyKey(key))?.duty;
   const approvalReady=!dirty&&!saving&&!saveError&&isOnline&&!checksRefreshing&&!readOnly;
-  const reviewing=staffing.filter(row=>row.shiftKey===handoff?.shiftKey&&row.employeeId);
+  const reviewing=[...staffing, ...(handoff?.additions ?? [])].filter(row=>row.shiftKey===handoff?.shiftKey&&row.employeeId);
   const leaving=handoff?.mode==="out";
-  const steps=leaving?["Crew & hours","Duties","Calls & notes","Equipment","Handoff"]:["Officer & notes","Equipment","Confirm"];
+  const steps=leaving?["Crew & hours","Duties","Calls & notes","Equipment","Handoff"]:["Officer, crew & notes","Equipment","Confirm"];
   const issue=Object.values(equipment).some(i=>i.status!=="Present");
-  const stepProblem=step===0&&!officerId?"Select the officer.":step===0&&leaving&&!crewConfirmed?"Confirm the crew and hours.":step===0&&!leaving&&!acceptedNotes?"Review and accept the notes.":leaving&&step===1&&(!dutiesConfirmed||!acceptedFleetDuties)?"Confirm assigned duties and Fleet checks.":leaving&&step===2&&!activityConfirmed?"Review calls and notes.":step===steps.length-2&&Object.values(equipment).some(i=>!i.status||(i.status!=="Present"&&!i.detail.trim()))?"Check all five groups and explain any issues.":step===steps.length-1&&!handoffNote.trim()&&(issue||(leaving&&!noNotes))?issue?"Leave a note explaining the equipment issue.":"Add a note or confirm there is nothing to add.":"";
+  const stepProblem=step===0&&!officerId?"Select the officer.":step===0&&!crewConfirmed?"Confirm the crew and hours.":step===0&&!leaving&&!acceptedNotes?"Review and accept the notes.":leaving&&step===1&&(!dutiesConfirmed||!acceptedFleetDuties)?"Confirm assigned duties and Fleet checks.":leaving&&step===2&&!activityConfirmed?"Review calls and notes.":step===steps.length-2&&Object.values(equipment).some(i=>!i.status||(i.status!=="Present"&&!i.detail.trim()))?"Check all five groups and explain any issues.":step===steps.length-1&&!handoffNote.trim()&&(issue||(leaving&&!noNotes))?issue?"Leave a note explaining the equipment issue.":"Add a note or confirm there is nothing to add.":"";
   function moveStep(next:number){setHandoffError("");setStep(next);requestAnimationFrame(()=>{handoffDialog.current?.scrollTo(0,0);handoffDialog.current?.querySelector<HTMLElement>(".sl-step")?.focus()})}
   if (loading)
     return (
@@ -1209,11 +1252,11 @@ export default function DailyLog({
       <div className="log-sticky-tools no-print">
         <nav aria-label="Daily Log sections">
           {pane!=="home"&&<button type="button" onClick={()=>openPane("home")}>← Daily log</button>}
-          {loadedDate===logDate&&!recoveryReview&&<button type="button" disabled={saving||dirty||checksRefreshing||reviewLoading||saveConflict} onClick={()=>{if(confirmLeavingWork()){reload();void loadLog(logDate)}}}>Refresh log</button>}
+          {loadedDate===logDate&&!recoveryReview&&<button type="button" disabled={saving||dirty||checksRefreshing||reviewLoading||saveConflict} onClick={()=>{if(confirmLeavingWork()){setCrewEdits({});reload();void loadLog(logDate)}}}>Refresh log</button>}
         </nav>
-        <div className={`log-save-status ${saveError || saveConflict || loadError ? "attention" : loading || loadedDate !== logDate || saving || dirty || !isOnline || schedulePrefilled ? "pending" : "saved"}`} role="status" aria-live="polite">
-          <strong>{loading ? "Loading log…" : loadError || loadedDate !== logDate ? "Not loaded" : saveConflict ? "Needs attention · conflicting changes" : saveError ? "Save not confirmed — Retry" : saving ? saveSlow ? "Saving is taking longer than usual…" : "Saving…" : dirty ? deviceDraftSaved ? "Saved on this device · waiting to sync" : "Unsaved changes" : schedulePrefilled ? "Staffing needs confirmation" : !isOnline ? "Offline · showing last saved log" : lastSynced ? "Saved to server" : "Log loaded"}</strong>
-          <small>{saving ? deviceDraftSaved ? "Recovery draft saved on this device. Waiting for the server." : "Keep this page open until the server confirms saving." : schedulePrefilled && !dirty && !saveError ? "Scheduled staffing is not saved yet. Use Confirm & Save Staffing below." : lastSynced ? `Last server save ${savedTimeLabel(lastSynced)} Central` : "No server save confirmed in this view."} · Saving is not officer sign-off.</small>
+        <div className={`log-save-status ${saveError || saveConflict || loadError ? "attention" : loading || loadedDate !== logDate || saving || dirty || !isOnline || hasCrewEdits ? "pending" : "saved"}`} role="status" aria-live="polite">
+          <strong>{loading ? "Loading log…" : loadError || loadedDate !== logDate ? "Not loaded" : saveConflict ? "Needs attention · conflicting changes" : saveError ? "Save not confirmed — Retry" : saving ? saveSlow ? "Saving is taking longer than usual…" : "Saving…" : dirty ? deviceDraftSaved ? "Saved on this device · waiting to sync" : "Unsaved changes" : hasCrewEdits ? "Crew edits awaiting officer sign-in" : !isOnline ? "Offline · showing last saved log" : lastSynced ? "Saved to server" : "Log loaded"}</strong>
+          <small>{saving ? deviceDraftSaved ? "Recovery draft saved on this device. Waiting for the server." : "Keep this page open until the server confirms saving." : hasCrewEdits && !dirty && !saveError ? "Keep this page open. Crew edits are waiting for officer sign-in." : lastSynced ? `Last server save ${savedTimeLabel(lastSynced)} Central` : "No server save confirmed in this view."} · Saving is not officer sign-off.</small>
           {saveError && !saveConflict && !readOnly && <button type="button" disabled={saving} onClick={() => void saveLog()}>Retry save</button>}
         </div>
       </div>
@@ -1273,20 +1316,6 @@ export default function DailyLog({
           Administrator editing is enabled for this locked log.
         </div>
       )}
-      {schedulePrefilled && !readOnly && (
-        <div className="schedule-prefill-banner">
-          <div>
-            <strong>Prefilled from Department Schedule</strong>
-            <span>
-              Review the scheduled staffing and adjust names or times to match
-              who actually worked. It remains fully editable.
-            </span>
-          </div>
-          <button disabled={saving} onClick={() => void saveLog()}>
-            {saving ? "Saving staffing…" : "Confirm & Save Staffing"}
-          </button>
-        </div>
-      )}
       {message && (
         <div
           className={
@@ -1330,20 +1359,20 @@ export default function DailyLog({
       />
 
       <ConfirmDialog open={Boolean(removeCall)} title="Remove this call from the log?" description={`Call ${removeCall?.reportNumber || "without a report number"}${removeCall?.address ? ` at ${removeCall.address}` : ""} will be removed from this daily log. This does not delete the original CAD incident.`} confirmLabel="Remove call" tone="danger" onCancel={() => setRemoveCall(null)} onConfirm={() => { if (readOnly || !removeCall) return; setCalls(current => current.filter(call => call.id !== removeCall.id)); setRemoveCall(null); markDirty(); }} />
-      {loadedDate===logDate&&!recoveryReview&&pane==="home"&&<ShiftBoard date={logDate} selected={selected} pick={key=>{setSelected(key);if(!dirty&&!saveError&&!saveConflict)setMessage("")}} staffing={staffing} calls={calls} notes={shiftNotes} approvals={approvals} plan={plan} refresh={()=>{reload();void refreshFleetRequirements()}} employee={officerLabel} pending={fleetVerificationAvailable?fleetChecksForShift(incompleteFleetChecks,selected).length:null} readOnly={readOnly} ready={approvalReady} open={openPane} newCall={()=>{openPane("calls");addCall()}} approve={mode=>void openHandoff(selected,activeSection.title,mode)}/>}
+      {loadedDate===logDate&&!recoveryReview&&pane==="home"&&<ShiftBoard date={logDate} selected={selected} pick={key=>{setSelected(key);if(!dirty&&!saveError&&!saveConflict)setMessage("")}} staffing={displayedCrew} proposed={proposals.has(selected)} calls={calls} notes={shiftNotes} approvals={approvals} plan={plan} refresh={()=>{reload();void refreshFleetRequirements()}} employee={officerLabel} pending={fleetVerificationAvailable?fleetChecksForShift(incompleteFleetChecks,selected).length:null} readOnly={readOnly} ready={approvalReady} open={openPane} newCall={()=>{openPane("calls");addCall()}} approve={mode=>void openHandoff(selected,activeSection.title,mode)}/>}
       {loadedDate===logDate&&!recoveryReview&&pane!=="home"&&<nav className="sl-nav no-print" aria-label="Log tools">{(["staffing","calls","checks","notes"] as const).map((key,i)=><button key={key} aria-pressed={pane===key} onClick={()=>openPane(key)}>{["Crew","Calls","Checks","Notes"][i]}</button>)}</nav>}
       {pane!=="home"&&loadedDate===logDate&&!recoveryReview&&<div className="sl-return no-print"><button type="button" onClick={()=>openPane("home")}>← Back to daily log</button></div>}
       <fieldset className="logbook-fields" disabled={readOnly} hidden={loadedDate !== logDate || Boolean(recoveryReview)}>
         <section id="log-staffing" className="log-section" aria-labelledby="log-staffing-title" tabIndex={-1}>
-        <div className="log-section-intro"><h2 id="log-staffing-title">Staffing</h2><p>Review who actually worked. AO means Acting Officer pay for the selected time.</p></div>
+        <div className="log-section-intro"><h2 id="log-staffing-title">Staffing</h2><p>Officer sign-in confirms scheduled hours. Saved changes to recorded hours update payroll. AO means Acting Officer pay.</p></div>
         <div className="shift-card-grid">
           {shiftSections.map((shift) => {
-            const rows = staffing.filter((row) => row.shiftKey === shift.key);
+            const rows = displayedCrew.filter((row) => row.shiftKey === shift.key);
             const planned=plan?.scheduled?.filter(item=>item.shiftKey===shift.key);
-            const missing=missingPeople(planned??[],rows);
+
             const members=shiftRoster(rows.filter(r=>r.employeeId),planned);
-            const missingCount=members.filter(m=>!m.entries.length).length;
-            const entered=members.length-missingCount;
+            const entered=members.filter(member => member.entries.length).length;
+            const recordedCount = new Set(staffing.filter(row => row.shiftKey === shift.key && row.employeeId).map(row => row.employeeId)).size;
             const shiftFleetChecks = fleetChecksForShift(incompleteFleetChecks, shift.key);
             const approval = approvals.find(
               (item) => item.shiftKey === shift.key,
@@ -1352,17 +1381,17 @@ export default function DailyLog({
               <details className="content-card shift-card" key={shift.key} open={expandedShifts.includes(shift.key)}>
                 <summary onClick={event => { event.preventDefault(); setExpandedShifts(current => current.includes(shift.key) ? current.filter(key => key !== shift.key) : [...current, shift.key]); }}>
                   <span><strong>{shift.title}</strong>{logDate === chicagoOperationalContext().operationalDate && currentLogShift() === shift.key && <em>Current shift</em>}</span>
-                  <span>{entered} {entered===1?"person":"people"} · {approval?.signOutAt ? "Signed off" : approval?.signInAt ? "Officer signed in" : "Officer not signed in"}</span>
+                  <span>
+                    <span className="no-print">{entered} {entered===1?"person":"people"} · </span>
+                    <span className="log-printed-crew">{recordedCount} {recordedCount===1?"person":"people"} · </span>
+                    {approval?.signOutAt ? "Signed off" : approval?.signInAt ? "Officer signed in" : "Officer not signed in"}</span>
                   <b className="no-print">{expandedShifts.includes(shift.key) ? "Collapse −" : "View / edit +"}</b>
                 </summary>
                 <div className="log-shift-body">
                 {!planned && <p className="no-print">{plan===undefined?"Loading schedule…":"Schedule unavailable. Return to the daily log to refresh."}</p>}
-                {missingCount>0 && <details className="sl-planned no-print" key={logDate+shift.key}>
-                  <summary>Review scheduled crew · {missingCount} {entered?"not in log":"scheduled"}</summary>
-                  {missing.map(r=><div key={r.id} className="sl-person"><span>{r.employeeName||officerLabel(r.employeeId)}</span><span>{r.timeIn} – {r.timeOut}</span></div>)}
-                  {!readOnly&&<><small>Confirm only people who worked these hours. Saving updates payroll. Use Add person for different hours.</small>
-                  <button type="button" disabled={saving} onClick={()=>{const added=missing.map(r=>({id:clientId(),employeeId:r.employeeId,timeIn:r.timeIn,timeOut:r.timeOut,actingOfficer:false,shiftKey:shift.key}));setStaffing(current=>[...current,...missingPeople(added,current.filter(item=>item.shiftKey===shift.key))]);markDirty()}}>Confirm &amp; add {missingCount} scheduled {missingCount===1?"person":"people"}</button></>}
-                </details>}
+                {proposals.has(shift.key) && <p className="no-print">
+                  {recordedCount ? "Saved crew and scheduled additions." : crewEdits[shift.key] ? "Crew edited." : "Filled from the schedule."} Check names and times before officer sign-in.
+                </p>}
                 {(approval?.signInAt||approval?.signOutAt)&&<section className="sl-audit">{approval.signInAt&&<p>Signed in · {officerLabel(approval.signInOfficerId||"")} · {approval.signInAt} {approval.signInNote}</p>}{approval.signOutAt&&<p>Signed out · {officerLabel(approval.signOutOfficerId||"")} · {approval.signOutAt} {approval.signOutNote}</p>}</section>}
                 <div className="shift-title">
                   <div>
@@ -1371,15 +1400,14 @@ export default function DailyLog({
                   <button
                     aria-label={`Add person to ${shift.title}`}
                     onClick={() => {
-                      setStaffing((current) => [
-                        ...current,
-                        blankStaff(
-                          shift.key,
-                          shift.defaultIn,
-                          shift.defaultOut,
-                        ),
-                      ]);
-                      markDirty();
+                      const person = blankStaff(shift.key, shift.defaultIn, shift.defaultOut);
+                      const proposed = proposals.get(shift.key);
+                      if (proposed) {
+                        setCrewEdits(current => ({...current, [shift.key]: [...proposed, person]}));
+                      } else {
+                        setStaffing(current => [...current, person]);
+                        markDirty();
+                      }
                     }}
                   >
                     ＋ Add person
@@ -1401,7 +1429,7 @@ export default function DailyLog({
                     return (
                       <div
                         className={
-                          row.actingOfficer ? "staff-row ao-row" : "staff-row"
+                          (row.actingOfficer ? "staff-row ao-row" : "staff-row") + (pendingCrew.includes(row) ? " no-print" : "")
                         }
                         key={row.id}
                       >
@@ -1426,6 +1454,7 @@ export default function DailyLog({
                           }
                         >
                           <option value="">Select employee…</option>
+                          {!employee && row.employeeId && <option value={row.employeeId}>{officerLabel(row.employeeId)} · Check eligibility</option>}
                           {activeEmployees.map((item) => (
                             <option key={item.id} value={item.id}>
                               {displayName(item.name)}
@@ -1462,23 +1491,23 @@ export default function DailyLog({
                             </option>
                           ))}
                         </select>
-                        <TimeOccurrenceSelect date={logDate} timeIn={row.timeIn} timeOut={row.timeOut} endpoint="in" operational value={row.timeInInstant} label="Time in" disabled={readOnly} onChange={value=>{setStaffing(rows=>rows.map(item=>item.id===row.id?{...item,timeInInstant:value}:item));markDirty();}}/>
-                        <TimeOccurrenceSelect date={logDate} timeIn={row.timeIn} timeOut={row.timeOut} endpoint="out" operational value={row.timeOutInstant} label="Time out" disabled={readOnly} onChange={value=>{setStaffing(rows=>rows.map(item=>item.id===row.id?{...item,timeOutInstant:value}:item));markDirty();}}/>
+                        <TimeOccurrenceSelect date={logDate} timeIn={row.timeIn} timeOut={row.timeOut} endpoint="in" operational value={row.timeInInstant} label="Time in" disabled={readOnly} onChange={value=>{editCrew(row.id, rows=>rows.map(item=>item.id===row.id?{...item,timeInInstant:value}:item));}}/>
+                        <TimeOccurrenceSelect date={logDate} timeIn={row.timeIn} timeOut={row.timeOut} endpoint="out" operational value={row.timeOutInstant} label="Time out" disabled={readOnly} onChange={value=>{editCrew(row.id, rows=>rows.map(item=>item.id===row.id?{...item,timeOutInstant:value}:item));}}/>
                         {(
                           <button
                             className="remove-row"
                             aria-label="Remove staffing row"
                             onClick={() => {
-                              if (row.employeeId && !window.confirm("Remove this person from this shift? This changes recorded staffing and hours.")) return;
-                              setStaffing((current) =>
-                                current.filter((item) => item.id !== row.id),
-                              );
-                              markDirty();
+                              if (row.employeeId && !window.confirm(pendingCrew.includes(row)
+                                ? "Remove this person from the sign-in list? The schedule will stay unchanged."
+                                : "Remove this person from this shift? This changes recorded staffing and hours.")) return;
+                              editCrew(row.id, current => current.filter(item => item.id !== row.id));
                             }}
                           >
                             ×
                           </button>
                         )}
+                        {recordedCount > 0 && pendingCrew.includes(row) && <small className="sl-exception no-print">Pending sign-in</small>}
                         {comparison?.difference && <small className="sl-exception no-print">{comparison.difference}{comparison.plan?.length ? " · Scheduled "+comparison.plan.map(r=>r.timeIn+" – "+r.timeOut).join(", ") : ""}</small>}
                       </div>
                     );
@@ -1822,9 +1851,11 @@ export default function DailyLog({
                 ))}
               </select>
             </label>
-            {leaving&&<section className="review-notes">
+            <section className="review-notes">
+              <h3>{leaving ? "Crew and hours worked" : "Crew starting this shift"}</h3>
+              {!leaving && <p>Check who is here. Signing in records these hours for payroll. Adjust them during the shift and verify them at sign-out.</p>}
               {reviewing.length?reviewing.map(row=><p key={row.id}>{officerLabel(row.employeeId)} · {row.timeIn||"Missing start"} – {row.timeOut||"Missing end"}{row.actingOfficer?" · Acting Officer":""}</p>):<p>No crew recorded. Return to staffing to enter who worked.</p>}
-              <label className="accept-check"><input type="checkbox" checked={crewConfirmed} disabled={!reviewing.length||reviewing.some(r=>!r.timeIn||!r.timeOut)} onChange={e=>setCrewConfirmed(e.target.checked)}/>The crew, times and Acting Officer hours are correct.</label></section>}
+              <label className="accept-check"><input type="checkbox" checked={crewConfirmed} disabled={!reviewing.length||reviewing.some(r=>!r.timeIn||!r.timeOut)} onChange={e=>setCrewConfirmed(e.target.checked)}/>The crew, times and Acting Officer hours are correct.</label></section>
             {handoff.mode === "in" && (
               <section className="review-notes">
                 <h3>Review previous 7 days of notes</h3>

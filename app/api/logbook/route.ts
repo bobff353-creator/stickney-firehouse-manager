@@ -1,3 +1,4 @@
+import { staffingInterval, StaffingTimeError } from "../../staffing-time";
 import { validLogDay, handoffProblem, shiftWindow, type Duty, type ShiftEvent } from "../../log-shift-plan";
 import { ensureDatabase } from "../../../db/bootstrap";
 import { scheduleQueryDates, scheduledStaffingForLog, type DepartmentScheduleAssignment } from "../../department-schedule";
@@ -197,6 +198,61 @@ export async function GET(request: Request) {
   }
 }
 
+async function staffingPayroll(db: Awaited<ReturnType<typeof ensureDatabase>>, date: string, operationalDate: string, staffing: Record<string, unknown>[]) {
+  const holiday = await holidayForPayrollDate(db,date);
+  const totals = dailyLogPayrollTotals(staffing, holiday, date);
+  const actingGuards = await actingOfficerSaveGuards(db, date, staffing);
+  const periodStart = payrollPeriodStart(date), periodEnd = payrollPeriodEnd(periodStart);
+  const dpwEmployeeRows = await db.prepare("SELECT employee_id AS employeeId FROM employee_profiles WHERE is_dpw = 1").all();
+  const dpwEmployees = new Set(dpwEmployeeRows.results.map((row) => String((row as { employeeId: string }).employeeId)));
+  await historicalStaffingPayGuard(db, date, operationalDate, dpwEmployees, holiday, staffing);
+  const payrollWrites = [
+    db.prepare("INSERT OR IGNORE INTO pay_periods (start_date, end_date, status) VALUES (?, ?, 'draft')").bind(periodStart, periodEnd),
+    // Daily Log owns these categories for this date. Manual drill, detail,
+    // callback, and DPW entries remain untouched.
+    db.prepare("DELETE FROM time_entries WHERE work_date = ? AND category IN ('shift', 'holiday', 'actingOfficer', 'dailyLogDpw')").bind(date),
+  ];
+  payrollWrites.push(...insertRows(db,
+    "INSERT INTO time_entries (id, employee_id, period_start, work_date, category, hours, updated_at)",
+    "(?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
+    dailyLogPayrollEntries(totals, dpwEmployees).map(entry => [crypto.randomUUID(), entry.employeeId, periodStart, date, entry.category, entry.hours]),
+  ));
+  return { holiday, totals, periodStart, actingGuards, payrollWrites };
+}
+
+// One version-checked batch with the officer signature. Only this shift's
+// new rows are inserted. Read the rest of the day from the saved log.
+async function signInCrewWrites(db: Awaited<ReturnType<typeof ensureDatabase>>, date: string, shiftKey: string, actor: string, operationalDate: string, additions: Record<string, unknown>[]) {
+  const { results } = await db.prepare(
+    "SELECT id, employee_id AS employeeId, shift_key AS shiftKey, time_in AS timeIn, time_out AS timeOut, time_in_instant AS timeInInstant, time_out_instant AS timeOutInstant, acting_officer AS actingOfficer FROM daily_log_staffing WHERE log_date = ?"
+  ).bind(date).all<Record<string, unknown>>();
+  const staffing = [...results];
+  const ids = [...new Set(additions.map(row => String(row.employeeId)))];
+  const employees = await db.prepare(`SELECT id FROM employees WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
+  if (employees.results.length !== ids.length) throw new StaffingTimeError("Check the employee names before signing in.");
+  for (const row of additions) {
+    const span = staffingInterval(date, row);
+    if (!span || staffing.some(other => {
+      if (other.employeeId !== row.employeeId) return false;
+      const saved = staffingInterval(date, other);
+      return saved && span.start < saved.end && span.end > saved.start;
+    })) throw new StaffingTimeError("Check for missing or overlapping hours before signing in.");
+    staffing.push(row);
+  }
+  const { payrollWrites, actingGuards, periodStart } = await staffingPayroll(db, date, operationalDate, staffing);
+  return [
+    payrollWrites[0],
+    db.prepare("UPDATE pay_periods SET updated_by = ? WHERE start_date = ? AND status <> 'finalized'").bind(actor, periodStart).expectChanges(1),
+    ...actingGuards,
+    ...insertRows(db,
+      "INSERT INTO daily_log_staffing (id, log_date, shift_key, employee_id, time_in, time_out, acting_officer, sort_order,time_in_instant,time_out_instant)",
+      "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      additions.map((row, index) => [crypto.randomUUID(), date, shiftKey, String(row.employeeId), String(row.timeIn), String(row.timeOut), row.actingOfficer ? 1 : 0, results.length + index, String(row.timeInInstant ?? ""), String(row.timeOutInstant ?? "")]),
+    ),
+    ...payrollWrites.slice(1),
+  ];
+}
+
 export async function POST(request: Request) {
   try {
     const db = await ensureDatabase();
@@ -267,13 +323,26 @@ export async function POST(request: Request) {
           return Response.json({ error: "Acknowledge that all required Fleet checks and assigned duties are complete before signing out." }, { status: 400 });
         }
       }
+      const additions = body.crewToAdd ?? [];
+      const clock = /^([01]\d|2[0-3]):(00|15|30|45)$/;
+      if (!Array.isArray(additions) || (additions.length && (mode !== "in" || body.crewConfirmed !== true ||
+        additions.some(row => !row || row.shiftKey !== shiftKey || typeof row.employeeId !== "string" || !row.employeeId.trim() ||
+          typeof row.actingOfficer !== "boolean" || typeof row.timeIn !== "string" || !clock.test(row.timeIn) ||
+          typeof row.timeOut !== "string" || !clock.test(row.timeOut) ||
+          [row.timeInInstant, row.timeOutInstant].some(value => value != null && typeof value !== "string"))))) {
+        return Response.json({error:"Confirm names and complete hours for this shift before signing in."},{status:400});
+      }
+      const crewWrites = additions.length
+        ? await signInCrewWrites(db, date, shiftKey, actor, operational.operationalDate, additions)
+        : [];
       await db.batch([
         db.prepare("UPDATE daily_logs SET updated_by = ?, updated_at = CURRENT_TIMESTAMP, save_version=save_version+1 WHERE log_date = ? AND save_version=? AND (locked=0 OR admin_unlocked=1)").bind(actor, date, Number(body.expectedVersion)).expectChanges(1),
+        ...crewWrites,
         db.prepare("INSERT OR IGNORE INTO daily_log_approvals (id, log_date, shift_key) VALUES (?, ?, ?)").bind(crypto.randomUUID(), date, shiftKey),
         mode === "in"
           ? db.prepare("UPDATE daily_log_approvals SET sign_in_officer_id = ?, sign_in_at = CURRENT_TIMESTAMP, sign_in_equipment = ?, sign_in_note = ?, reviewed_notes = 1 WHERE log_date = ? AND shift_key = ? AND sign_in_at IS NULL").bind(officerId, equipment, note, date, shiftKey).expectChanges(1)
           : db.prepare("UPDATE daily_log_approvals SET sign_out_officer_id = ?, sign_out_at = CURRENT_TIMESTAMP, sign_out_equipment = ?, sign_out_note = ?, fleet_duties_acknowledged = 1 WHERE log_date = ? AND shift_key = ? AND sign_in_at IS NOT NULL AND sign_out_at IS NULL").bind(officerId, equipment, note, date, shiftKey).expectChanges(1),
-        db.prepare("INSERT INTO record_revisions (id, record_type, record_id, revision_number, action, summary, actor) SELECT ?, 'dailyLog', ?, COALESCE(MAX(revision_number),0)+1, ?, ?, ? FROM record_revisions WHERE record_type='dailyLog' AND record_id=?").bind(crypto.randomUUID(), date, mode === "in" ? "Officer signed in" : "Shift approved", mode==="in" ? `${shiftKey} officer handoff completed` : `${shiftKey} crew, hours, calls, daily and weekly duties and equipment confirmed · ${note ? "handoff note added" : "no additional notes"}`, actor, date),
+        db.prepare("INSERT INTO record_revisions (id, record_type, record_id, revision_number, action, summary, actor) SELECT ?, 'dailyLog', ?, COALESCE(MAX(revision_number),0)+1, ?, ?, ? FROM record_revisions WHERE record_type='dailyLog' AND record_id=?").bind(crypto.randomUUID(), date, mode === "in" ? "Officer signed in" : "Shift approved", mode==="in" ? `${shiftKey} officer handoff completed · ${additions.length} new staffing rows confirmed` : `${shiftKey} crew, hours, calls, daily and weekly duties and equipment confirmed · ${note ? "handoff note added" : "no additional notes"}`, actor, date),
       ]);
       return Response.json({ ok: true });
     }
@@ -301,24 +370,7 @@ export async function POST(request: Request) {
     if (completedReports.length) {
       logWrites.push(db.prepare(`UPDATE dispatch_incidents SET active = 0, cleared_at = COALESCE(cleared_at, CURRENT_TIMESTAMP) WHERE trim(incident_id) IN (${completedReports.map(() => "?").join(", ")})`).bind(...completedReports.map(report => report.trim())));
     }
-    const holiday = await holidayForPayrollDate(db,date);
-    const totals = dailyLogPayrollTotals(staffing, holiday, date);
-    const actingGuards = await actingOfficerSaveGuards(db, date, staffing);
-    const periodStart = payrollPeriodStart(date), periodEnd = payrollPeriodEnd(periodStart);
-    const dpwEmployeeRows = await db.prepare("SELECT employee_id AS employeeId FROM employee_profiles WHERE is_dpw = 1").all();
-    const dpwEmployees = new Set(dpwEmployeeRows.results.map((row) => String((row as { employeeId: string }).employeeId)));
-    await historicalStaffingPayGuard(db, date, operational.operationalDate, dpwEmployees, holiday, staffing);
-    const payrollWrites = [
-      db.prepare("INSERT OR IGNORE INTO pay_periods (start_date, end_date, status) VALUES (?, ?, 'draft')").bind(periodStart, periodEnd),
-      // Daily Log owns these categories for this date. Manual drill, detail,
-      // callback, and DPW entries remain untouched.
-      db.prepare("DELETE FROM time_entries WHERE work_date = ? AND category IN ('shift', 'holiday', 'actingOfficer', 'dailyLogDpw')").bind(date),
-    ];
-    payrollWrites.push(...insertRows(db,
-      "INSERT INTO time_entries (id, employee_id, period_start, work_date, category, hours, updated_at)",
-      "(?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
-      dailyLogPayrollEntries(totals, dpwEmployees).map(entry => [crypto.randomUUID(), entry.employeeId, periodStart, date, entry.category, entry.hours]),
-    ));
+    const { holiday, totals, periodStart, actingGuards, payrollWrites } = await staffingPayroll(db,date,operational.operationalDate,staffing);
     payrollWrites.push(db.prepare("INSERT INTO record_revisions (id, record_type, record_id, revision_number, action, summary, actor) SELECT ?, 'dailyLog', ?, COALESCE(MAX(revision_number), 0) + 1, 'Saved', ?, ? FROM record_revisions WHERE record_type = 'dailyLog' AND record_id = ?").bind(crypto.randomUUID(), date, `Staffing, calls, and notes updated; ${totals.size} payroll record(s) synchronized`, actor, date));
     // The period guard and optimistic version check run INSIDE the transaction.
     // Even an empty staffing list must not bypass finalized-period protection.
@@ -333,7 +385,7 @@ export async function POST(request: Request) {
     if (error instanceof Error && error.name === "StaffingTimeError") return Response.json({ error: error.message }, { status: 400 });
     if (error instanceof Error && error.name === "HistoricalStaffingPayError") return Response.json({ error: error.message }, { status: 409 });
     console.error("Daily Log save failed", error);
-    if (error instanceof Error && /SAVE_CONFLICT|PAYROLL_FINALIZED/.test(error.message)) return Response.json({ error: "This log changed, was locked, or its payroll period was finalized. Your draft is retained on this device. Reload and review the saved record before trying again." }, { status: 409 });
+    if (error instanceof Error && /SAVE_CONFLICT|PAYROLL_FINALIZED/.test(error.message)) return Response.json({ error: "This log changed, was locked, or its payroll period was finalized. Copy any pending edits before reloading, then review the saved record before trying again." }, { status: 409 });
     return Response.json({ error: "The server could not confirm the Daily Log and payroll save. Keep your draft and retry. If it already completed, reload and review the saved record when prompted." }, { status: 500 });
   }
 }

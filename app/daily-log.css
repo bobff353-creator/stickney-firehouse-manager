@@ -131,7 +131,9 @@
   .logbook-page input:not([type=checkbox]), .logbook-page select, .logbook-page textarea { font-size: 16px; }
   .logbook-page .log-note-entry header { flex-direction: column; }
 }
+.logbook-page .log-printed-crew { display: none; }
 @media print {
+  .logbook-page .log-printed-crew { display: inline; }
   .logbook-page .no-print, .logbook-page .log-next { display: none !important; }
   .logbook-page .shift-card::details-content { content-visibility: visible !important; }
   .logbook-page .shift-card > .log-shift-body { display: block !important; }

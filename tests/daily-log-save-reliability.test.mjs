@@ -146,10 +146,13 @@ test('slow warning and deadline cover both the request and response body and cle
   }
 });
 
-test('status separates schedule confirmation from saving and prevents repeated confirmation', () => {
-  assert.match(source, /Staffing needs confirmation/);
-  assert.match(source, /Scheduled staffing is not saved yet/);
-  assert.match(source, /disabled=\{saving\} onClick=\{\(\) => void saveLog\(\)\}/);
+test('scheduled additions stay out of autosave until the officer confirms the shift', () => {
+  assert.match(source, /Crew edits awaiting officer sign-in/);
+  assert.doesNotMatch(source, /Confirm & Save Staffing|Review scheduled crew/);
+  assert.match(source, /latestSave.current = \{ logDate, staffing, calls, shiftNotes \}/);
+  assert.match(source, /crewToAdd: handoff.additions/);
+  assert.match(source, /handoffPending.current\) return/);
+  assert.match(source, /disabled=\{handoffSaving\|\|!!stepProblem/);
   assert.match(source, /if \(!saveRetryRequired.current\) void saveLog\(true\)/);
 });
 

@@ -20,7 +20,7 @@ export async function fixture(today='2026-10-16') {
     const response=await api.POST(new Request('https://fixture.invalid/api/logbook',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({logDate:date,action:'save',expectedVersion:expectedVersion??await version(date),staffing:rows,calls:[],shiftNotes:'Synthetic clarified rules'})}));
     return{status:response.status,body:await response.json()};
   };
-  const handoff=async date=>api.POST(new Request('https://fixture.invalid/api/logbook',{method:'POST',headers:{'content-type':'application/json','oai-authenticated-user-email':'admin@example.test'},body:JSON.stringify({logDate:date,action:'handoff',shiftKey:'morning',mode:'in',officerId:'a',reviewedNotes:true,expectedVersion:await version(date),equipment:Object.fromEntries(['knox','radios','phones','tics','sensit'].map(key=>[key,{status:'Present',detail:''}]))})}));
+  const handoff=async (date,options={})=>api.POST(new Request('https://fixture.invalid/api/logbook',{method:'POST',headers:{'content-type':'application/json','oai-authenticated-user-email':'admin@example.test'},body:JSON.stringify({logDate:date,action:'handoff',shiftKey:'morning',mode:'in',officerId:'a',reviewedNotes:true,expectedVersion:await version(date),...options,equipment:Object.fromEntries(['knox','radios','phones','tics','sensit'].map(key=>[key,{status:'Present',detail:''}]))})}));
   const get=async date=>{const response=await api.GET(new Request('https://fixture.invalid/api/logbook?date='+date));return{status:response.status,body:await response.json()};};
-  return{...f,prepare,version,post,handoff,get};
+  return{...f,prepare,version,post,handoff,get,api};
 }

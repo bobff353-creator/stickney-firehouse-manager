@@ -133,6 +133,7 @@ type Props = {
   selected: string;
   pick: (s: string) => void;
   staffing: Crew[];
+  proposed: boolean;
   calls: Call[];
   notes: string;
   approvals: Approval[];
@@ -160,6 +161,7 @@ export function ShiftBoard({
   selected,
   pick,
   staffing,
+  proposed,
   calls,
   notes,
   approvals,
@@ -240,8 +242,8 @@ export function ShiftBoard({
                   : started
                     ? "Record activity as it happens. Review the shift before signing out."
                     : crew.length
-                      ? "Check prior notes and equipment to take the shift."
-                      : "Review scheduled names, then record who is working."}
+                      ? "Confirm the crew, previous notes and equipment at officer sign-in."
+                      : "Add the people working this shift."}
             </small>
           </div>
           {!readOnly && !finished && !started && crew.length > 0 && (
@@ -258,8 +260,8 @@ export function ShiftBoard({
         <div className="sl-counts" role="group" aria-label="Review this shift">
           <button className={!crew.length && !started && !readOnly && !finished ? "sl-primary" : undefined} onClick={() => open("staffing")}>
             <Users />
-            <span>{readOnly ? "View crew" : crew.length ? "Edit crew" : "Review crew"}
-              <small>{new Set(crew.map((c) => c.employeeId)).size} on crew</small>
+            <span>{readOnly ? "View crew" : crew.length ? "Edit crew" : "Add crew"}
+              <small>{new Set(crew.map((c) => c.employeeId)).size} {proposed ? "for sign-in" : "on crew"}</small>
             </span>
           </button>
           <button onClick={() => open("checks")}>
@@ -337,7 +339,9 @@ export function ShiftBoard({
             <div className="sl-between">
               <h3>{shift.label} crew</h3>
             </div>
-            {plan === undefined ? (
+            {proposed ? (
+              <p>Awaiting officer sign-in. Check names and hours before signing in.</p>
+            ) : plan === undefined ? (
               <p>Loading schedule…</p>
             ) : !scheduled ? (
               <p>Staffing schedule unavailable. Refresh to retry.</p>

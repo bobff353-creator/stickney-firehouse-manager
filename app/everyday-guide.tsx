@@ -3,7 +3,7 @@ import type { InventoryWorkspaceView } from "./inventory-workspace-model";
 import "./everyday-guide.css";
 type Steps = { start: string; save: string; next: string };
 export const everydaySteps: Partial<Record<PortalPage, Steps>> = {
-  "Daily Log": { start: "Check the date and who is working. Open Staffing first.", save: "Use Confirm & Save Staffing when shown. Wait for the save message after edits.", next: "Check calls, vehicle checks, then Notes & Handoff. Officer sign-out is a separate step." },
+  "Daily Log": { start: "Check the date and who is working. Open Staffing first.", save: "Check the scheduled crew at officer sign-in. Verify actual hours at sign-out.", next: "Check calls, vehicle checks, then Notes & Handoff. Officer sign-out is a separate step." },
   Scheduling: { start: "Use My schedule for your shifts. Use Coverage to find an open shift.", save: "Save changes or send your request, then check its status. A request is not a confirmed shift.", next: "Look for the shift on your schedule. Check Requests for a reply." },
   "Daily Duties": { start: "Read today's duties. Open a linked vehicle check to record results.", save: "Save results in the check. Reading a duty does not mark it done.", next: "Finish each required check. Your officer reviews the shift log." },
   "My Timesheet": { start: "Check the pay-period dates, then read your hours.", save: "You cannot change hours here. If they are wrong, use Request correction.", next: "Check the request's status here. A request does not change your hours by itself." },
