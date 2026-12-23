@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { trainingModules } from "./helpers/training-modules.mjs";
 import { todayTime, plus } from "../app/scheduling/lib/board.ts";
+import { shiftEvents, inbox } from "../app/scheduling/shift-events.ts";
+import { requestEvents } from "../app/scheduling/request-events.ts";
 import { defaultPlan } from "../app/scheduling/lib/planning.ts";
 import { authorize, evaluate, project } from "../app/scheduling/access.ts";
 import {
@@ -648,6 +650,29 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     const rehired = (await get()).board;
     assert.equal(rehired.employmentEnds.d,undefined);
     assert.ok(!rehired.crews.some(r=>r.member==="d" && r.to>day));
+    // Use isolated verified accounts. Never send a real message.
+    await pg.exec(`create function employee_account_setup() returns jsonb language sql as $$
+      select jsonb_build_object('accounts',jsonb_build_array(
+      jsonb_build_object('id','${uid}','employeeId','a','activated',true,'verified',true),
+      jsonb_build_object('id','account-c','employeeId','c','activated',true,'verified',true))) $$`);
+    await commit({action:"pushPolicy",required:true}, "a");
+    const enable = await preview({action:"immediate",kind:"enabled",enabled:true});
+    assert.equal((await send(enable,"b")).status,403);
+    assert.equal((await send(enable)).status,200);
+    assert.equal((await get()).board.immediate.reopen,true);
+    await drain();
+    capture.length = 0;
+    const give = await preview({action:"request",member:"b",kind:"Giveaway",seat:"move",
+      type:"Giveaway",dates:[],partner:"a",other:"",note:""}, "b");
+    assert.equal(await drain(),0);
+    assert.equal((await send(give,"b")).status,200);
+    assert.equal((await send(give,"b")).status,200);
+    assert.equal((await get("a")).inbox[0].kind,"giveawayInvite");
+    assert.deepEqual((await get("c")).inbox,[]);
+    assert.equal((await get()).board.shiftEvents,undefined);
+    await Promise.all([drain(),drain()]);
+    assert.deepEqual(capture,[["owned","scheduler"]]);
+    assert.equal(await drain(),0);
     department.id = "unrelated";
     assert.equal((await settings()).status, 403);
     assert.equal((await send()).status, 403);
@@ -1099,4 +1124,81 @@ test("reopen only future out-of-service assignments via a separate admin draft",
   assert.equal(published.seats[1].source,"");
   assert.equal(published.seats[1].endTime,"06:00");
   assert.throws(()=>evaluate(board,cmd,admin,plus(day,1)+"T18:00"),/No future/);
+});
+
+const routed = {
+  ...fixture, immediate: {enabled:true,reopen:true},
+  people: [...fixture.people,{...person,id:"c",name:"C"},{...person,id:"d",active:false}],
+  seats: [overnight],
+  availability: ["b","c","d"].map(employeeId => ({
+    employeeId, availabilityDate:day,status:"available",allDay:0,startTime:"18:00",endTime:"06:00",
+  })),
+};
+const audience = (before, after, kind, members, admin=false) => {
+  const events = shiftEvents(before,after,now,123);
+  assert.deepEqual(events.map(e => [e.kind,e.members,e.admin]),[[kind,members,admin]]);
+  assert.deepEqual(requestEvents(before,after,Date.now()),[]);
+  return {...after,shiftEvents:events};
+};
+test("trade invitations, returns, independent review, approval and denial have separate audiences", () => {
+  const b = {...routed,seats:[overnight,{...otherSeat,date:plus(day,3)}]};
+  const sent = audience(b,invite(b,"Trade"),"tradeInvite",["b"]);
+  const yes = answer(sent);
+  assert.deepEqual(shiftEvents(sent,yes,now,1),[]);
+  const proposed = audience(yes,answer(yes,"Accept","b","ambulance"),"tradeReturn",["a"]);
+  const pending = audience(proposed,answer(proposed,"Accept","a"),"tradeReview",[],true);
+  assert.equal(inbox(pending,"a",true,now).length,0);
+  assert.equal(inbox(pending,"c",true,now).length,1);
+  assert.equal(inbox(pending,"c",false,now).length,0);
+  for (const action of ["Approve","Deny"]) {
+    const decision = audience(pending,answer(pending,action,"admin"),"tradeDecision",["a","b"]);
+    assert.equal(inbox(decision,"c",true,now).length,0);
+    assert.equal(inbox(decision,"a",false,now).length,1);
+  }
+});
+test("public giveaway denial leaves the offer for other eligible people only, then closes", () => {
+  const sent = audience(routed,invite(routed,"Giveaway",""),"giveawayInvite",["b","c"]);
+  const accepted = audience(sent,answer(sent),"giveawayReview",[],true);
+  const again = audience(accepted,answer(accepted,"Deny","admin"),"giveawayDenied",["b"]);
+  assert.equal(again.tickets[0].state,"Denied");
+  assert.equal(again.tickets[1].state,"Offered");
+  assert.equal(again.tickets[0].reopenedAs,again.tickets[1].id);
+  assert.throws(() => answer(again));
+  const retained = {...again,shiftEvents:[...again.shiftEvents,...sent.shiftEvents]};
+  assert.deepEqual(inbox(retained,"b",false,now).map(e=>e.kind),["giveawayDenied"]);
+  assert.deepEqual(inbox(retained,"c",false,now).map(e=>e.ticket),[again.tickets[1].id]);
+  assert.deepEqual(project(again,{...viewer,id:"b"},now).tickets.map(t=>t.state),["Denied"]);
+  const available = project(again,{...viewer,id:"c"},now).tickets;
+  assert.equal(available.length,1);
+  assert.equal(available[0].excluded,undefined);
+  const last = answer(again,"Accept","c");
+  const close = audience(last,answer(last,"Deny","admin"),"giveawayDenied",["a","c"]);
+  assert.equal(close.tickets.length,2);
+  assert.equal(close.seats[0].member,"a");
+  audience(last,answer(last,"Approve","admin"),"giveawayApproved",["a","c"]);
+});
+test("private giveaway never widens and denial alerts both members", () => {
+  const sent = audience(routed,invite(routed),"giveawayInvite",["b"]);
+  const accepted = answer(sent);
+  const end = audience(accepted,answer(accepted,"Deny","admin"),"giveawayDenied",["a","b"]);
+  assert.equal(end.tickets.length,1);
+  assert.equal(inbox(end,"c",true,now).length,0);
+  assert.equal(inbox({...end,shiftEvents:sent.shiftEvents},"b",false,now).length,0);
+});
+test("alert switches require setup permission and do not replay or notify on a draft", () => {
+  const cmd = {action:"immediate",kind:"enabled",enabled:true};
+  assert.throws(()=>evaluate(fixture,cmd,viewer,now));
+  assert.throws(()=>evaluate(fixture,cmd,{...viewer,admin:true},now));
+  const b = {...routed,seats:[{...overnight,member:""}]};
+  assert.deepEqual(shiftEvents(b,{...b,draft:{rows:[overnight]}},now,1),[]);
+  const events = shiftEvents(b,routed,now,2);
+  assert.deepEqual(events.map(e=>[e.kind,e.members]),[["award",["a"]]]);
+  assert.equal(inbox({...routed,shiftEvents:events},"a",false,now).length,1);
+  assert.equal(inbox({...b,shiftEvents:events},"a",false,now).length,0);
+  for(const immediate of [{enabled:true,award:false},{enabled:false},undefined])
+    assert.deepEqual(shiftEvents(b,{...routed,immediate},now,3),[]);
+  assert.deepEqual(shiftEvents({...routed,immediate:undefined},routed,now,4),[]);
+  const off = {...routed,immediate:{enabled:true,reopen:false}};
+  const denied = answer(answer(invite(off,"Giveaway","")),"Deny","admin");
+  assert.equal(denied.tickets.length,1);
 });

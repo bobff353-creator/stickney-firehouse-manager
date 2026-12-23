@@ -8,17 +8,20 @@ import {
   type RequestSettings,
 } from "../lib/request-alerts";
 function Toggles({
+  routed,
   value,
   update,
   disabled = false,
   canText = true,
 }: {
+  routed: boolean;
   value: RequestOptions;
   update: (v: RequestOptions) => void;
   disabled?: boolean;
   canText?: boolean;
 }) {
-  const newTypes = requestKinds.slice(0, 5);
+  const visible = (k: RequestKind) => !routed || !["Trade", "Giveaway", "approved", "reply"].includes(k);
+  const newTypes = requestKinds.slice(0, 5).filter(visible);
   function row(k: RequestKind | "all") {
     const label = k === "all" ? "All new requests" : requestLabels[k];
     const keys = k === "all" ? newTypes : [k];
@@ -70,7 +73,7 @@ function Toggles({
         <b>Push</b>
         <b>Text</b>
       </div>
-      {requestKinds.slice(5, -1).map(row)}
+      {requestKinds.slice(5, -1).filter(visible).map(row)}
       <div className="raRow raHead">
         <b>Starting soon</b>
         <b>Push</b>
@@ -88,9 +91,11 @@ function Toggles({
 
 const url = "/api/shift-board/request-alerts";
 export function RequestAlertEditor({
+  routed = false,
   mark,
   close,
 }: {
+  routed?: boolean;
   mark: (dirty: boolean) => void;
   close: () => void;
 }) {
@@ -198,7 +203,9 @@ export function RequestAlertEditor({
         </small>
         {loaded.last && <small>Last attempt · {loaded.last}</small>}
       </div>
+      {routed && <p>Trades and giveaways follow Immediate shift alerts. These personal settings cover other requests.</p>}
       <Toggles
+        routed={routed}
         value={draft}
         disabled={busy}
         canText={canText}

@@ -145,7 +145,7 @@ export function evaluate(b: Board, c: StudioCmd, user: Viewer, now: string) {
   return r;
 }
 export function project(b: Board, user: Viewer, now: string): Board {
-  if (user.admin) return b;
+  if (user.admin) return { ...b, shiftEvents: undefined };
   const id = user.id,
     own = b.people.find((x) => x.id === id);
   if (!own) throw new Denied();
@@ -213,6 +213,7 @@ export function project(b: Board, user: Viewer, now: string): Board {
     smartViews,
     smartOffers: b.smartOffers,
     openingOptions: b.openingOptions,
+    immediate: b.immediate,
     notice: { ...b.notice, confirmed: { [id]: b.notice.confirmed[id] } },
     rules: b.rules,
     requirePush: !!b.requirePush,
@@ -243,7 +244,7 @@ export function project(b: Board, user: Viewer, now: string): Board {
           source: undefined,
           key: undefined,
         })),
-    tickets,
+    tickets: tickets.map(t => ({ ...t, excluded: undefined, reopenedAs: undefined })),
     availability: locked
       ? []
       : b.availability.filter((a) => a.employeeId === id),

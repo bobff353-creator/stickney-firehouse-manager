@@ -21,7 +21,8 @@ import {
   type Snapshot,
 } from "../../scheduling/store";
 import { requestEvents } from "../../scheduling/request-events";
-import { queueRequestAlerts } from "../../scheduling/request-delivery";
+import { queueRequestAlerts, queueShiftEvents } from "../../scheduling/request-delivery";
+import { inbox, shiftEvents } from "../../scheduling/shift-events";
 import { scheduleRequestAlerts } from "../../scheduling/request-worker";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -70,6 +71,11 @@ async function handle(request: Request) {
   if (!admin && !viewer.id) throw new Denied();
   const query = new URL(request.url).searchParams;
   const now = todayTime();
+  if (!post && query.has("checkVersion")) {
+    const current = await db.prepare("select value from system_meta where key=?")
+      .bind("shift-board:" + departmentId).first<{value:string}>();
+    return json({ version: Number(current?.value || 0) });
+  }
   if (!post && query.has("archive")) {
     if (!admin) throw new Denied();
     const date = query.get("archive") || "";
@@ -88,7 +94,8 @@ async function handle(request: Request) {
     const v = Number(query.get("v"));
     if (!Number.isSafeInteger(v) || v < 0)
       return fail("Invalid revision.", 422);
-    return json({ ...(await snapshot(db, v)), now, viewer });
+    const saved = await snapshot(db, v);
+    return json({ ...saved, board: project(saved.board, viewer, now), now, viewer });
   }
   const parsed = post
     ? schema.safeParse(await request.json().catch(() => null))
@@ -108,6 +115,7 @@ async function handle(request: Request) {
   const render = (x: Snapshot, stamp: string) =>
     json({
       board: project(x.board, viewer, now),
+      inbox: inbox(x.board, viewer.id, viewer.admin, now),
       now,
       viewer,
       stamp,
@@ -168,17 +176,24 @@ async function handle(request: Request) {
     },
     ...view.log,
   ].slice(0, 100);
+  const notifications = shiftEvents(view.board, board, now, version);
+  if (notifications.length) {
+    board.shiftEvents = [...notifications, ...(board.shiftEvents || [])]
+      .filter(event => board.seats.some(s => s.id === event.seat && s.date >= now.slice(0, 10)));
+  }
   const next = { board, version, log, nonce: body.nonce };
   const writes = planWrites(db, view, next, viewer.id || email, cmd.action);
   const at = Date.now();
   const events = requestEvents(view.board, board, at);
   if (events.length) writes.push(queueRequestAlerts(db, events, version, at));
+  if (notifications.length) writes.push(queueShiftEvents(db, notifications, version, at));
   await db.batch(writes);
-  if (events.length) scheduleRequestAlerts();
+  if (events.length || notifications.length) scheduleRequestAlerts();
   const updated = await loadStore(db);
   if (updated.version !== version)
     return json({
       board: project(updated.board, viewer, now),
+      inbox: inbox(updated.board, viewer.id, viewer.admin, now),
       version: updated.version,
       log: admin ? updated.log : [],
       stamp: updated.stamp,

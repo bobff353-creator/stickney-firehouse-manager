@@ -67,6 +67,7 @@ import {
   Menu,
 } from "lucide-react";
 import { requestDeadline } from "../lib/request-dates";
+import { immediateKinds, immediateRules, type InboxItem } from "../lib/immediate";
 import { RequestAlertEditor } from "./request-alerts";
 import { AlertCenter, AlertEditor, ReminderList } from "./alerts";
 import {
@@ -114,6 +115,7 @@ import { OT_CRITERIA } from "../lib/station-scheduler-logic";
 import { expandAvailabilityDates } from "../lib/availability-repeat";
 
 type State = {
+  inbox?: InboxItem[];
   viewer: Viewer;
   stamp: string;
   board: Board;
@@ -362,6 +364,7 @@ function Workspace({ initial }: { initial: State }) {
     Number.isFinite(Date.parse(preferredDate)) &&
     plus(preferredDate, 0) === preferredDate;
   const task = params.get("adminTask") || "";
+  const personalLink = task === "myRequests" || task === "myAwards";
   const target: Record<string, Section> = {
     patterns: "Shift Builder",
     shiftTypes: "Shift Builder",
@@ -381,7 +384,7 @@ function Workspace({ initial }: { initial: State }) {
     [now, tick] = useState(initial.now),
     [day, pick] = useState(hasDate ? preferredDate : initial.now.slice(0, 10)),
     [page, show] = useState<Page>(
-      !initial.viewer.admin
+      !initial.viewer.admin || personalLink
         ? "My schedule"
         : destination
           ? "Setup"
@@ -402,8 +405,9 @@ function Workspace({ initial }: { initial: State }) {
     [tour, filterTour] = useState(""),
     [search, query] = useState(""),
     member = state.viewer.id,
-    [list, group] = useState("Pending"),
-    [admin, manage] = useState(initial.viewer.admin);
+    [list, group] = useState(task === "myRequests" ? "All" : "Pending"),
+    [focusTicket, focusRequest] = useState(params.get("shiftRequest") || ""),
+    [admin, manage] = useState(initial.viewer.admin && !personalLink);
   const [dark, theme] = useState<boolean>(),
     [edit, setEdit] = useState<Editor>(),
     [review, preview] = useState<Review>(),
@@ -457,8 +461,40 @@ function Workspace({ initial }: { initial: State }) {
   useEffect(() => {
     if (review || error) dialog.current?.scrollTo({ top: 0 });
   }, [review, error]);
+  // Update idle screens only. An editor must retain the revision it opened on.
+  useEffect(() => {
+    if (modal || dirty || busy || stale || error || !state.board.immediate?.enabled) return;
+    let disposed = false, checking = false;
+    async function refreshAlerts() {
+      if (document.hidden || checking || guard.current) return;
+      checking = true;
+      try {
+        const response = await fetch("/api/shift-board?checkVersion", { cache: "no-store" });
+        if (!response.ok || disposed || (await response.json()).version <= state.version) return;
+        const latest = await load();
+        if (disposed || guard.current || latest.viewer.id !== state.viewer.id ||
+            latest.viewer.admin !== state.viewer.admin || latest.viewer.setup !== state.viewer.setup) return;
+        set(current => current === state && latest.version > current.version ? latest : current);
+      } catch {
+        // A temporary connection failure leaves the last saved view intact.
+      } finally { checking = false; }
+    }
+    function wake(e: MessageEvent) {
+      if (e.data?.type === "firehouse:records-changed") void refreshAlerts();
+    }
+    const timer = setInterval(refreshAlerts, 20000);
+    document.addEventListener("visibilitychange", refreshAlerts);
+    navigator.serviceWorker?.addEventListener("message", wake);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshAlerts);
+      navigator.serviceWorker?.removeEventListener("message", wake);
+    };
+  }, [state, modal, dirty, busy, stale, error]);
   useUnsavedWork(dirty || !!review, busy);
   function go(p: Page, s?: Section) {
+    focusRequest("");
     roleSet("");
     show(p);
     if (p === "My schedule") tab("Home");
@@ -1036,6 +1072,8 @@ function Workspace({ initial }: { initial: State }) {
               : list === t.kind),
       )
       .reverse();
+    const index = items.findIndex(t => t.id === focusTicket);
+    if (index > 0) items.unshift(...items.splice(index, 1));
     return (
       <div className="stack">
         <div className="row">
@@ -1378,7 +1416,8 @@ function Workspace({ initial }: { initial: State }) {
     </div>
   );
 
-  const [personalTab, tab] = useState(hasDate ? "Calendar" : "Home");
+  const [personalTab, tab] = useState(task === "myRequests" ? "Requests" :
+    task === "myAwards" ? "Upcoming" : hasDate ? "Calendar" : "Home");
   useEffect(() => {
     if (page === "My schedule" && personalTab === "Calendar" && day === expandedDay)
       detailHeading.current?.scrollIntoView({ block: "nearest" });
@@ -1442,7 +1481,7 @@ function Workspace({ initial }: { initial: State }) {
   );
   function setupSwitch(
     name: string,
-    cmd: Extract<Cmd, { action: "smartOffers" | "openingOptions" }>,
+    cmd: Extract<Cmd, { action: "smartOffers" | "openingOptions" | "immediate" }>,
     description: string,
   ) {
     return (
@@ -1733,6 +1772,33 @@ function Workspace({ initial }: { initial: State }) {
                 </button>
               </div>
             </>
+          )}
+          {section === "Reminders" && (
+            <section className="panel pad stack">
+              <h2>Immediate shift alerts</h2>
+              {setupSwitch("Immediate shift alerts",
+                { action: "immediate", kind: "enabled", enabled: !b.immediate?.enabled },
+                "Show new alerts in Schedule and send push to enabled devices. No email or text. Switching off stops new alerts.")}
+              {b.immediate?.enabled && (
+                <>
+                  {immediateKinds.map(kind => (
+                    <div className="stack" key={kind}>
+                      {kind === "tradeInvite" && <h3>Trades</h3>}
+                      {kind === "giveawayInvite" && <h3>Giveaways</h3>}
+                      {setupSwitch(immediateRules[kind][0],
+                        { action: "immediate", kind, enabled: b.immediate?.[kind] === false },
+                        immediateRules[kind][1])}
+                    </div>
+                  ))}
+                  <small>Review alerts follow Setup → Approvals. Automatic approvals skip review.</small>
+                  <button onClick={() => select("Approvals")}>Review approval rules</button>
+                </>
+              )}
+              <h3>After a denial</h3>
+              {setupSwitch("Keep public giveaways open",
+                { action: "immediate", kind: "reopen", enabled: !b.immediate?.reopen },
+                "Offer the shift to other eligible members until nobody remains. The denied member can’t accept again. Private offers always close. This rule works even when alerts are off.")}
+            </section>
           )}
           {section === "Reminders" && (
             <button
@@ -2087,6 +2153,27 @@ function Workspace({ initial }: { initial: State }) {
           <div role="status" className="ok">
             {notice}
           </div>
+        )}
+        {!!state.inbox?.length && (
+          <details className="panel pad" key={page + personalTab + admin}>
+            <summary aria-live="polite">Shift alerts ({state.inbox.length}) · {state.inbox[0].title}</summary>
+            <div className="stack">
+              {state.inbox.map(item => (
+                <button key={item.id} className="action" disabled={busy || dirty}
+                  onClick={() => {
+                    manage(item.admin);
+                    go(item.admin ? "Requests" : "My schedule");
+                    if (!item.admin) tab(item.kind === "award" ? "Upcoming" : "Requests");
+                    group(item.admin ? "Pending" : "All");
+                    focusRequest(item.ticket || "");
+                    if (item.ticket) requestAnimationFrame(() => document.querySelector('[aria-label="Request filter"]')?.scrollIntoView({block:"center"}));
+                  }}>
+                  <span>{item.title}<small>{item.detail}</small></span>
+                  <ChevronRight />
+                </button>
+              ))}
+            </div>
+          </details>
         )}
         {busy && <p role="status">Checking the saved schedule…</p>}
         {!modal && (error || stale) && (
@@ -3261,7 +3348,7 @@ function EditorForm({
   if (e.kind === "approvals") return <ApprovalEditor {...plannerProps} />;
   if (e.kind === "leaveOptions") return <LeaveOptions {...plannerProps} />;
   if (e.kind === "requestAlerts")
-    return <RequestAlertEditor mark={mark} close={close} />;
+    return <RequestAlertEditor routed={!!b.immediate} mark={mark} close={close} />;
   if (e.kind === "alert") return <AlertEditor {...plannerProps} id={id} />;
   if (e.kind === "month") return <MonthSetup {...plannerProps} />;
   if (e.kind === "plan") return <RuleEditor {...plannerProps} />;

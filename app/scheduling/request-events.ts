@@ -48,6 +48,9 @@ export function requestEvents(before: Board, after: Board, now: number) {
     });
   }
   for (const t of after.tickets) {
+    // Once department routing is configured, never broadcast private offers,
+    // intermediate negotiations or decisions to the legacy admin subscriber list.
+    if (after.immediate && (t.kind === "Trade" || t.kind === "Giveaway")) continue;
     const prev = tickets.get(t.id);
     if (
       prev?.state === t.state &&

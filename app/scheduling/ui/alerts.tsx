@@ -78,8 +78,7 @@ export function AlertCenter({
         <p>
           Choose a category to set the message, timing and delivery options.
           Members see due dates in My schedule. Blocking takes effect when saved.
-          Delivery is preview only. Use My request alerts above for
-          admin notifications. Members can see reminders in My schedule.
+          Scheduled delivery is preview only. Immediate shift alerts and My request alerts are separate.
         </p>
         <div className="limitRow stack">
           <div className="row between">

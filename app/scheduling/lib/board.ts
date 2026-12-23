@@ -1,3 +1,4 @@
+import { immediateKinds, immediateRules, type ImmediateKind, type ImmediatePolicy, type ShiftEvent } from "./immediate.ts";
 import { dateSummary, nextDates, requestDeadline } from "./request-dates.ts";
 import { validReminderTiming } from "./scheduler-reminders.ts";
 import {
@@ -245,6 +246,11 @@ export function leaveReviewers(b: Board, member = "") {
 }
 const range = { from: date, to: date };
 export const command = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("immediate"),
+    kind: z.enum(["enabled", "reopen", ...immediateKinds] as ["enabled", "reopen", ...ImmediateKind[]]),
+    enabled: z.boolean(),
+  }),
   z.object({ action: z.literal("openingOptions"), kind: z.enum(openingKinds), enabled: z.boolean() }),
   z.object({ action: z.literal("openingAvailability"), member: id, seat: id }),
   z.object({ action: z.literal("smartOffers"), kind: z.enum(offerKinds), enabled: z.boolean() }),
@@ -386,6 +392,8 @@ export type Ticket = {
   decided?: string;
   by?: string;
   direct?: boolean;
+  excluded?: string[];
+  reopenedAs?: string;
   smart?: boolean;
   moves?: CrewMove[];
   accepted?: { id: string; at: string }[];
@@ -393,6 +401,8 @@ export type Ticket = {
   approval?: { mode: "automatic" | "manual"; reviewer: string; at: string };
 };
 export type Board = {
+  immediate?: ImmediatePolicy;
+  shiftEvents?: ShiftEvent[];
   employmentEnds?: Record<string, string>;
   // Server-computed choices for a member without exposing anyone else’s availability.
   smartCounts?: Record<string, number>;
@@ -710,6 +720,7 @@ export function canSeeTrade(b: Board, t: Ticket, id: string, now: string) {
   if (
     !isOffer(t.kind) ||
     t.state !== "Offered" ||
+    t.excluded?.includes(id) ||
     t.member === id ||
     (t.partner && t.partner !== id)
   )
@@ -1045,6 +1056,24 @@ export function apply(original: Board, input: Cmd, now: string) {
       check(i !== -1, "Refresh and try again.");
       items[i] = value;
     }
+  }
+  if (c.action === "immediate") {
+    b.immediate = { ...b.immediate, [c.kind]: c.enabled };
+    const name = c.kind === "enabled" ? "Immediate shift alerts"
+      : c.kind === "reopen" ? "Keep public giveaways open after denial"
+      : immediateRules[c.kind][0];
+    changes.push(name + (c.enabled ? " · On" : " · Off"));
+    if (c.kind === "enabled") {
+      changes.push(c.enabled
+        ? "New awards, trades and giveaways use the selected in-app alerts and push on enabled devices. No past alerts will be sent."
+        : "Stop new immediate alerts. Approval requirements and existing offers stay in place.");
+      if (c.enabled && !original.immediate)
+        changes.push("Keep public giveaways open for other eligible members after a denial. Private offers close.");
+      if (c.enabled && offerKinds.some((k) => groupFor(b, k).automatic))
+        warnings.push("Automatic approvals are on. Only requests that still require a reviewer trigger review alerts.");
+    } else if (c.kind !== "reopen") changes.push(immediateRules[c.kind][1]);
+    if (b.immediate.reopen === undefined && c.kind === "enabled" && c.enabled)
+      b.immediate.reopen = true;
   }
   if (c.action === "openingOptions") {
     b.openingOptions = { ...b.openingOptions, [c.kind]: c.enabled };
@@ -2729,7 +2758,7 @@ export function apply(original: Board, input: Cmd, now: string) {
       );
       if (isOffer(t.kind)) {
         check(
-          t.member !== c.as && (!t.partner || t.partner === c.as),
+          t.member !== c.as && !t.excluded?.includes(c.as) && (!t.partner || t.partner === c.as),
           "Choose the offered member.",
         );
         if (c.decision === "Pass")
@@ -2774,8 +2803,29 @@ export function apply(original: Board, input: Cmd, now: string) {
           : "Only an authorized reviewer can decide.",
       );
       check(t.kind !== "Interest", "Interest alone cannot be awarded.");
-      if (c.decision === "Deny") t.state = "Denied";
-      else {
+      if (c.decision === "Deny") {
+        t.state = "Denied";
+        if (t.kind === "Giveaway" && t.partner) {
+          // Keep the decision on the original ticket. A new round cannot inherit
+          // an acceptance, proposed crew moves, or the identity of a denied member.
+          if (b.immediate?.reopen && t.direct === false && s && s.member === t.member && future(s, now)) {
+            const again: Ticket = {
+              id: next(b), kind: "Giveaway", member: t.member, partner: "",
+              seat: s.id, other: "", dates: [s.date], note: t.note,
+              description: shift(s), state: "Offered", created: now,
+              direct: false, smart: smartEnabled(b, t),
+              excluded: [...new Set([...(t.excluded || []), t.partner])],
+            };
+            if (b.people.some((p) => canSeeTrade(b, again, p.id, now))) {
+              t.reopenedAs = again.id;
+              b.tickets.push(again);
+            }
+          }
+          changes.push(t.reopenedAs
+            ? "Keep this giveaway open for other eligible members. Only the denied member receives the decision if alerts are on."
+            : "Close this giveaway. Both members receive the decision if alerts are on. The assignment stays unchanged.");
+        }
+      } else {
         check(t.state === "Pending", "Wait for the member to accept.");
         t.state = "Approved";
         if (t.kind === "Leave") {

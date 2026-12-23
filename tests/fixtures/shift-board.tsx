@@ -29,6 +29,7 @@ import {
   roles,
 } from "../../app/scheduling/lib/board";
 import { blankAlert } from "../../app/scheduling/lib/alerts";
+import { inbox, shiftEvents } from "../../app/scheduling/shift-events";
 import { studioApply } from "../../app/scheduling/lib/studio";
 const now = todayTime(),
   date = plus(now.slice(0, 10), 1);
@@ -132,10 +133,13 @@ if (new URLSearchParams(location.search).has("smartOffer")) {
     p.actingOfficerEligible = i === 2;
     p.driverStatus = i === 3 ? "Cleared" : i === 4 ? "Ambulance only" : "Not cleared";
   }
+  board.immediate = { enabled: true, reopen: true };
+  const before = board;
   board = studioApply(board, {
     action: "request", kind: "Giveaway", member: "test1", seat: "seat0",
     dates: [], other: "", partner: "", note: "", type: "Giveaway",
   }, now).board;
+  board.shiftEvents = shiftEvents(before,board,now,1);
 }
 let version = 0;
 let choices = { push: [], text: [] };
@@ -168,6 +172,7 @@ window.fetch = async (url, init) => {
   return Response.json({
     board,
     now,
+    inbox: inbox(board,"test0",admin,now),
     viewer: { id: "test0", admin, setup: admin },
     log: [],
     nonce: data.nonce,

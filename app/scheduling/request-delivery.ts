@@ -3,7 +3,9 @@ import { createHash, randomUUID } from "node:crypto";
 import type { PostgresD1Adapter as Db } from "../../db/postgres-adapter";
 import { departmentId } from "./push-policy";
 import { loadStore } from "./store";
-import { textOptIn } from "./lib/board";
+import { textOptIn, todayTime } from "./lib/board";
+import { enabledFor, type ShiftEvent } from "./lib/immediate";
+import { visibleEvent } from "./shift-events";
 import { messageFor, type Activity } from "./request-events";
 import {
   emptyOptions,
@@ -188,6 +190,14 @@ export function queueRequestAlerts(
     .bind(key, now, JSON.stringify([...groups.values()]), pref + "%");
 }
 
+// Only persist event references. The worker derives recipients from verified
+// personnel links, current permissions, and the event audience at save time.
+export function queueShiftEvents(db: Db, events: ShiftEvent[], version: number, at: number) {
+  return db.prepare("insert into system_meta(key,value) values(?,?)")
+    .bind(queue + String(version).padStart(12, "0") + ":immediate",
+      JSON.stringify({ at, ids: events.map(e => e.id) })).expectChanges(1);
+}
+
 type Providers = {
   push: typeof deliverSchedulerPush;
   text: typeof sendText;
@@ -203,7 +213,62 @@ const providers: Providers = {
 };
 type Subscription = { endpoint: string; p256dh: string; auth: string };
 type Job = { key: string; value: string };
+async function deliverShiftEvents(db: Db, job: Job, sender: Providers) {
+  const data = JSON.parse(job.value) as { at: number; ids: string[] };
+  const claim = async () => (await db.prepare("delete from system_meta where key=? and value=?")
+    .bind(job.key, job.value).run()).meta.changes === 1;
+  if (!sender.configured().push || Date.now() - data.at >= 1800000) {
+    await claim();
+    return;
+  }
+  const { board } = await loadStore(db);
+  const ids = new Set(data.ids);
+  const events = board.shiftEvents?.filter(e => ids.has(e.id) && enabledFor(board.immediate,e.kind));
+  if (!events?.length) {
+    await claim();
+    return;
+  }
+  const devices = await db.prepare(`with accounts as (
+    select a->>'id' as uid, a->>'employeeId' as member
+    from jsonb_array_elements(employee_account_setup()->'accounts') a
+    where (a->>'verified')::boolean and (a->>'activated')::boolean
+  )
+  select s.endpoint,s.p256dh,s.auth,accounts.member,
+    scheduler_push_permission(s.user_id,'scheduling.manage') as admin
+  from push_subscriptions s join accounts on accounts.uid=s.user_id
+  where s.active=1 and s.department_id=?
+    and (scheduler_push_permission(s.user_id,'scheduling.view')
+      or scheduler_push_permission(s.user_id,'scheduling.manage'))`)
+    .bind(departmentId).all<Subscription & {member:string;admin:boolean}>();
+  const now = todayTime();
+  // Claim once per saved revision, even when two workers see the same job.
+  if (!await claim()) return;
+  const results = await Promise.allSettled(devices.results.map(async device => {
+    const person = board.people.find(p => p.id === device.member);
+    if ((!person?.active && !(device.admin && !device.member)) ||
+        (!board.requirePush && !person?.push)) return;
+    const alerts = events.flatMap(e => {
+      const item = visibleEvent(board,e,device.member || "",device.admin,now);
+      return item ? [item] : [];
+    });
+    if (!alerts.length) return;
+    const first = alerts[0];
+    const eventId = randomUUID();
+    const { endpoint, p256dh, auth } = device;
+    await sender.push({ endpoint, p256dh, auth }, {
+      eventId, kind: "scheduler", tag: "shift-" + first.id,
+      title: alerts.length > 1 ? alerts.length + " schedule updates" : first.title,
+      body: first.detail + (alerts.length > 1 ? " and more" : "") + ". Open Schedule for details.",
+      url: "/?display=portal&page=scheduling&adminTask=" +
+        (first.admin ? "requests" : first.kind === "award" ? "myAwards" : "myRequests") +
+        (first.ticket ? "&shiftRequest=" + encodeURIComponent(first.ticket) : ""),
+    }, 900);
+  }));
+  if (results.some(r => r.status === "rejected")) throw Error("Some push deliveries were not confirmed");
+}
+
 async function deliver(db: Db, job: Job, sender: Providers) {
+  if (job.key.endsWith(":immediate")) return deliverShiftEvents(db,job,sender);
   const id = job.key.slice(-36);
   const data = JSON.parse(job.value) as {
     version: string;
