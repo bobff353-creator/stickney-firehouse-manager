@@ -118,7 +118,65 @@ test("both engine orders, authorized saves, existing snapshots, rig-specific air
   assert.equal((await record({...response, pressures:["4500","4300"],notes:"Second bottle low"})).rows[0].result, "failed");
   assert.match(drugErrors(schema, {...response,bottleNumbers:["A_01"]}, "2026-12-07").join(" "), /Bottle number/);
   assert.match(drugIssues(schema, {...response,pressures:["4500","4300"]}, "2026-12-07").join(" "), /4300 PSI/);
+  await verifyFirstOutMeters(pg, start, swap);
 });
+
+async function verifyFirstOutMeters(pg, start, swap) {
+  const truck = id(201);
+  const form = JSON.stringify({version:1,title:"Weekly meter inspection",source:"Aladtec Meter Weekly Inspection · Form 458",instructions:"Test"});
+  const setup = migration("20261030165652_weekly_meter_checks");
+  await pg.exec(`
+    RESET ROLE;
+    ALTER TABLE inventory_equipment ADD COLUMN updated_at timestamptz, ADD COLUMN meter_template_version int DEFAULT 0;
+    CREATE TABLE inventory_deficiency_photos(id uuid,department_id uuid,check_item_id uuid,apparatus_id uuid);
+    INSERT INTO inventory_apparatus_profiles VALUES ('${truck}','${dept}','1204','Truck');
+    INSERT INTO department_apparatus VALUES ('${truck}','${dept}','in_service');
+    INSERT INTO inventory_compartments(department_id,apparatus_id,label) VALUES ('${dept}','${truck}','Cab');
+    ${setup.slice(setup.indexOf("ALTER TABLE public.inventory_check_items"),setup.indexOf("CREATE FUNCTION public.inventory_save_meter_atomic"))}
+    INSERT INTO inventory_equipment(id,department_id,apparatus_id,compartment_id,name,source_key,check_types,meter_template,meter_template_version)
+    SELECT m.equipment::uuid,c.department_id,c.apparatus_id,c.id,'5 gas meter (fully charged)',m.source,
+      CASE WHEN m.installed THEN ARRAY['inventory','weekly'] ELSE ARRAY['inventory'] END,
+      CASE WHEN m.installed THEN '${form}' END, m.installed::int
+    FROM inventory_compartments c JOIN (VALUES
+      ('${engineA}','73f50dda-16c8-469b-869c-70079b3ea35b','form-248-022',false),
+      ('${engineB}','141b52d1-4596-4cbc-a0a2-9d8df49769a1','frontline-251-023',true),
+      ('${truck}','a7a753cb-6783-40b3-8666-84bc6665ffaa','form-439-023',true),
+      ('${other}','${id(202)}','form-248-022',false)
+    ) m(rig,equipment,source,installed) ON m.rig::uuid=c.apparatus_id WHERE c.label='Cab';
+  `);
+  const rule = migration("20261223170000_inventory_first_out_meter");
+  const snapshot = async () => (await pg.query("SELECT * FROM inventory_check_items ORDER BY id")).rows;
+  const original = await snapshot();
+  await pg.exec("UPDATE inventory_equipment SET meter_template_version=2 WHERE source_key='form-248-022' AND department_id='"+dept+"'");
+  await assert.rejects(pg.exec(rule),/changed 1201/);
+  await pg.exec("UPDATE inventory_equipment SET meter_template_version=0 WHERE source_key='form-248-022' AND department_id='"+dept+"'");
+  await pg.exec(rule);
+  assert.deepEqual(await snapshot(), original);
+  assert.deepEqual((await pg.query("SELECT check_types,meter_template FROM inventory_equipment WHERE department_id=$1 AND source_key='form-248-022'",[other])).rows,
+    [{check_types:["inventory"],meter_template:null}]);
+  await pg.exec("SET ROLE authenticated");
+  const open = async (rig,type="weekly") => (await start(rig,type)).rows[0].opened.checkId;
+  const meters = async check => (await pg.query("SELECT meter_template,result FROM inventory_check_items WHERE check_id=$1 AND meter_template IS NOT NULL",[check])).rows;
+  const finish = () => pg.query("UPDATE inventory_checks SET status='completed' WHERE department_id=$1 AND check_type='weekly'",[dept]);
+  const one = [{meter_template:form,result:"pending"}];
+  await finish();
+  const prior = await open(engineB);
+  assert.deepEqual(await meters(prior),one);
+  assert.deepEqual(await meters(await open(engineA)),[]);
+  assert.deepEqual(await meters(await open(truck)),one);
+  await swap("1201",2);
+  assert.equal(await open(engineB),prior);
+  assert.deepEqual(await meters(prior),one);
+  await finish();
+  assert.deepEqual(await meters(await open(engineB)),[]);
+  assert.deepEqual(await meters(await open(engineA)),one);
+  assert.deepEqual(await meters(await open(truck)),one);
+  for (const rig of [engineA,engineB,truck]) {
+    const inventory = await open(rig,"inventory");
+    assert.deepEqual(await meters(inventory),[]);
+    assert.equal((await pg.query("SELECT 1 FROM inventory_check_items i JOIN inventory_equipment e ON i.equipment_id=e.id WHERE i.check_id=$1 AND e.meter_template IS NOT NULL",[inventory])).rows.length,1);
+  }
+}
 
 test("the weekly role filter leaves other check types alone", () => {
   const role = engineWeeklyRole("1201", {first_out:"1203",revision:1});
