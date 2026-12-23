@@ -24,6 +24,7 @@ export function airAssetInput(input: unknown): Record<string, string | number | 
 }
 
 export function airSaveError(error: { code?: string; message?: string }) {
+  if (error.code === "23505" && error.message?.includes("inventory_air_asset_number")) return { status: 409, error: "That number is already registered for this equipment type. Check existing and retired records." };
   if (error.code === "23505") return { status: 409, error: "That ID, barcode, or checklist position is already assigned. Choose a different one." };
   if (error.code === "PT409" || error.code === "40001") return { status: 409, error: "This record changed on another screen. Reopen it before saving." };
   if (error.code === "42501") return { status: 403, error: "Your current Inventory permission does not allow this change." };

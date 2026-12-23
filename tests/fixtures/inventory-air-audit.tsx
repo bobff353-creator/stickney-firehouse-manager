@@ -68,7 +68,7 @@ window.fetch=async(input,init)=>{
   if(body.action==='save_air_asset'){
    if(!admin)return Response.json({error:'Setup permission required'},{status:403});
    const asset=airAssetInput(body.asset),target=data.equipment.find((item)=>item.id===body.id);
-   if(data.equipment.some((item)=>item.id!==body.id && String(item.asset_number ?? "").toLowerCase()===String(asset.asset_number).toLowerCase()))return Response.json({error:'That ID is already assigned.'},{status:409});
+   if(data.equipment.some((item)=>item.id!==body.id && item.scba_asset_kind===asset.scba_asset_kind && String(item.asset_number ?? "").toLowerCase()===String(asset.asset_number).toLowerCase()))return Response.json({error:'That ID is already assigned.'},{status:409});
    if(target && body.expectedUpdatedAt!==target.updated_at)return Response.json({error:'This record changed on another screen. Reopen it before saving.'},{status:409});
    const place=data.compartments.find((item)=>item.id===asset.compartment_id);
    const saved={...pack,...asset,id:body.id,apparatus_id:place!.apparatus_id,compartment_label:place!.label,updated_at:new Date().toISOString()};

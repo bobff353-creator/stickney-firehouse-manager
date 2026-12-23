@@ -908,7 +908,7 @@ export default function InventoryOperations({
       }
       const scbaTemplate = data.scbaTemplates.find((item) => value(item, "apparatus_id") === selectedApparatusId && item.active !== false);
       const configuredItems = initialCheckType === "air_pack"
-        ? airCheckLines(scbaTemplate, data.equipment, selectedApparatusId).length
+        ? airCheckLines(scbaTemplate, data.equipment, selectedApparatusId, engineWeeklyRole(requestedApparatus?.name, data.engineRoles)).length
         : data.equipment.filter((item) => (
           value(item, "apparatus_id") === selectedApparatusId
           && Array.isArray(item.check_types)
@@ -1525,7 +1525,7 @@ export default function InventoryOperations({
   const configuredItemsFor = (checkType: string) => {
     if (checkType === "air_pack") {
       const template = data.scbaTemplates.find((item) => value(item, "apparatus_id") === selectedApparatusId && item.active !== false);
-      return airCheckLines(template, data.equipment, selectedApparatusId).length;
+      return airCheckLines(template, data.equipment, selectedApparatusId, engineWeeklyRole(selectedApparatus?.name, data.engineRoles)).length;
     }
     return selectedEquipment.filter(item => matchesWeeklyRole(item, checkType, engineWeeklyRole(selectedApparatus?.name, data.engineRoles))
       && equipmentDueForCheck(item, checkType, today)).length;
@@ -1633,6 +1633,7 @@ export default function InventoryOperations({
     data.scbaTemplates.find(template => template.apparatus_id === dueRigId && template.active !== false),
     data.equipment,
     dueRigId,
+    engineWeeklyRole(dueRig.name, roles),
   ) : [];
   const todayReports = dueRig && !showAllChecks ? rigReportsSavedToday(data.checks, dueRigId, today) : [];
   const nextRigJob = !showAllChecks && canCheck && rigWork
@@ -2261,7 +2262,7 @@ export default function InventoryOperations({
           rows={inspectionTypes.map(([id, name]) => {
             const windows = data.inspectionSchedules.filter(row => row.apparatus_id === selectedApparatusId && row.check_type === id);
             const items = id === "air_pack" ? (selectedScbaTemplate && selectedScbaTemplate.active !== false
-              ? airCheckLines(selectedScbaTemplate, data.equipment, selectedApparatusId).length : 0)
+              ? airCheckLines(selectedScbaTemplate, data.equipment, selectedApparatusId, engineWeeklyRole(selectedApparatus?.name, roles)).length : 0)
               : inventoryPreviewItems(selectedEquipment.filter(item => matchesWeeklyRole(item, id, engineWeeklyRole(selectedApparatus.name, roles))), data.compartments, selectedApparatusId, id).length;
             return { id, name, items, activeWindows: windows.filter(row => row.active !== false).length, savedWindows: windows.length };
           })}
@@ -2288,7 +2289,7 @@ export default function InventoryOperations({
         </section>}
         {setupSection !== "equipment" && templateType === "weekly" && builderTask === "items" && selectedEquipment.some(item => meterTemplate(item.meter_template)) && <details className="ops-card"><summary>Gas meter checklist templates</summary>{selectedEquipment.filter(item => meterTemplate(item.meter_template)).map(item => <MeterTemplateEditor key={value(item,"id")} item={item} apparatus={value(selectedApparatus || {},"name")} onSave={saveMeterTemplate} />)}</details>}
         {builderTask === "preview" && !refreshError ? <section className="ops-card inventory-member-preview" aria-label="Read-only member checklist preview"><header><div><span>MEMBER PREVIEW · NO RECORDS CREATED</span><h2>{selectedApparatus ? value(selectedApparatus,"name") : "Apparatus"} · {formatStatus(templateType)}{templateType === "weekly" && roles && (selectedApparatus?.name === "1201" || selectedApparatus?.name === "1203") ? ` · ${roleLabel(selectedApparatus.name)}` : ""}</h2><p>Shows the saved template using the member checklist layout. Unsaved edits are not included. Result controls are disabled; this does not start or complete a check.</p></div><button type="button" onClick={() => changeBuilderTask(templateType === "air_pack" ? "scba" : "items")}>Back to editing</button></header>
-          {templateType === "air_pack" ? <div>{selectedScbaTemplate && value(selectedScbaTemplate,"apparatus_id") === selectedApparatusId && selectedScbaTemplate.active !== false ? <fieldset disabled className="inventory-preview-fieldset">{airCheckLines(selectedScbaTemplate, data.equipment, selectedApparatusId).map((entry, index) => ({ ...entry, id: `preview-air-${index}`, result: "pending" })).map(entry => <ScbaEntryEditor key={entry.id} entry={entry} busy={false} canCheck={false} onSave={async()=>false} />)}</fieldset> : <p>No saved air pack template for this apparatus.</p>}</div> : (() => { const items = inventoryPreviewItems(data.equipment.filter(item => matchesWeeklyRole(item, templateType, engineWeeklyRole(selectedApparatus?.name, roles))),data.compartments,selectedApparatusId,templateType); return items.length ? <div className="check-location-items"><InventoryGroupedChecklist items={items} equipment={data.equipment} groupJumpBag={ambulanceJumpBagChecklist(selectedApparatus?.name, templateType)} preview renderItem={item=>renderActiveItem(item,true)}/></div> : <div className="ops-empty"><strong>No items on this saved checklist.</strong><p>Add an item or change its Required check parameters.</p></div>; })()}
+          {templateType === "air_pack" ? <div>{selectedScbaTemplate && value(selectedScbaTemplate,"apparatus_id") === selectedApparatusId && selectedScbaTemplate.active !== false ? <fieldset disabled className="inventory-preview-fieldset">{airCheckLines(selectedScbaTemplate, data.equipment, selectedApparatusId, engineWeeklyRole(selectedApparatus?.name, roles)).map((entry, index) => ({ ...entry, id: `preview-air-${index}`, result: "pending" })).map(entry => <ScbaEntryEditor key={entry.id} entry={entry} busy={false} canCheck={false} onSave={async()=>false} />)}</fieldset> : <p>No saved air pack template for this apparatus.</p>}</div> : (() => { const items = inventoryPreviewItems(data.equipment.filter(item => matchesWeeklyRole(item, templateType, engineWeeklyRole(selectedApparatus?.name, roles))),data.compartments,selectedApparatusId,templateType); return items.length ? <div className="check-location-items"><InventoryGroupedChecklist items={items} equipment={data.equipment} groupJumpBag={ambulanceJumpBagChecklist(selectedApparatus?.name, templateType)} preview renderItem={item=>renderActiveItem(item,true)}/></div> : <div className="ops-empty"><strong>No items on this saved checklist.</strong><p>Add an item or change its Required check parameters.</p></div>; })()}
         </section> : null}
         <section className="ops-card location-approval-card" hidden={builderTask !== "approvals"}>
           <header><div><span>ADMIN · WRONG-LOCATION APPROVALS</span><h2>Confirm or deny reported equipment placements</h2></div><b>{pendingLocationChanges.length} pending</b></header>

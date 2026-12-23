@@ -195,6 +195,66 @@ test('invoker cannot bypass a denied RLS write and physical-asset lookup uses th
  }finally{await pg.close();}
 });
 
+test("separate pack and cylinder numbers and omit RIT only on new second-out checks", async () => {
+ const pg = await setup();
+ try {
+  const load = name => fs.readFileSync(new URL('../supabase/migrations/'+name,import.meta.url),'utf8')
+    .replaceAll('14a76771-4c24-481b-8def-e6cce005c17b',dept);
+  await pg.exec(`
+   CREATE TABLE inventory_engine_weekly_roles(department_id uuid PRIMARY KEY,first_out text);
+   INSERT INTO inventory_engine_weekly_roles VALUES('${dept}','1203');
+   ALTER TABLE inventory_scba_templates ADD COLUMN spare_bottle_labels text[], ADD COLUMN updated_at timestamptz, ADD COLUMN updated_by text;
+   ALTER TABLE inventory_equipment ADD COLUMN parent_equipment_id uuid, ADD COLUMN response_type text DEFAULT 'pass_fail';
+   ALTER TABLE inventory_checks ADD COLUMN started_at timestamptz DEFAULT now();
+   UPDATE inventory_apparatus_profiles SET name='1201' WHERE id='${rig}';
+   UPDATE inventory_apparatus_profiles SET name='1203' WHERE id='${rig2}';
+   INSERT INTO inventory_scba_templates(department_id,apparatus_id,pack_positions,include_rit,spare_bottle_count,active)
+    VALUES('${dept}','${rig2}',ARRAY['Driver'],true,0,true);
+  `);
+  await pg.exec(load('20261217034500_inventory_paired_air_checks.sql'));
+  const open = async (r=rig) => (await start(pg,r)).rows[0].result.checkId;
+  const rows = async id => (await pg.query('select * from inventory_scba_check_entries where check_id=$1 order by sort_order',[id])).rows;
+  const prior = await open(), before = await rows(prior);
+  await save(pg,pack,input({asset_number:'7'}));
+  await pg.exec(load('20261223150000_scba_numbers_and_reserve_rit.sql'));
+  assert.equal(await open(),prior);
+  assert.deepEqual(await rows(prior),before);
+  const finish = () => pg.exec("update inventory_checks set status='completed'");
+  await finish();
+  await save(pg,bottle,input({scba_asset_kind:'bottle',asset_number:'7',serial_number:null,scba_check_slot:'mounted:'+pack}));
+  for (const kind of ['pack','bottle']) {
+   await assert.rejects(save(pg,uuid(82),input({asset_number:' 7 ',scba_asset_kind:kind,serial_number:null,scba_check_slot:null})),/inventory_air_asset_number/);
+  }
+  const reserve = await rows(await open());
+  assert.equal(reserve.length,3);
+  assert.equal(reserve[0].equipment_id,pack);
+  assert.equal(reserve[0].mounted_equipment_id,bottle);
+  assert.equal((await rows(await open(rig2))).some(r=>r.section==='rit'),true);
+  await finish();
+  await save(pg,uuid(80),input({asset_number:'8',serial_number:null,scba_check_slot:'rit:pack'}));
+  await save(pg,uuid(81),input({asset_number:'8',serial_number:null,scba_asset_kind:'bottle',scba_check_slot:'rit:R.I.T. Bag'}));
+  const template=(await pg.query('select * from inventory_scba_templates where apparatus_id=$1',[rig])).rows[0];
+  const assets=(await pg.query('select * from inventory_equipment')).rows;
+  const preview=role=>airCheckLines(template,assets,rig,role).map(x=>x.label).sort();
+  const active=await open();
+  assert.deepEqual((await rows(active)).map(x=>x.label).sort(),preview('reserve'));
+  assert.equal(preview('reserve').length,3);
+  await pg.exec("update inventory_engine_weekly_roles set first_out='1201'");
+  assert.equal(await open(),active);
+  assert.equal((await rows(active)).length,3);
+  assert.equal((await rows(await open(rig2))).length,1);
+  await finish();
+  const first=await rows(await open());
+  assert.deepEqual(first.map(x=>x.label).sort(),preview('frontline'));
+  assert.equal(first.find(e=>e.equipment_id===uuid(80)).mounted_equipment_id,uuid(81));
+  await finish();
+  await pg.exec("update inventory_engine_weekly_roles set first_out=null");
+  assert.equal((await rows(await open(rig2))).length,2);
+  await pg.exec("SET fixture.allowed='no'");
+  await assert.rejects(open(),/permission required/);
+ } finally { await pg.close(); }
+});
+
 test("1204 registration is scoped, atomic and preserves old checks, pack pairings and RIT history",async()=>{
  const pg=await setup();
  try {

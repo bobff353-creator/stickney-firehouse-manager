@@ -17,9 +17,11 @@ export function airTemplateLines(template?: AirRow): AirCheckLine[] {
   return lines;
 }
 
-export function airCheckLines(template: AirRow | undefined, equipment: AirRow[], apparatusId: string): AirCheckLine[] {
-  const lines = airTemplateLines(template);
-  const assets = equipment.filter(item => item.apparatus_id === apparatusId && item.scba_asset_kind && !item.retired_at)
+export function airCheckLines(template: AirRow | undefined, equipment: AirRow[], apparatusId: string, role?: "frontline" | "reserve" | null): AirCheckLine[] {
+  const reserve = role === "reserve";
+  const lines = airTemplateLines(template).filter(line => !reserve || line.section !== "rit");
+  const assets = equipment.filter(item => item.apparatus_id === apparatusId && item.scba_asset_kind && !item.retired_at
+    && (!reserve || (item.scba_check_slot !== "rit:pack" && item.scba_check_slot !== "rit:R.I.T. Bag")))
     .sort((a, b) => String(a.asset_number).localeCompare(String(b.asset_number)));
   const ritPack = assets.find(item => item.scba_asset_kind === "pack" && item.scba_check_slot === "rit:pack");
   if (ritPack) {

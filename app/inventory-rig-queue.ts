@@ -70,7 +70,7 @@ export function rigQueue(data: QueueRecords, apparatusId: string, now = new Date
       activeId: active ? String(active.id) : "",
       pending: items.filter(row => row.result === "pending").length,
       total: items.length,
-      configured: schedule ? type === "air_pack" ? airCheckLines(airTemplate, equipment, apparatusId).length
+      configured: schedule ? type === "air_pack" ? airCheckLines(airTemplate, equipment, apparatusId, role).length
         : equipment.filter(row => matchesWeeklyRole(row, type, role) && equipmentDueForCheck(row, type, now)).length : 0,
       dueTime: String(schedule?.end_time || "").slice(0, 5),
       signOutRequired: schedule?.require_officer_signoff === true,
@@ -115,7 +115,7 @@ export function otherRigChecks(data: QueueRecords, apparatusId: string, now = ne
   const role = engineWeeklyRole(rig.name, data.engineRoles);
   return (Object.keys(rigCheckLabels) as CheckType[]).flatMap(type => {
     if (shown.has(type) || !apparatusCheckRequired(rig.status, type)) return [];
-    const configured = type === "air_pack" ? airCheckLines(template, equipment, apparatusId).length
+    const configured = type === "air_pack" ? airCheckLines(template, equipment, apparatusId, role).length
       : equipment.filter(row => matchesWeeklyRole(row, type, role) && equipmentDueForCheck(row, type, now)).length;
     return configured ? [{ type, activeId: "", pending: 0, total: 0, configured, dueTime: "", signOutRequired: false }] : [];
   });
