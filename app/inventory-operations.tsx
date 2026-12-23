@@ -36,6 +36,7 @@ import { engineWeeklyRole, equipmentDueForCheck, matchesWeeklyRole, weeklyRecurr
 import DrugCheckEditor from './inventory-drug-check';
 import {ChecklistAlerts,ItemAlerts} from "./check-alert-editor";
 import {checkAlertProblem,drugSchema,checkEntryOptions,itemCheckFields,type DrugResponse} from './inventory-drug-model';
+import FuelButtons from "./inventory-fuel-buttons";
 import { savedVehicleReading, vehicleReading, vehicleReadingNotes, vehicleReadingResult } from "./inventory-vehicle-readings";
 import { useWorkspaceViewState } from "./workspace-view-state";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
@@ -1421,11 +1422,15 @@ export default function InventoryOperations({
               }}>N/A</button>
           </div>
         </div> : observation && currentObservation ? <div className="numeric-reading-entry">
+          {observation.label === "Fuel level" ? <FuelButtons spec={observation} value={currentObservation.value}
+            disabled={Boolean(busy) || !itemCanCheck}
+            choose={level => setVehicleReadings(current => ({ ...current, [itemId]: { ...currentObservation, value: level } }))} /> : <>
           <label htmlFor={`vehicle-reading-${itemId}`}>{observation.label}{observation.unit ? ` (${observation.unit})` : ""}</label>
           {observation.instruction && <small>{observation.instruction}</small>}
           {observation.options ? <select id={`vehicle-reading-${itemId}`} value={currentObservation.value} disabled={Boolean(busy) || !itemCanCheck} onChange={event => setVehicleReadings(current => ({ ...current, [itemId]: { ...currentObservation, value: event.target.value } }))}>
             <option value="">Choose the observed level</option>{observation.options.map(option => <option key={option}>{option}</option>)}
           </select> : <input id={`vehicle-reading-${itemId}`} type="number" min="0" max={observation.max} step="any" inputMode="decimal" value={currentObservation.value} disabled={Boolean(busy) || !itemCanCheck} onChange={event => setVehicleReadings(current => ({ ...current, [itemId]: { ...currentObservation, value: event.target.value } }))} />}
+          </>}
           {observation.commentLabel && <label>{observation.commentLabel} (optional)<textarea rows={2} maxLength={180} value={currentObservation.comments} disabled={Boolean(busy) || !itemCanCheck} onChange={event => setVehicleReadings(current => ({ ...current, [itemId]: { ...currentObservation, comments: event.target.value } }))} /></label>}
           <button type="button" disabled={Boolean(busy) || !itemCanCheck || !vehicleReadingResult(observation, currentObservation.value)} onClick={async () => {
             const result = vehicleReadingResult(observation, currentObservation.value);

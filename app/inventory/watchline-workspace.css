@@ -412,3 +412,61 @@
     }
   }
 }
+
+/* Keep the gauge and its observed reading together on narrow rig checks. */
+.inventory-watchline .numeric-reading-entry .fuel-level {
+  display:grid;
+  min-width:0;
+  padding:0;
+  margin:0;
+  gap:8px;
+  border:0;
+  container-type:inline-size;
+}
+.inventory-watchline .fuel-level legend { padding:0 0 6px; font-size:15px; font-weight:800; }
+.inventory-watchline .fuel-choices {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr)) minmax(94px,1.6fr);
+  gap:6px;
+}
+.inventory-watchline .fuel-choices.fuel-low { grid-template-columns:repeat(5,minmax(0,1fr)); }
+.inventory-app-shell.inventory-portal-refresh.inventory-watchline .inventory-ops .fuel-level .fuel-choices button {
+  padding:6px 2px;
+  min-width:0;
+  font-size:15px;
+  font-weight:800;
+  text-transform:none;
+  letter-spacing:normal;
+  line-height:1.2;
+}
+.inventory-app-shell.inventory-portal-refresh.inventory-watchline .inventory-ops .fuel-level .fuel-choices button:is(:hover,:focus-visible):enabled {
+  border-color:var(--crew-icon);
+}
+.inventory-app-shell.inventory-portal-refresh.inventory-watchline .inventory-ops .fuel-level .fuel-choices button[aria-pressed=true] {
+  background:#196741;
+  border-color:#196741;
+  color:white;
+}
+.inventory-app-shell.inventory-portal-refresh.inventory-watchline .inventory-ops .fuel-level .fuel-choices .fuel-refill {
+  border-color:#b67522;
+}
+.inventory-app-shell.inventory-portal-refresh.inventory-watchline .inventory-ops .fuel-level .fuel-choices .fuel-refill:is([aria-pressed=true],[aria-expanded=true]) {
+  background:#92400e;
+  border-color:#92400e;
+  color:white;
+}
+.inventory-watchline .fuel-level .fuel-warning {
+  display:flex;
+  flex-wrap:wrap;
+  gap:2px 8px;
+  padding:9px 12px;
+  background:#fff1d6;
+  color:#723307;
+  border-left:4px solid #b35a11;
+  border-radius:6px;
+  font-size:14px;
+}
+@container (max-width:270px) {
+  .inventory-watchline .fuel-level .fuel-choices { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .inventory-watchline .fuel-level .fuel-choices.fuel-low { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}

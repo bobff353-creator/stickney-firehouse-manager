@@ -1,7 +1,7 @@
 const tankLevels = ["Full", "3/4", "1/2", "1/4", "Empty"];
 const fuelLevels = ["Full", "7/8", "3/4", "5/8", "1/2", "3/8", "1/4", "1/8"];
 
-type Reading = {
+export type Reading = {
   label: string;
   options?: string[];
   issueOptions?: string[];

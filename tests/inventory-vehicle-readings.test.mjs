@@ -41,3 +41,15 @@ test("custom spare labels preserve the slot used by registered cylinders", () =>
   ]);
   assert.equal(airTemplateLines({ ...template, spare_bottle_count: 1 })[0].label, "Spare #1");
 });
+test("fuel shortcuts preserve exact readings and rig-specific refill limits",()=>{
+ const engine = vehicleReading("ed0d02bf-5b36-4ae2-b919-748493e391be", "daily");
+ const refill = vehicleReading("35e82fda-62b1-445b-a5c2-d74dd2740bc6", "daily");
+ for (const spec of [engine,refill]) {
+   assert.deepEqual(spec.options.slice(0,3),["Full","7/8","3/4"]);
+   assert.equal(vehicleReadingResult(spec,"Under 3/4"),null);
+   for(const level of spec.options){
+     assert.equal(vehicleReadingResult(spec,level),["Full","7/8"].includes(level) || (level==="3/4" && spec===engine) ? "pass" : "failed");
+     assert.deepEqual(savedVehicleReading(spec,vehicleReadingNotes(spec,level,"Checked")),{value:level,comments:"Checked"});
+   }
+ }
+});
