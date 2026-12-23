@@ -1796,6 +1796,10 @@ function Workspace({ initial }: { initial: State }) {
           {section === "Conflicts" && (
             <ConflictList
               b={b}
+              now={now}
+              reopen={state.viewer.setup && !busy && !state.board.draft
+                ? (from, to) => stage({ action: "clearEnded", from, to })
+                : undefined}
               day={day}
               key={day.slice(0, 7)}
               open={(s) => slot(s)}

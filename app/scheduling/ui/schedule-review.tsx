@@ -1,6 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import {
+  endedAssignments,
   type Board,
   type Seat,
   monthStart,
@@ -346,7 +347,11 @@ export function ConflictList({
   b,
   day,
   open,
+  now,
+  reopen,
 }: {
+  now: string;
+  reopen?: (from: string, to: string) => void;
   b: Board;
   day: string;
   open: (s: Seat) => void;
@@ -356,6 +361,9 @@ export function ConflictList({
     [kind, filter] = useState("all");
   const ok = valid(from, to);
   const issues = ok ? reviewIssues(b, from, to, kind) : [];
+  const count = ok && reopen && (kind === "all" || kind === "invalid")
+    ? endedAssignments(b, from, to, now).length
+    : 0;
   const map = new Map(b.seats.map((s) => [s.id, s]));
   return (
     <div className="stack">
@@ -406,6 +414,16 @@ export function ConflictList({
           </small>
         )}
       </section>
+      {count > 0 && reopen && (
+        <div className="panel pad row between">
+          <strong>
+            {count} future {count === 1 ? "assignment" : "assignments"} after a last working day
+          </strong>
+          <button onClick={() => reopen(from, to)}>
+            Review seats to reopen
+          </button>
+        </div>
+      )}
       {ok && !issues.length && (
         <p className="panel pad">
           {b.seats.some((s) => s.member && s.date >= from && s.date <= to)

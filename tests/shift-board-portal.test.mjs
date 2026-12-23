@@ -619,6 +619,35 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     assert.equal(after.seats.find(s => s.id === "move").member, "b");
     assert.equal(after.seats.find(s => s.id === "offer").member, "d");
     assert.equal(after.seats.find(s => s.id === "open").member, "");
+    // Pair a saved board revision with the native employee transaction.
+    const beforeEnd = await store.loadStore(db);
+    const rotating = structuredClone(beforeEnd.board);
+    rotating.crews.push({ id:"keep-history", member:"d", pattern:"pattern", role:"Engine Driver", from:past, to:tour, every:6, linked:true },
+      { id:"cancel-later", member:"d", pattern:"pattern", role:"Engine Driver", from:tour, to:plus(tour, 60), every:6 });
+    rotating.tickets.push({id:"pending-swap",state:"Offered",kind:"Trade",seat:"move",other:"offer",partner:"d",member:"b",dates:[],description:"Swap"});
+    const rotate = {board:rotating, version:beforeEnd.version+1, log:beforeEnd.log, nonce:randomUUID()};
+    await db.batch(store.planWrites(db, beforeEnd, rotate, "a", "rotation"));
+    const endWrites = await store.employeeEndWrites(db,"d",day,"admin");
+    assert.ok(endWrites.length);
+    await pg.exec("update station_shift_slots set staffing_reason='Saved edit' where id='offer'");
+    await assert.rejects(() => db.batch(endWrites), /SAVE_CONFLICT/);
+    await db.batch([...(await store.employeeEndWrites(db,"d",day,"admin")),
+      db.prepare("update employee_profiles set end_date=? where employee_id='d'").bind(day),
+      db.prepare("update station_shift_slots set employee_id=null,status='open' where id='offer'")]);
+    const ended = (await get()).board;
+    assert.equal(ended.people.find(p=>p.id==="d").active,false);
+    assert.equal(ended.employmentEnds.d,day);
+    assert.equal((await get("b")).board.employmentEnds,undefined);
+    assert.equal(ended.crews.find(r=>r.id==="keep-history").to,day);
+    assert.equal(ended.crews.find(r=>r.id==="keep-history").linked,false);
+    assert.ok(!ended.crews.some(r=>r.id==="cancel-later"));
+    assert.equal(ended.tickets.find(t=>t.id==="pending-swap").state,"Cancelled");
+    assert.equal(ended.seats.find(s=>s.id==="offer").note,"Saved edit");
+    assert.deepEqual(await store.employeeEndWrites(db,"d",day,"admin"),[]);
+    await pg.exec("update employee_profiles set end_date=null where employee_id='d'");
+    const rehired = (await get()).board;
+    assert.equal(rehired.employmentEnds.d,undefined);
+    assert.ok(!rehired.crews.some(r=>r.member==="d" && r.to>day));
     department.id = "unrelated";
     assert.equal((await settings()).status, 403);
     assert.equal((await send()).status, 403);
@@ -1047,4 +1076,27 @@ test("opening availability only extends contiguous hours and protects unavailabl
     assert.throws(() => addHours(saved));
     assert.deepEqual(saved, withEntry(change));
   }
+});
+
+test("reopen only future out-of-service assignments via a separate admin draft", () => {
+  const admin = {id:"a",admin:true,setup:true};
+  const board = {...fixture, employmentEnds:{a:day}, seats:[
+    {...overnight,id:"last"},
+    {...overnight,id:"later",date:plus(day,1),source:"rotation"},
+    {...overnight,id:"other",member:"b",date:plus(day,2)},
+    {...overnight,id:"beyond",date:plus(day,3)},
+    {...overnight,id:"worked",date:past},
+  ]};
+  const cmd = {action:"clearEnded",from:past,to:plus(day,2)};
+  assert.throws(()=>evaluate(board,cmd,viewer,now));
+  assert.throws(()=>evaluate(board,cmd,{...admin,setup:false},now));
+  const draft = evaluate(board,cmd,admin,now).board;
+  assert.deepEqual(draft.draft.rows.map(r=>r.before.id),["later"]);
+  assert.deepEqual(draft.seats,board.seats);
+  assert.throws(()=>evaluate(draft,cmd,admin,now),/existing draft/);
+  const published = evaluate(draft,{action:"publish",requireAck:false},admin,now).board;
+  assert.deepEqual(published.seats.map(s=>s.member),["a","","b","a","a"]);
+  assert.equal(published.seats[1].source,"");
+  assert.equal(published.seats[1].endTime,"06:00");
+  assert.throws(()=>evaluate(board,cmd,admin,plus(day,1)+"T18:00"),/No future/);
 });

@@ -135,7 +135,7 @@ test('saving an existing last day reopens only that employee’s upcoming seats 
   const {pg,db}=await setup();
   try {
     const bootstrap=fs.readFileSync(new URL('../db/bootstrap.ts',import.meta.url),'utf8');
-    for (const name of ['pay_scales','employees','employee_profiles','record_revisions','station_shift_types','station_schedule_entries','station_shift_slots','station_shift_claims','station_trade_requests','station_ot_offers']) {
+    for (const name of ['pay_scales','employees','employee_profiles','record_revisions','station_shift_types','station_schedule_entries','station_shift_slots','station_shift_claims','station_trade_requests','station_ot_offers','station_standing_assignments','system_meta']) {
       const line=bootstrap.split('\n').find(row=>row.includes(`CREATE TABLE IF NOT EXISTS ${name} (`));
       const sql=JSON.parse(line.match(/db\.prepare\((".*")\)/)[1]).replace(`EXISTS ${name}`,`EXISTS firehouse.${name}`).replace(/REFERENCES (\w+)\(/g,'REFERENCES firehouse.$1(')
         .replaceAll('DEFAULT CURRENT_TIMESTAMP',"DEFAULT ''");
@@ -144,12 +144,15 @@ test('saving an existing last day reopens only that employee’s upcoming seats 
     await pg.exec(`SET search_path TO firehouse,public;
       ALTER TABLE employee_profiles ADD COLUMN IF NOT EXISTS single_role int DEFAULT 0;
       ALTER TABLE station_trade_requests ADD COLUMN IF NOT EXISTS return_slot_id text;
+      ALTER TABLE station_shift_slots ADD COLUMN IF NOT EXISTS request_deadline text;
       INSERT INTO pay_scales VALUES('ff','Firefighter',20,30,30,1);
       INSERT INTO employees(id,name,pay_scale_id,sort_order) VALUES('former','Former member','ff',1),('current','Current member','ff',2);
       INSERT INTO employee_profiles(employee_id,end_date) VALUES('former','2099-01-02');
       INSERT INTO station_shift_types(id,name,start_time,end_time,anchor_date,repeat_every_days) VALUES
         ('crew','Fixture crew','06:00','12:00','2099-01-01',3),('retired','Retired crew','06:00','12:00','2099-01-01',3);
       UPDATE station_shift_types SET active=0 WHERE id='retired';
+      INSERT INTO station_standing_assignments(id,employee_id,shift_type_id,role) VALUES
+        ('old-rule','former','crew','FF/Attendant'),('other-rule','current','crew','Engine Driver');
       INSERT INTO station_schedule_entries(id,entry_date,shift_type_id) VALUES
         ('past','2020-01-01','crew'),('last','2099-01-02','crew'),('future','2099-01-03','crew'),('inactive','2099-01-03','retired');
       INSERT INTO station_shift_slots(id,entry_id,role,employee_id,status) VALUES
@@ -176,11 +179,13 @@ test('saving an existing last day reopens only that employee’s upcoming seats 
     assert.equal((await pg.query("SELECT end_date FROM employee_profiles WHERE employee_id='former'")).rows[0].end_date,body.endDate);
     assert.equal((await upcoming()).employee_id,'former');
     assert.equal((await pg.query("SELECT status FROM station_shift_claims WHERE id='waiting'")).rows[0].status,'pending');
+    assert.equal((await pg.query("SELECT active FROM station_standing_assignments WHERE id='old-rule'")).rows[0].active,1);
     await pg.exec('ALTER TABLE record_revisions DROP CONSTRAINT simulate_failure');
 
     const response=await post();
     assert.equal(response.status,200,await response.clone().text());
     assert.equal((await response.json()).openedShifts,1);
+    assert.deepEqual((await pg.query('SELECT id,active FROM station_standing_assignments ORDER BY id')).rows,[{id:'old-rule',active:0},{id:'other-rule',active:1}]);
     assert.deepEqual(await upcoming(),{id:'future',employee_id:null,status:'open'});
     assert.deepEqual((await pg.query("SELECT id,employee_id FROM station_shift_slots WHERE id<>'future' ORDER BY id")).rows,[
       {id:'inactive',employee_id:'former'},{id:'last',employee_id:'former'},{id:'other',employee_id:'current'},{id:'past',employee_id:'former'},

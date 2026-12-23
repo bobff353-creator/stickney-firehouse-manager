@@ -40,7 +40,7 @@ function openShiftsAfterLastDay(db: Awaited<ReturnType<typeof ensureDatabase>>, 
         'employment_ended','Employee ' || a.employee_id || ' last day ' || ?,?
       FROM affected a
     )
-    UPDATE station_shift_slots s SET employee_id=NULL,status='open'
+    UPDATE station_shift_slots s SET employee_id=NULL,status='open',request_deadline=''
     FROM affected a WHERE s.id=a.id AND s.employee_id=a.employee_id`)
     .bind(employeeId, lastDay, actor, actor, lastDay, actor);
 }
@@ -262,7 +262,12 @@ export async function POST(request: Request) {
       const secondaryWrite = hasSecondaryEmail ? [db.prepare("UPDATE employee_profiles SET secondary_email = ? WHERE employee_id = ?").bind(secondaryEmail || null, id)] : [];
       // Run even when the last day was already saved. A retry only opens seats still held by this employee.
       const writes = [employeeWrite, profileWrite, ...secondaryWrite];
-      if (lastDay) writes.push(openShiftsAfterLastDay(db, id, lastDay, viewer.displayName));
+      if (lastDay) {
+        const { employeeEndWrites } = await import("../../scheduling/store");
+        writes.unshift(...await employeeEndWrites(db, id, lastDay, viewer.displayName));
+        writes.push(db.prepare("UPDATE station_standing_assignments SET active=0 WHERE employee_id=? AND active=1").bind(id));
+        writes.push(openShiftsAfterLastDay(db, id, lastDay, viewer.displayName));
+      }
       const results = await db.batch(writes);
       return Response.json({ ok: true, id, ...(lastDay ? { openedShifts: results.at(-1)?.meta.changes ?? 0 } : {}) });
     }

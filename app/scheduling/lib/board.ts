@@ -276,6 +276,7 @@ export const command = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("fill"), ...range, pattern: word }),
   z.object({ action: z.literal("seat"), value: seat }),
+  z.object({ action: z.literal("clearEnded"), from: date, to: date }),
   z.object({ action: z.literal("clear"), id }),
   z.object({ action: z.literal("remove"), id }),
   z.object({
@@ -392,6 +393,7 @@ export type Ticket = {
   approval?: { mode: "automatic" | "manual"; reviewer: string; at: string };
 };
 export type Board = {
+  employmentEnds?: Record<string, string>;
   // Server-computed choices for a member without exposing anyone else’s availability.
   smartCounts?: Record<string, number>;
   smartViews?: Record<string, { moves: CrewMove[]; returns: string[] }>;
@@ -857,6 +859,134 @@ export function emptyBoard(): Board {
   return b;
 }
 
+function cancelPosition(b: Board, id: string, now: string, changes: string[]) {
+  for (const t of b.tickets)
+    if (pending(t) && (t.seat === id || t.other === id)) {
+      t.state = "Cancelled";
+      t.decided = now;
+      changes.push(
+        "Cancel " +
+          t.kind.toLowerCase() +
+          " · " +
+          label(b, t.member) +
+          " · " +
+          t.description,
+      );
+    }
+}
+// Shared by the schedule editor and the Employees transaction. Only mutate a working copy.
+export function endService(
+  b: Board,
+  p: Person,
+  end: string,
+  now: string,
+  changes: string[],
+  warnings: string[],
+) {
+  const today = now.slice(0, 10);
+  const release = b.seats.filter(
+    (s) => s.member === p.id && s.date > end && future(s, now),
+  );
+  if (release.length)
+    warnings.push(
+      "Reopen " +
+        release.length +
+        " future position" +
+        (release.length === 1 ? "" : "s") +
+        " after " +
+        end +
+        ". Shifts already started stay assigned. Review overtime balances separately.",
+    );
+  for (const s of release) {
+    changes.push(
+      "Reopen · " +
+        title(b, s.pattern) +
+        " · " +
+        shift(s) +
+        " · " +
+        p.name +
+        " → Open",
+    );
+    cancelPosition(b, s.id, now, changes);
+    s.member = "";
+    s.source = "";
+    delete s.deadline;
+  }
+  for (const t of b.tickets) {
+    if (!pending(t)) continue;
+    const beyond = (id: string) =>
+      b.seats.some((s) => s.id === id && s.date > end && future(s, now));
+    const lateLeave =
+      t.kind === "Leave" &&
+      t.member === p.id &&
+      t.dates.some((d) => d > end && d >= today);
+    if (lateLeave && t.dates.some((d) => d <= end || d < today)) {
+      const prior = t.description;
+      const suffix = " · " + t.dates.join(", ");
+      const reasonName = prior.endsWith(suffix)
+        ? prior.slice(0, -suffix.length)
+        : "Leave";
+      t.dates = t.dates.filter((d) => d <= end || d < today);
+      t.description = reasonName + " · " + t.dates.join(", ");
+      changes.push(
+        "Keep remaining leave pending · " +
+          p.name +
+          " · " +
+          prior +
+          " → " +
+          t.description,
+      );
+      continue;
+    }
+    if (
+      lateLeave ||
+      (t.member === p.id && (beyond(t.seat) || beyond(t.other))) ||
+      (isOffer(t.kind) &&
+        t.partner === p.id &&
+        (beyond(t.seat) || beyond(t.other)))
+    ) {
+      t.state = "Cancelled";
+      t.decided = now;
+      t.by = "Admin · Last working day";
+      changes.push(
+        "Cancel " +
+          t.kind.toLowerCase() +
+          " · " +
+          label(b, t.member) +
+          " · " +
+          t.description,
+      );
+    }
+  }
+  b.crews = b.crews.filter((u) => {
+    if (u.member !== p.id || u.to <= end || u.to < today) return true;
+    const keep = u.from <= end;
+    changes.push(
+      (keep
+        ? "End recurring assignment on " + end
+        : "Remove future recurring assignment starting " + u.from) +
+        " · " +
+        p.name +
+        " · " +
+        title(b, u.pattern) +
+        " · " +
+        u.role,
+    );
+    if (keep) {
+      u.to = end;
+      u.linked = false;
+    }
+    return keep;
+  });
+}
+
+export function endedAssignments(b: Board, from: string, to: string, now: string) {
+  return b.seats.filter((s) => {
+    const end = b.employmentEnds?.[s.member];
+    return end && s.date > end && s.date >= from && s.date <= to && future(s, now);
+  });
+}
+
 export function apply(original: Board, input: Cmd, now: string) {
   const parsed = command.safeParse(input);
   if (!parsed.success)
@@ -886,21 +1016,7 @@ export function apply(original: Board, input: Cmd, now: string) {
     check(t?.active, "Choose an active pattern.");
     return t;
   };
-  function cancel(id: string) {
-    for (const t of b.tickets)
-      if (pending(t) && (t.seat === id || t.other === id)) {
-        t.state = "Cancelled";
-        t.decided = now;
-        changes.push(
-          "Cancel " +
-            t.kind.toLowerCase() +
-            " · " +
-            label(b, t.member) +
-            " · " +
-            t.description,
-        );
-      }
-  }
+  const cancel = (id: string) => cancelPosition(b, id, now, changes);
   function eligible(
     s: Seat,
     member: string,
@@ -1232,100 +1348,7 @@ export function apply(original: Board, input: Cmd, now: string) {
     }
     if (p.id && p.lastDay) {
       const end = p.lastDay;
-      const release = b.seats.filter(
-        (s) => s.member === p.id && s.date > end && future(s, now),
-      );
-      if (release.length)
-        warnings.push(
-          "Reopen " +
-            release.length +
-            " future position" +
-            (release.length === 1 ? "" : "s") +
-            " after " +
-            end +
-            ". Shifts already started stay assigned. Review overtime balances separately.",
-        );
-      for (const s of release) {
-        changes.push(
-          "Reopen · " +
-            title(b, s.pattern) +
-            " · " +
-            shift(s) +
-            " · " +
-            p.name +
-            " → Open",
-        );
-        cancel(s.id);
-        s.member = "";
-        s.source = "";
-        delete s.deadline;
-      }
-      for (const t of b.tickets) {
-        if (!pending(t)) continue;
-        const beyond = (id: string) =>
-          b.seats.some((s) => s.id === id && s.date > end && future(s, now));
-        const lateLeave =
-          t.kind === "Leave" &&
-          t.member === p.id &&
-          t.dates.some((d) => d > end && d >= today);
-        if (lateLeave && t.dates.some((d) => d <= end || d < today)) {
-          const prior = t.description;
-          const suffix = " · " + t.dates.join(", ");
-          const reasonName = prior.endsWith(suffix)
-            ? prior.slice(0, -suffix.length)
-            : "Leave";
-          t.dates = t.dates.filter((d) => d <= end || d < today);
-          t.description = reasonName + " · " + t.dates.join(", ");
-          changes.push(
-            "Keep remaining leave pending · " +
-              p.name +
-              " · " +
-              prior +
-              " → " +
-              t.description,
-          );
-          continue;
-        }
-        if (
-          lateLeave ||
-          (t.member === p.id && (beyond(t.seat) || beyond(t.other))) ||
-          (isOffer(t.kind) &&
-            t.partner === p.id &&
-            (beyond(t.seat) || beyond(t.other)))
-        ) {
-          t.state = "Cancelled";
-          t.decided = now;
-          t.by = "Admin · Last working day";
-          changes.push(
-            "Cancel " +
-              t.kind.toLowerCase() +
-              " · " +
-              label(b, t.member) +
-              " · " +
-              t.description,
-          );
-        }
-      }
-      b.crews = b.crews.filter((u) => {
-        if (u.member !== p.id || u.to <= end || u.to < today) return true;
-        const keep = u.from <= end;
-        changes.push(
-          (keep
-            ? "End recurring assignment on " + end
-            : "Remove future recurring assignment starting " + u.from) +
-            " · " +
-            p.name +
-            " · " +
-            title(b, u.pattern) +
-            " · " +
-            u.role,
-        );
-        if (keep) {
-          u.to = end;
-          u.linked = false;
-        }
-        return keep;
-      });
+      endService(b, p, end, now, changes, warnings);
       if (
         end !== previous?.lastDay &&
         b.availability.some(
@@ -2073,6 +2096,11 @@ export function apply(original: Board, input: Cmd, now: string) {
     if (y) eligible(s, y, false, [u.id]);
     assign(s, y, "Move");
     assign(u, x, "Move");
+  }
+  if (c.action === "clearEnded") {
+    const seats = endedAssignments(b, c.from, c.to, now);
+    check(seats.length, "No future assignments after a last working day in this range.");
+    for (const s of seats) assign(s, "", "");
   }
   if (
     c.action === "clear" ||

@@ -38,6 +38,7 @@ export const staffingEdit = (action: string) =>
     "build",
     "fill",
     "clear",
+    "clearEnded",
     "remove",
     "move",
     "split",
@@ -481,6 +482,8 @@ export function studioApply(
   if (!parsed.success)
     throw Error("Check the change · " + parsed.error.issues[0].message);
   const c = parsed.data;
+  if (c.action === "clearEnded" && original.draft?.rows.length)
+    throw Error("Finish the existing draft first so unrelated changes stay separate.");
   if (staffingEdit(c.action)) return saveDraft(original, c, now);
   if (
     c.action === "call" &&

@@ -2,6 +2,8 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import type { ensureDatabase } from "../../db/bootstrap";
 import {
   emptyBoard,
+  endService,
+  todayTime,
   roles,
   type Board,
   type Person,
@@ -151,6 +153,11 @@ export type Snapshot = {
 export type View = Snapshot & { raw: Native; stamp: string };
 export function hydrate(raw: Native, saved?: Board) {
   const b = saved ? structuredClone(saved) : emptyBoard();
+  // These dates belong to Employees. Never restore them from a schedule revision.
+  b.employmentEnds = Object.fromEntries(
+    raw.people.filter((p) => p.endday && /^\d{4}-\d{2}-\d{2}$/.test(p.endday))
+      .map((p) => [p.id, p.endday]),
+  );
   b.duty = Object.fromEntries(
     raw.people.map((p) => [
       p.id,
@@ -409,14 +416,14 @@ export const seatChange = (a: Seat, b?: Seat) =>
       "key",
     ] as const
   ).some((k) => (a[k] ?? "") !== (b[k] ?? ""));
-export function planWrites(
+function revisionWrites(
   db: Db,
   view: View,
   next: Snapshot,
   actor: string,
   action: string,
 ) {
-  const { raw, version, board: old, stamp } = view,
+  const { version, board: old, stamp } = view,
     b = next.board;
   const writes: ReturnType<Db["prepare"]>[] = [];
   const add = (sql: string, ...values: (string | number | null)[]) =>
@@ -479,6 +486,46 @@ export function planWrites(
     action,
     actor,
   );
+  return writes;
+}
+
+// Run before the profile writes so the revision guard checks the original roster.
+// The payroll transaction opens native slots itself and audits each one.
+export async function employeeEndWrites(db: Db, id: string, end: string, actor: string) {
+  const current = await db.prepare("select value from system_meta where key=?").bind(key).first();
+  if (!current) return [];
+  const view = await loadStore(db);
+  const board = structuredClone(view.board);
+  const person = board.people.find((p) => p.id === id);
+  if (!person) return [];
+  const now = todayTime(), changes: string[] = [];
+  endService(board, person, end, now, changes, []);
+  if (!changes.length) return [];
+  person.active = false;
+  board.employmentEnds = { ...board.employmentEnds, [id]: end };
+  const version = view.version + 1;
+  const summary = "Last working day · " + person.name + " · " + end;
+  const log = [{ version, saved: now, summary }, ...view.log].slice(0, 100);
+  return revisionWrites(db, view, { board, version, log, nonce: crypto.randomUUID() }, actor, summary);
+}
+
+export function planWrites(
+  db: Db,
+  view: View,
+  next: Snapshot,
+  actor: string,
+  action: string,
+) {
+  const { raw, board: old } = view,
+    b = next.board;
+  const writes = revisionWrites(db, view, next, actor, action);
+  const add = (sql: string, ...values: (string | number | null)[]) =>
+    writes.push(
+      db
+        .prepare(sql)
+        .bind(...values)
+        .expectChanges(1),
+    );
   const entries = new Map(
     raw.entries.map((e) => [index(e.entry_date, e.shift_type_id), e.id]),
   );

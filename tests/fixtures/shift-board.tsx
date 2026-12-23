@@ -104,6 +104,11 @@ board.availability = board.people.map((p) => ({
 if (new URLSearchParams(location.search).has("withAck")) {
   board.notice = { ...board.notice, enabled: true, confirmed: { test0: now } };
 }
+if (new URLSearchParams(location.search).has("endedSeat")) {
+  board.employmentEnds = { test2: plus(date, -2) };
+  board.people[2].active = false;
+  board.seats = [{ ...board.seats[2], date, member: "test2" }];
+}
 if (new URLSearchParams(location.search).has("openingChoices")) {
   board.openingOptions = { Interest: false };
   board.availability = [];

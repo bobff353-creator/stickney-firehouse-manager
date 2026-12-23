@@ -130,6 +130,7 @@ export function evaluate(b: Board, c: StudioCmd, user: Viewer, now: string) {
       "move",
       "remove",
       "clear",
+      "clearEnded",
       "month",
       "split",
       "build",
