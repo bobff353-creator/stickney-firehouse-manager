@@ -23,11 +23,23 @@ export async function POST(request: Request) {
       result=await db.rpc('inventory_save_meter_template',{p_department_id:departmentId,p_equipment_id:body.id,p_expected_version:body.version,p_title:body.title,p_instructions:body.instructions});
     } else {
       if (typeof body.complete !== 'boolean' || !body.response || typeof body.response !== 'object' || Array.isArray(body.response) || JSON.stringify(body.response).length>12000 || (body.photoId && !uuid(body.photoId))) return json({error:'Enter valid meter inspection fields.'},400);
-      const response=meterResponse(body.response);
+      // Always attribute a new save to its authenticated actor, including when
+      // another member resumes a draft or an older client sends a typed name.
+      const {email,id}=session.context.user;
       const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+      let inspectionDate=today;
+      if (body.version>0) {
+        // The atomic save below still enforces the expected version on write.
+        const saved=await db.from('inventory_check_items').select('meter_response')
+          .eq('department_id',departmentId).eq('id',body.id).maybeSingle();
+        if (saved.error || !saved.data) return json({error:'Could not verify the saved inspection date. Refresh and retry.'},503);
+        inspectionDate=meterResponse(saved.data.meter_response).inspectionDate || today;
+      }
+      const attributed={...body.response,inspectionDate,memberName:email.length<=160 ? email : id};
+      const response=meterResponse(attributed);
       if (body.complete) { const errors=meterErrors(response,today); if(errors.length)return json({error:errors.join(' ')},400); }
-      // Pass the original shape to database validation: invalid fields cannot be silently discarded.
-      result=await db.rpc('inventory_save_meter_atomic',{p_department_id:departmentId,p_item_id:body.id,p_response:JSON.stringify(body.response),p_expected_version:body.version,p_complete:body.complete,p_notes:meterSummary(response),p_photo_id:body.photoId || null});
+      // Preserve all other submitted fields for strict database validation.
+      result=await db.rpc('inventory_save_meter_atomic',{p_department_id:departmentId,p_item_id:body.id,p_response:JSON.stringify(attributed),p_expected_version:body.version,p_complete:body.complete,p_notes:meterSummary(response),p_photo_id:body.photoId || null});
     }
     if (result.error) {
       if (result.error.code==='40001') return json({error:result.error.message},409);

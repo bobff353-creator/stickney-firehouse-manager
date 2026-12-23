@@ -772,6 +772,12 @@ export async function POST(request: Request) {
       if (!daily || !stringList(body.checkTypes, checkTypes, 5).includes("daily")) {
         return privateJson({ error: "Choose a daily check section and enter a valid tool question." }, 400);
       }
+      if ("minimumPsi" in daily && (!["pass_fail", "psi", "equipment_readings"].includes(String(body.responseType || "pass_fail"))
+        || vehicleReading(clean(body.equipmentId, 80), "daily")
+        || /\b(mileage|odometer|miles|milage|millage|engine oil|transmission fluid)\b/i.test(clean(body.name))
+        || Number(body.quantityRequired) > 100)) {
+        return privateJson({ error: "Choose a standard bottle, PSI or per-item response for daily bottle pressure. Keep existing vehicle readings separate." }, 400);
+      }
       if ("level" in daily && ((body.responseType || "pass_fail") !== "pass_fail"
         || vehicleReading(clean(body.equipmentId, 80), "daily")
         || /\b(mileage|odometer|miles|milage|millage|engine oil|transmission fluid)\b/i.test(clean(body.name)))) {

@@ -2,6 +2,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   drugErrors,
+  needsTopOff,
+  lowDailyPressure,
+  singleRitBottle,
+  topOffMessage,
   drugIssues,
   drugResponse,
   drugSchema,
@@ -75,6 +79,22 @@ export default function DrugCheckEditor({
   }).format(new Date());
   const issues = drugIssues(schema, draft, today),
     disabled = preview || !canCheck || busy || saving;
+  const lowPressure = needsTopOff(schema, draft);
+  const rit = singleRitBottle(schema, draft);
+  const missingBottle = rit && draft.count === '0' && draft.condition !== 'not_applicable';
+  function selectResult(result: string) {
+    if (rit && result === 'missing') {
+      if ((draft.bottleNumbers?.some(Boolean) || draft.pressures?.some(Boolean)) &&
+          !window.confirm('Mark the bottle missing and clear its bottle number and pressure?')) return;
+      setDraft({...draft, condition:'issue', count:'0', bottleNumbers:[], pressures:[]});
+    } else if (rit && draft.count === '0') {
+      setDraft({...draft, condition:result, count:''});
+    } else {
+      update('condition', result);
+    }
+    setReceipt('');
+    setError('');
+  }
   const medication = schema.mode === 'medication';
   const title = medication ? schema.title.replace(/\s+[-–] verify quantity and expiration$/i, '') : schema.title;
   const savedResponse = drugResponse(base.drug_response);
@@ -158,9 +178,16 @@ export default function DrugCheckEditor({
   }
   async function save(complete: boolean) {
     if (disabled || conflict) return;
-    const response = medication && count > 0 && draft.condition !== 'not_applicable'
-      ? { ...draft, locations: Array.from({ length: count }, (_, i) => locationAt(draft, i)) }
-      : draft;
+    let response = draft;
+    if (medication && count > 0 && draft.condition !== 'not_applicable') {
+      response = { ...draft, locations: Array.from({ length: count }, (_, i) => locationAt(draft, i)) };
+    }
+    if (rit && !draft.count && draft.condition !== 'not_applicable') {
+      // One pair of readings represents one bottle. Never infer presence from
+      // the expected quantity on an unanswered draft or a missing report.
+      const observed = [draft.bottleNumbers?.[0], draft.pressures?.[0]].some(v => v?.trim() && v !== 'unknown');
+      if (observed || (complete && draft.condition === 'satisfactory')) response = {...draft, count:'1'};
+    }
     const errors = drugErrors(schema, response, today, complete);
     if (complete && issues.length && !photo && !base.drug_photo_id)
       errors.push('Attach a photo documenting the issue.');
@@ -204,8 +231,9 @@ export default function DrugCheckEditor({
             <span>{apparatus} · EQUIPMENT CHECK</span>
             <h3>{schema.title}</h3>
             <p>
-              {schema.location} · Required count {schema.expectedQuantity} ·{' '}
-              {checkEntryOptions.find(([key]) => key === schema.mode)?.[1]}
+              {schema.location} · {rit ? 'Bottle number and PSI' : <>
+                Required count {schema.expectedQuantity} · {checkEntryOptions.find(([key]) => key === schema.mode)?.[1]}
+              </>}
             </p>
           </div>
           <strong>
@@ -303,9 +331,10 @@ export default function DrugCheckEditor({
           ) : (
             <label>
               Result
-              <select value={draft.condition} onChange={(event) => update('condition', event.target.value)}>
+              <select value={missingBottle ? 'missing' : draft.condition} onChange={(event) => selectResult(event.target.value)}>
                 <option value="">Choose the observed result</option>
                 <option value="satisfactory">Satisfactory — record observations</option>
+                {rit && <option value="missing">Bottle missing</option>}
                 <option value="issue">Issue or unable to complete verification</option>
                 <option value="not_applicable">Not applicable — explain why</option>
               </select>
@@ -337,7 +366,7 @@ export default function DrugCheckEditor({
                   </button>
                 </div>
               )}
-              {['quantity', 'equipment_readings'].includes(schema.mode) && (
+              {!rit && ['quantity', 'equipment_readings'].includes(schema.mode) && (
                 <label>
                   Actual quantity counted
                   <input
@@ -388,7 +417,7 @@ export default function DrugCheckEditor({
                   {Array.from({ length: count }, (_, index) => (
                     <fieldset key={index} className="meter-fields">
                       <legend>
-                        Item {index + 1} of {count}
+                        {rit ? 'R.I.T. bottle' : `Item ${index + 1} of ${count}`}
                       </legend>
                       {(schema.requiredFields || []).map((field) => {
                         const key = responseArray[field],
@@ -420,12 +449,14 @@ export default function DrugCheckEditor({
                             ) : (
                               <>
                                 <label>
-                                  {field === 'psi' && schema.requiredFields?.includes('bottle_number')
+                                  {field === 'psi' && schema.minimumPsi ? 'Pressure (PSI) · 4,100 minimum'
+                                    : field === 'psi' && schema.requiredFields?.includes('bottle_number')
                                     ? 'PSI (fill to 4500)'
                                     : itemCheckFields.find(([key]) => key === field)?.[1]}
                                   <input
                                     type={field === 'psi' ? 'number' : 'text'}
-                                    min={field === 'psi' ? 0 : undefined}
+                                    min={field === 'psi' ? schema.minimumPsi ?? 0 : undefined}
+                                    aria-invalid={field === 'psi' && lowDailyPressure(schema, value) || undefined}
                                     max={field === 'psi' ? 6000 : undefined}
                                     step="0.1"
                                     maxLength={field === 'bottle_number' ? 30 : 1000}
@@ -460,12 +491,13 @@ export default function DrugCheckEditor({
                   {schema.mode === 'mileage'
                     ? 'Odometer reading'
                     : schema.mode === 'psi'
-                      ? 'Pressure (PSI)'
+                      ? (schema.minimumPsi ? 'Pressure (PSI) · 4,100 minimum' : 'Pressure (PSI)')
                       : 'Numeric reading'}
                   <input
                     type="number"
                     inputMode="decimal"
-                    min="0"
+                    min={schema.minimumPsi ?? 0}
+                    aria-invalid={lowDailyPressure(schema, draft.value) || undefined}
                     max={schema.mode === 'psi' ? 6000 : undefined}
                     step="0.1"
                     value={draft.value}
@@ -499,6 +531,7 @@ export default function DrugCheckEditor({
               )}
             </>
           )}
+          {lowPressure && <div role="alert" className="meter-attention">{topOffMessage}</div>}
           <label>
             {medication
               ? draft.condition === 'not_applicable'
@@ -547,14 +580,14 @@ export default function DrugCheckEditor({
             </p>
             <div>
               {base.result === 'pending' && (
-                <button type="button" disabled={disabled || conflict || !dirty} onClick={() => void save(false)}>
+                <button type="button" disabled={disabled || conflict || lowPressure || !dirty} onClick={() => void save(false)}>
                   Save draft
                 </button>
               )}
               <button
                 type="button"
                 className="ops-primary"
-                disabled={disabled || conflict || (!dirty && base.result !== 'pending')}
+                disabled={disabled || conflict || lowPressure || (!dirty && base.result !== 'pending')}
                 onClick={() => void save(true)}
               >
                 Save item result

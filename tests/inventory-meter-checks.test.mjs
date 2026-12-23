@@ -108,8 +108,15 @@ function api(options={}) {
   const calls=[];const permissions=[];
   const imports={
     '../../../inventory-meter-model':model,
-    '../../../lib/supabase-server':{createInventorySupabaseClient:async()=>({rpc:async(name,args)=>{calls.push({name,args});return options.error?{error:options.error}:{data:options.missing?{}:name==='inventory_save_meter_template'?{id:args.p_equipment_id}:{saved:true,checkItems:[{id:args.p_item_id}]}};}})},
-    '../../../lib/inventory-session':{verifyInventoryRequest:async()=>options.anonymous?{ok:false,status:401}:{ok:true,context:{department:{id:ids.dept}}},sessionFailureResponse:session=>Response.json({}, {status:session.status}),sameOriginInventoryRequest:()=>!options.crossOrigin,canMutateInventory:(_context,permission)=>{permissions.push(permission);return !options.denied;}}
+    '../../../lib/supabase-server':{createInventorySupabaseClient:async()=>({from:table=>{
+      assert.equal(table,'inventory_check_items');
+      const filters={};
+      return {select(){return this;},eq(k,v){filters[k]=v;return this;},async maybeSingle(){
+        assert.deepEqual(filters,{department_id:ids.dept,id:ids.equip3});
+        return {data:options.saved ? {meter_response:JSON.stringify(options.saved)} : null};
+      }};
+    },rpc:async(name,args)=>{calls.push({name,args});return options.error?{error:options.error}:{data:options.missing?{}:name==='inventory_save_meter_template'?{id:args.p_equipment_id}:{saved:true,checkItems:[{id:args.p_item_id}]}};}})},
+    '../../../lib/inventory-session':{verifyInventoryRequest:async()=>options.anonymous?{ok:false,status:401}:{ok:true,context:{department:{id:ids.dept},user:{id:'actor',email:'fixture@example.test'}}},sessionFailureResponse:session=>Response.json({}, {status:session.status}),sameOriginInventoryRequest:()=>!options.crossOrigin,canMutateInventory:(_context,permission)=>{permissions.push(permission);return !options.denied;}}
   };
   const exports={};new Function('require','exports',routeCode)(name=>{assert.ok(imports[name],name);return imports[name];},exports);
   return {calls,permissions,post:body=>exports.POST(new Request('https://fixture.example.test/api/operations/meters',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}))};
@@ -119,6 +126,22 @@ test('meter API enforces verified tenant, permission and origin, and preserves o
   for (const [options,status] of [[{anonymous:true},401],[{denied:true},403],[{crossOrigin:true},403]]) {const h=api(options);assert.equal((await h.post(body())).status,status);assert.equal(h.calls.length,0);}
   const h=api();assert.equal((await h.post(body())).status,200);assert.equal(h.calls[0].args.p_department_id,ids.dept);assert.deepEqual(h.permissions,['inventory.check']);assert.match(h.calls[0].args.p_notes,/MSA Altair 5 identification: M1/);
   const template=api();assert.equal((await template.post({action:'save_template',id:ids.equip3,version:1,title:'Weekly meter check',instructions:'Fixture instructions'})).status,200);assert.deepEqual(template.permissions,['inventory.setup.manage']);
+});
+test('weekly meter attributes draft and completion to the current account and retains the first saved date',async()=>{
+  for(const complete of [false,true]){
+    const h=api();
+    const request={...body(),complete,response:{...passing(),memberName:'Someone else',inspectionDate:'2099-03-15'}};
+    assert.equal((await h.post(request)).status,200);
+    const recorded=JSON.parse(h.calls[0].args.p_response);
+    assert.equal(recorded.memberName,'fixture@example.test');
+    assert.equal(recorded.inspectionDate,new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date()));
+    assert.match(h.calls[0].args.p_notes,/fixture@example.test/);
+    assert.doesNotMatch(h.calls[0].args.p_notes,/Someone else/);
+    const resumed=api({saved:passing()});
+    assert.equal((await resumed.post({...request,version:1})).status,200);
+    assert.equal(JSON.parse(resumed.calls[0].args.p_response).inspectionDate,passing().inspectionDate);
+    assert.equal((await api().post({...request,version:1})).status,503);
+  }
 });
 test('meter API distinguishes conflicts and failed confirmations and rejects incomplete or invalid requests',async()=>{
   for(const [code,status] of [['40001',409],['42501',403],['P0001',400]]) {const h=api({error:{code,message:'Fixture rejection'}});assert.equal((await h.post(body())).status,status);}

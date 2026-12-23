@@ -1,13 +1,13 @@
 "use client";
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { meterChoices, meterErrors, meterIssues, meterResponse, meterTemplate, type MeterResponse } from './inventory-meter-model';
 import type { InventoryRow } from './inventory-index';
 import { useUnsavedWork } from './use-unsaved-work';
 import './inventory/meter-check.css';
 
 type Save = (response: MeterResponse, version: number, complete: boolean, photo: File | null) => Promise<InventoryRow>;
-export default function MeterCheckEditor({ item, apparatus, employees, busy, preview, canCheck, onDirty, onSave }: {
-  item: InventoryRow; apparatus: string; employees: { id: string; name: string }[]; busy: boolean; preview: boolean; canCheck: boolean;
+export default function MeterCheckEditor({ item, apparatus, busy, preview, canCheck, onDirty, onSave }: {
+  item: InventoryRow; apparatus: string; busy: boolean; preview: boolean; canCheck: boolean;
   onDirty: (id: string, dirty: boolean) => void; onSave: Save;
 }) {
   const template = meterTemplate(item.meter_template)!;
@@ -17,7 +17,7 @@ export default function MeterCheckEditor({ item, apparatus, employees, busy, pre
   const [saving,setSaving] = useState(false);
   const [error,setError] = useState('');
   const [receipt,setReceipt] = useState('');
-  const id = String(item.id); const prefix = useId();
+  const id = String(item.id);
   const dirty = JSON.stringify(draft) !== JSON.stringify(meterResponse(base.meter_response)) || Boolean(photo);
   const conflict = Number(item.meter_response_version || 0) !== Number(base.meter_response_version || 0);
   useEffect(() => { onDirty(id, !preview && dirty); },[id,dirty,preview,onDirty]);
@@ -28,7 +28,7 @@ export default function MeterCheckEditor({ item, apparatus, employees, busy, pre
   const disabled = preview || !canCheck || busy || saving;
   async function save(complete: boolean) {
     if (disabled) return;
-    const errors = complete ? meterErrors(draft,today) : [];
+    const errors = complete ? meterErrors({...draft,inspectionDate:draft.inspectionDate || today},today) : [];
     if (complete && issues.length && !photo && !base.meter_photo_id) errors.push('Attach a photo of the issue.');
     if (errors.length) { setError(errors.join(' ')); return; }
     setSaving(true); setError('');
@@ -46,9 +46,6 @@ export default function MeterCheckEditor({ item, apparatus, employees, busy, pre
     <header><div><span>WEEKLY · {apparatus}</span><h3>{template.title}</h3><p>{template.instructions}</p></div><strong className="meter-state">{preview ? 'Read-only preview' : String(base.result) === 'pending' ? 'Pending' : base.result === 'pass' ? 'Saved · passed' : 'Saved · needs attention'}</strong></header>
     <p className="meter-source">{template.source} · Answer every question using the actual observations. All results start unanswered.</p>
     {conflict && <p role="alert">Another crew member changed this entry. Your edits are still here. Compare the latest saved entry before saving again. <button type="button" disabled={saving} onClick={() => { if (!dirty || window.confirm('Replace your unsaved meter entries with the latest saved entry?')) {setBase(item);setDraft(meterResponse(item.meter_response));setPhoto(null);setError('');} }}>Load latest saved entry</button></p>}
-    <fieldset disabled={disabled} className="meter-fields"><legend>Inspection details</legend><div className="meter-grid">
-      <label>Vehicle<input value={apparatus} readOnly/></label><div className="meter-date-entry"><label>Inspection date<input type="date" max={today} value={draft.inspectionDate} onChange={e => update('inspectionDate',e.target.value)}/></label><button type="button" aria-label="Use today's inspection date" onClick={() => update('inspectionDate',today)}>Use today</button></div>
-    </div></fieldset>
     <fieldset disabled={disabled} className="meter-fields"><legend>MSA Altair 5 gas meter</legend><div className="meter-grid">
       <label>Identification on the back<select value={draft.meterId} onChange={e => update('meterId',e.target.value)}><option value="">Choose M1 or M2</option><option>M1</option><option>M2</option></select></label>
       {select('batteryCharge','Battery charge')}
@@ -57,8 +54,8 @@ export default function MeterCheckEditor({ item, apparatus, employees, busy, pre
       {select('endOfLife','End-of-life blinking heart')}
     </div></fieldset>
     <fieldset disabled={disabled} className="meter-fields"><legend>Sensit</legend><div className="meter-grid">{select('sensitOperational','Power and operation')}{select('sensitLowBattery','Low battery indication')}</div></fieldset>
-    <fieldset disabled={disabled} className="meter-fields"><legend>Member and comments</legend><div className="meter-grid">
-      <label>Member performing check<input list={`${prefix}-members`} maxLength={160} value={draft.memberName} onChange={e => update('memberName',e.target.value)} placeholder="Choose or enter the member’s name"/><datalist id={`${prefix}-members`}>{employees.map(employee => <option key={employee.id} value={employee.name}/>)}</datalist></label>
+    <fieldset disabled={disabled} className="meter-fields"><legend>Comments</legend><div className="meter-grid">
+      <small className="meter-wide">The rig, inspection date and signed-in account are recorded automatically.</small>
       <label className="meter-wide">Comments (required for an issue)<textarea rows={3} maxLength={4000} value={draft.notes} onChange={e => update('notes',e.target.value)} placeholder="Record observed issues or comments"/></label>
       {!!issues.length && <div className="meter-attention meter-wide"><strong>Needs attention</strong><ul>{issues.map(issue => <li key={issue}>{issue}</li>)}</ul><p>Describe the issue and attach a photo before saving the completed result. Follow the department’s existing process for missing supplies.</p><label>Issue photo<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" capture="environment" onChange={e => setPhoto(e.target.files?.[0] || null)}/></label>{photo && <small>{photo.name}</small>}</div>}
     </div></fieldset>

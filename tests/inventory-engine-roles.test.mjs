@@ -75,7 +75,7 @@ test("both engine orders, authorized saves, existing snapshots, rig-specific air
   await assert.rejects(swap("1203", 0, other), /setup permission/);
   const start = (rig, type = "weekly") => pg.query(`
     SELECT inventory_start_check_atomic($1,$2,$3,NULL,(SELECT array_agg(id) FROM inventory_equipment
-    WHERE department_id=$1 AND apparatus_id=$2 AND $3=ANY(check_types))) opened`, [dept, rig, type]);
+    WHERE department_id=$1 AND apparatus_id=$2 AND retired_at IS NULL AND $3=ANY(check_types))) opened`, [dept, rig, type]);
   const savedItems = async check => (await pg.query(`
     SELECT e.id,e.name,e.weekly_engine_role FROM inventory_check_items i JOIN inventory_equipment e ON e.id=i.equipment_id
     WHERE i.check_id=$1 ORDER BY e.name`, [check])).rows;
@@ -293,6 +293,25 @@ async function verifyFirstOutMeters(pg, start, swap) {
   assert.equal((await exclusions()).length,2);
   assert.deepEqual(await otherRows(),before);
   assert.equal((await pg.query("SELECT count(*)::int n FROM inventory_equipment WHERE department_id=$1 AND source_key IN ('form-256-024','form-256-025','form-254-024','form-254-025','form-431-027','form-431-028') AND cardinality(check_types)=0",[dept])).rows[0].n,6);
+
+  const repair = migration("20261223195500_inventory_1204_weekly_meter");
+  await pg.exec("RESET ROLE");
+  await assert.rejects(pg.exec(repair),/original 1204 weekly/);
+  await pg.exec("UPDATE inventory_equipment SET retired_at=now() WHERE source_key='form-439-023'");
+  const beforeRepair = await snapshot();
+  await pg.exec(repair);
+  assert.deepEqual(await snapshot(),beforeRepair);
+  await assert.rejects(pg.exec(repair),/already has an active weekly/);
+  await pg.exec("SET ROLE authenticated");
+  await finish();
+  await finishDaily();
+  const newWeekly = await open(truck);
+  assert.deepEqual(await meters(newWeekly),one);
+  const newDaily = await open(truck,"daily");
+  assert.deepEqual(await meters(newDaily),[]);
+  for (const check of [newWeekly,newDaily]) {
+    assert.equal((await pg.query("SELECT equipment_id FROM inventory_check_items WHERE check_id=$1 AND equipment_id='367cb6e1-f076-494d-82bd-15a1e1a9310a'",[check])).rows.length,1);
+  }
 }
 
 test("the weekly role filter leaves other check types alone", () => {

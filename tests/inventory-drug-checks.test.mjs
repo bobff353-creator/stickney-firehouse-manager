@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
-import {typedExpiration,validDrugDate,drugErrors,drugIssues,drugResponse,drugSchema,drugSummary,emptyDrugResponse} from '../app/inventory-drug-model.ts';
+import {singleRitBottle,typedExpiration,validDrugDate,drugErrors,drugIssues,drugResponse,drugSchema,drugSummary,emptyDrugResponse} from '../app/inventory-drug-model.ts';
 
 const migration=await readFile(new URL('../supabase/migrations/20261101025458_daily_drug_inventory_checks.sql',import.meta.url),'utf8');
 const atomic=await readFile(new URL('../supabase/migrations/20260908033045_inventory_atomic_item_result.sql',import.meta.url),'utf8');
@@ -125,4 +125,66 @@ test('expiration typing accepts full US dates or ISO and never supplies an omitt
    assert.equal(validDrugDate(typedExpiration(input)),false);
    assert.notEqual(typedExpiration(input),'unknown');
  }
+});
+
+test('only a single RIT bottle with paired readings skips quantity',()=>{
+ const rit={...schema,mode:'equipment_readings',requiredFields:['bottle_number','psi'],expectedQuantity:1};
+ for(const title of ['R.I.T. bag - 60 minute cylinder','R.I.T. bag - 60 minute SCBA bottle','RIT pack']){
+  const bottle={...rit,title};
+  assert.ok(singleRitBottle(bottle,emptyDrugResponse()));
+  assert.ok(!singleRitBottle({...bottle,expectedQuantity:2},emptyDrugResponse()));
+  assert.ok(!singleRitBottle(bottle,{...emptyDrugResponse(),count:'2'}));
+  assert.ok(!singleRitBottle({...bottle,requiredFields:['psi']},emptyDrugResponse()));
+ }
+ assert.ok(!singleRitBottle({...rit,title:'Other cylinder'},emptyDrugResponse()));
+});
+
+test('daily bottle PSI is frozen at start, blocks low drafts and results, and leaves other checks alone',async t=>{
+ const pg=await setup(t);
+ const read=async name=>readFile(new URL('../supabase/migrations/'+name+'.sql',import.meta.url),'utf8');
+ const numbered=await read('20261208034022_inventory_rig_specific_scba_and_rit_cylinders');
+ await pg.exec(numbered.slice(numbered.indexOf('ALTER TABLE public.inventory_equipment DROP CONSTRAINT inventory_equipment_check_fields_check'),numbered.indexOf('-- Add readings')));
+ await pg.exec(numbered.slice(numbered.indexOf('CREATE OR REPLACE FUNCTION public.inventory_save_drug_atomic')));
+ await pg.exec(await read('20261223160000_inventory_daily_sections'));
+ const prior=await savedRow(pg);
+ await pg.exec(await read('20261223200000_inventory_daily_bottle_psi'));
+ assert.deepEqual(await savedRow(pg),prior);
+ await pg.exec("UPDATE inventory_equipment SET response_type='equipment_readings',check_fields=ARRAY['bottle_number','psi'],quantity_required=1");
+ await assert.rejects(pg.exec(`UPDATE inventory_equipment SET daily_setup='{"section":"equipment","minimumPsi":4000}'`),/inventory_daily_setup_valid/);
+ await pg.exec(`UPDATE inventory_equipment SET daily_setup='{"section":"equipment","minimumPsi":4100}'`);
+ async function start(n,type){
+  await pg.query("INSERT INTO inventory_checks(id,department_id,apparatus_id,check_type,status) VALUES($1,$2,$3,$4,'in_progress')",[id(n),dept,rig,type]);
+  const row=(await pg.query("INSERT INTO inventory_check_items(id,department_id,check_id,equipment_id,result) VALUES($1,$2,$3,$4,'pending') RETURNING drug_schema",[id(n+1),dept,id(n),equipment])).rows[0];
+  return drugSchema(row.drug_schema);
+ }
+ const bottle=await start(41,'daily');
+ assert.equal(bottle.minimumPsi,4100);
+ assert.deepEqual(bottle.requiredFields,['bottle_number','psi']);
+ const inventory=await start(43,'inventory');
+ assert.equal(inventory.minimumPsi,undefined);
+ const submit=async(n,r,complete=true)=>(await pg.query('SELECT inventory_save_drug_atomic($1,$2,$3,0,$4,null) saved',[dept,id(n),JSON.stringify(r),complete])).rows[0].saved.checkItems[0];
+ const reading=psi=>({...emptyDrugResponse(),condition:'satisfactory',count:'1',bottleNumbers:['11'],pressures:[psi]});
+ for(const complete of [false,true]){
+  assert.match(drugErrors(bottle,reading('4099'),'2026-12-23',complete).join(' '),/Top off bottle/);
+  await assert.rejects(submit(42,reading('4099'),complete),/Top off bottle/);
+ }
+ const accepted=reading('4100');
+ assert.deepEqual(drugErrors(bottle,accepted,'2026-12-23'),[]);
+ assert.deepEqual(drugIssues(bottle,accepted,'2026-12-23'),[]);
+ assert.match(drugIssues(inventory,accepted,'2026-12-23').join(' '),/4500/);
+ await assert.rejects(submit(44,accepted),/photo|note|issue/i);
+ assert.equal((await submit(44,reading('4500'))).result,'pass');
+ await pg.exec("UPDATE inventory_equipment SET response_type='pass_fail',check_fields=ARRAY[]::text[]");
+ const single=await start(45,'daily');
+ assert.equal(single.mode,'psi');
+ await pg.exec('UPDATE inventory_equipment SET daily_setup=null');
+ const result=await submit(42,accepted);
+ assert.equal(result.result,'pass');
+ assert.deepEqual(drugResponse(result.drug_response).pressures,['4100']);
+ assert.deepEqual(drugResponse(result.drug_response).bottleNumbers,['11']);
+ const observation={...emptyDrugResponse(),condition:'satisfactory',value:'0'};
+ await assert.rejects(submit(46,observation),/Top off bottle/);
+ await assert.rejects(submit(46,{...observation,value:'6001'}),/6000/);
+ assert.equal((await submit(46,{...observation,value:'4100'})).result,'pass');
+ assert.equal(await start(47,'daily'),null);
 });

@@ -3,7 +3,7 @@ export const checkEntryOptions = [['pass_fail','Pass / fail'],['expiration_date'
 export const itemCheckFields = [['expiration_date','Expiration date'],['bottle_number','Bottle number'],['psi','Pressure (PSI)'],['fill_level','Fill level'],['text','Text entry']] as const;
 export type ItemCheckField = typeof itemCheckFields[number][0];
 export const responseArray = {expiration_date:'expirations',bottle_number:'bottleNumbers',psi:'pressures',fill_level:'fillLevels',text:'entries'} as const;
-export type DrugSchema = {version:1;title:string;mode:typeof drugModes[number];expectedQuantity:number;location:string;requiredFields?:ItemCheckField[]};
+export type DrugSchema = {version:1;minimumPsi?:4100;title:string;mode:typeof drugModes[number];expectedQuantity:number;location:string;requiredFields?:ItemCheckField[]};
 export type DrugResponse = {condition:string;count:string;expirations:string[];locations:string[];value:string;notes:string;pressures?:string[];fillLevels?:string[];entries?:string[];bottleNumbers?:string[]};
 export const emptyDrugResponse = (): DrugResponse => ({condition:'',count:'',expirations:[],locations:[],value:'',notes:''});
 function object(value: unknown): Record<string,unknown> | null {
@@ -25,6 +25,24 @@ export function validDrugDate(value: string): boolean {
   const date=new Date(value+'T12:00:00Z');
   return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;
 }
+// Keep the full editor for multi-bottle entries and older, nonstandard counts.
+export function singleRitBottle(schema: DrugSchema, draft: DrugResponse) {
+  return schema.mode === 'equipment_readings' && schema.expectedQuantity === 1
+    && /\br\.?\s*i\.?\s*t\b/i.test(schema.title)
+    && schema.requiredFields?.length === 2 && schema.requiredFields.includes('bottle_number')
+    && schema.requiredFields.includes('psi') && ['', '0', '1'].includes(draft.count)
+    && (draft.pressures?.length ?? 0) <= 1 && (draft.bottleNumbers?.length ?? 0) <= 1;
+}
+
+export function lowDailyPressure(schema: DrugSchema, value: string) {
+  return schema.minimumPsi === 4100 && value.trim() !== '' && Number(value) < 4100;
+}
+export function needsTopOff(schema: DrugSchema, response: DrugResponse) {
+  return schema.mode === "psi" ? lowDailyPressure(schema, response.value)
+    : schema.mode === "equipment_readings" && Boolean(response.pressures?.some(value => lowDailyPressure(schema, value)));
+}
+export const topOffMessage = "Top off bottle. Minimum 4,100 PSI. Recheck the pressure before saving.";
+
 export function drugIssues(schema: DrugSchema,response: DrugResponse,today:string): string[] {
   const issues=response.condition==='issue'?['An issue was reported']:[];
   if(response.condition==='not_applicable')return [];
@@ -33,7 +51,7 @@ export function drugIssues(schema: DrugSchema,response: DrugResponse,today:strin
   const dates=schema.mode==='medication'||(schema.mode==='equipment_readings'&&schema.requiredFields?.includes('expiration_date'))?response.expirations:schema.mode==='expiration_date'?[response.value]:[];
   dates.forEach((date,index)=>{if(date==='unknown')issues.push(`Container ${index+1}: expiration could not be verified`);else if(validDrugDate(date)&&date<today)issues.push(`Container ${index+1}: expired ${date}`);});
   if(schema.mode==='equipment_readings')for(const field of schema.requiredFields||[])if(field!=='expiration_date')(response[responseArray[field]]||[]).forEach((v,i)=>{if(v==='unknown')issues.push(`Item ${i+1}: ${field.replaceAll('_',' ')} could not be verified`);});
-  if(schema.mode==='equipment_readings'&&schema.requiredFields?.includes('bottle_number')&&schema.requiredFields.includes('psi')){
+  if(schema.minimumPsi!==4100&&schema.mode==='equipment_readings'&&schema.requiredFields?.includes('bottle_number')&&schema.requiredFields.includes('psi')){
     (response.pressures||[]).forEach((pressure,index)=>{
       if(pressure && pressure!=='unknown' && Number.isFinite(Number(pressure)) && Number(pressure)!==4500) issues.push(`Bottle ${index+1}: ${pressure} PSI (4500 required)`);
     });
@@ -42,6 +60,7 @@ export function drugIssues(schema: DrugSchema,response: DrugResponse,today:strin
 }
 export function drugErrors(schema:DrugSchema,response:DrugResponse,today:string,complete=true):string[]{
   const errors:string[]=[];
+  if(needsTopOff(schema,response))errors.push(topOffMessage);
   if(response.condition&&!['satisfactory','issue','not_applicable'].includes(response.condition))errors.push('Choose a valid observed result.');
   if(response.count&&(!/^\d{1,3}$/.test(response.count)||Number(response.count)>100))errors.push('Enter a whole count from 0 to 100.');
   if(response.expirations.length>100||response.expirations.some(date=>date!==''&&date!=='unknown'&&!validDrugDate(date)))errors.push('Enter valid expiration dates or mark them unable to verify.');

@@ -51,8 +51,7 @@ export function meterErrors(response: MeterResponse, today: string): string[] {
   }
   if (response.stationLights.includes('green') && response.stationLights.length > 1) errors.push('Both rings cannot be green when a yellow or red ring is selected.');
   if (response.actions.includes('failed') && response.actions.length > 1) errors.push('Choose failed or successful bump/calibration results.');
-  if (!response.memberName.trim()) errors.push('Enter the member performing this check.');
-  if (response.memberName.length > 160 || response.notes.length > 4000) errors.push('Member name or comments are too long.');
+  if (response.notes.length > 4000) errors.push('Comments are too long.');
   if (meterIssues(response).length && !response.notes.trim()) errors.push('Describe the issue in comments.');
   return errors;
 }

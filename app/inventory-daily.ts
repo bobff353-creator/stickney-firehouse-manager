@@ -12,7 +12,7 @@ export const dailyLevels = {
 
 export type DailySection = keyof typeof dailySections;
 export type ToolSetup = { section: "tools"; level: keyof typeof dailyLevels | "none"; question: string };
-type DailySetup = { section: DailySection } | ToolSetup;
+type DailySetup = { section: DailySection } | ToolSetup | {section: "equipment"; minimumPsi: 4100};
 type Item = { daily_setup?: unknown; compartment_label?: unknown; check_types?: unknown };
 
 // An unconfigured, already assigned daily item keeps its original response controls.
@@ -20,6 +20,10 @@ export function dailySetup(input: unknown): DailySetup | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const { section, level, question } = input as Record<string, unknown>;
   if (typeof section !== "string" || !Object.hasOwn(dailySections, section)) return null;
+  if ("minimumPsi" in input) {
+    return section === "equipment" && input.minimumPsi === 4100 && Object.keys(input).length === 2
+      ? { section, minimumPsi: 4100 } : null;
+  }
   if (level === undefined && question === undefined) return { section: section as DailySection };
   if (section !== "tools" || (level !== "fuel" && level !== "battery" && level !== "none")
     || typeof question !== "string" || !question.trim() || question.length > 90 || /[\r\n]/.test(question)) return null;
@@ -40,9 +44,14 @@ export function dailySection(item: Item) {
   return dailySections[dailySectionId(item)];
 }
 
+export function dailyPressure(item: Item) {
+  const setup = dailySetup(item.daily_setup);
+  return Boolean(setup && "minimumPsi" in setup);
+}
+
 export function dailyBadge(item: Item) {
   return Array.isArray(item.check_types) && item.check_types.includes("daily")
-    ? "Daily · " + dailySection(item) : "Daily check · Off";
+    ? "Daily · " + dailySection(item) + (dailyPressure(item) ? " · 4,100 PSI minimum" : "") : "Daily check · Off";
 }
 
 export function dailyTool(item: Item, type: string) {
