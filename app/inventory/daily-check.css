@@ -1,0 +1,58 @@
+.inventory-app-shell.inventory-portal-refresh.inventory-crew-flow {
+  & .daily-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+    gap: 10px;
+    margin-block: 12px 18px;
+    & button {
+      display: grid;
+      grid-template-rows: 1fr auto auto;
+      gap: 6px;
+      padding: 12px;
+      text-align: left;
+      color: var(--crew-ink);
+      border: 1px solid var(--crew-line);
+      border-radius: 10px;
+      background: var(--crew-card);
+      white-space: normal;
+      font-size: 15px;
+      line-height: 1.3;
+    }
+    & button[aria-pressed="true"] {
+      box-shadow: inset 0 0 0 2px var(--crew-icon);
+      background: var(--crew-soft);
+    }
+    & span { font-size: 14px; font-weight: 500; color: var(--crew-muted); }
+    & progress { width: 100%; min-width: 0; height: 8px; accent-color: var(--crew-progress); }
+    @media (max-width: 600px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      & button { padding: 10px; overflow-wrap: anywhere; }
+    }
+  }
+  & .daily-editor, & .daily-tool {
+    display: grid;
+    min-width: 0;
+    gap: 12px;
+    color: var(--crew-ink);
+    & label { display: grid; gap: 6px; color: inherit; font-weight: 650; }
+    & small { font-size: 14px; color: var(--crew-muted); line-height: 1.4; }
+    & select, & input:not([type="checkbox"]) { width: 100%; min-width: 0; min-height: 44px; }
+  }
+  & fieldset.daily-editor {
+    grid-column: 1 / -1;
+    padding: 14px;
+    border-radius: 10px;
+    border: 1px solid var(--crew-line);
+    background: var(--crew-soft);
+    & legend { font-weight: 750; color: var(--crew-ink); }
+    & label.daily-toggle { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+    & input[type="checkbox"] { width: 21px; height: 21px; flex: none; }
+  }
+  & .check-row .daily-tool {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+    & .check-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: start; }
+    & .check-actions button { min-height: 44px; flex: 1 1 auto; }
+  }
+}

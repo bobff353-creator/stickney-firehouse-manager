@@ -1,3 +1,4 @@
+import { dailySetup, dailyTool, validToolResult } from "../../inventory-daily";
 import {validEquipmentGroup} from "../../inventory-equipment-groups";
 import {checkAlertProblem,drugSchema,drugModes,itemCheckFields,validDrugDate} from "../../inventory-drug-model";
 import { savedVehicleReading, vehicleReading, vehicleReadingResult } from "../../inventory-vehicle-readings";
@@ -122,7 +123,7 @@ export async function GET(request: Request) {
         .order("sort_order"),
       collectPages((from, to) => supabase
         .from("inventory_equipment")
-        .select("id,apparatus_id,compartment_id,name,manufacturer,model,model_year,serial_number,barcode,quantity_required,equipment_category,equipment_group,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,kit_pouches,kit_pouch_id,supply_batches,purchase_date,in_service_date,expiration_date,response_type,check_fields,check_alert,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role")
+        .select("id,apparatus_id,compartment_id,name,manufacturer,model,model_year,serial_number,barcode,quantity_required,equipment_category,equipment_group,check_types,source_form,item_order,retired_at,item_type,parent_equipment_id,kit_pouches,kit_pouch_id,supply_batches,purchase_date,in_service_date,expiration_date,response_type,check_fields,check_alert,service_status,service_notes,retirement_reason,retired_by,updated_at,scba_asset_kind,asset_number,sku,hydro_test_date,hydro_due_date,scba_notes,scba_check_slot,last_serviced_date,service_interval_months,service_reminder_months,meter_template,meter_template_version,weekly_recurrence,weekly_engine_role,daily_setup")
         .eq("department_id", departmentId)
         .order("item_order")
         .order("name")
@@ -766,6 +767,18 @@ export async function POST(request: Request) {
       return privateJson({equipment:saved});
     }
 
+    const daily = body.dailySetup == null ? null : dailySetup(body.dailySetup);
+    if ((action === "create_equipment" || action === "update_equipment") && body.dailySetup != null) {
+      if (!daily || !stringList(body.checkTypes, checkTypes, 5).includes("daily")) {
+        return privateJson({ error: "Choose a daily check section and enter a valid tool question." }, 400);
+      }
+      if ("level" in daily && ((body.responseType || "pass_fail") !== "pass_fail"
+        || vehicleReading(clean(body.equipmentId, 80), "daily")
+        || /\b(mileage|odometer|miles|milage|millage|engine oil|transmission fluid)\b/i.test(clean(body.name)))) {
+        return privateJson({ error: "Keep the required reading for this item. Turn off the extra tool question or choose a Pass / fail item." }, 400);
+      }
+    }
+
     if (action === "create_equipment") {
       const compartmentId = clean(body.compartmentId, 80);
       const name = clean(body.name);
@@ -800,6 +813,7 @@ export async function POST(request: Request) {
       if (body.responseType === 'equipment_readings' && (!Number.isInteger(Number(body.quantityRequired)) || Number(body.quantityRequired) < 1 || Number(body.quantityRequired) > 100)) return privateJson({ error: 'Enter a whole quantity from 1 to 100 for per-item readings.' }, 400);
       const record = {
         id: createAttemptId || crypto.randomUUID(),
+        daily_setup: daily,
         department_id: departmentId,
         apparatus_id: compartment.apparatus_id,
         compartment_id: compartmentId,
@@ -833,7 +847,7 @@ export async function POST(request: Request) {
         const { data: existing, error } = await supabase.from('inventory_equipment').select('*').eq('department_id', departmentId).eq('id', createAttemptId).maybeSingle();
         if (error) throw error;
         if (!existing) return null;
-        if (existing.retired_at || !Object.entries(record).every(([key, value]) => JSON.stringify(existing[key] ?? null) === JSON.stringify(value ?? null))) return privateJson({ error: 'This create request already has a different saved record. Refresh contents and review the original before starting another item.' }, 409);
+        if (existing.retired_at || !Object.entries(record).every(([key, value]) => JSON.stringify(key === "daily_setup" ? dailySetup(existing[key]) : existing[key] ?? null) === JSON.stringify(value ?? null))) return privateJson({ error: 'This create request already has a different saved record. Refresh contents and review the original before starting another item.' }, 409);
         return privateJson({ equipment: existing, replayed: true });
       };
       if (createAttemptId) { const previous = await replay(); if (previous) return previous; }
@@ -929,6 +943,7 @@ export async function POST(request: Request) {
       if(alertProblem) return privateJson({error:alertProblem},400);
       if(body.checkAlert!==undefined && body.expectedUpdatedAt===undefined) return privateJson({error:"Reopen this item to review the latest notification settings."},409);
       const changes = {
+        ...(body.dailySetup === undefined ? {} : { daily_setup: daily }),
         ...(body.checkAlert===undefined ? {} : {check_alert:body.checkAlert}),
         ...serviceSchedule,
         weekly_recurrence: weeklyRecurrence,
@@ -947,7 +962,8 @@ export async function POST(request: Request) {
           : "equipment",
         check_types: stringList(body.checkTypes, checkTypes, 5).length
           ? stringList(body.checkTypes, checkTypes, 5)
-          : Array.isArray(equipment.check_types) && equipment.check_types.length===0 ? [] : ["inventory"],
+          : (Array.isArray(equipment.check_types) && equipment.check_types.length === 0)
+            || (body.dailySetup === null && Array.isArray(body.checkTypes) && body.checkTypes.length === 0 && equipment.check_types?.includes("daily")) ? [] : ["inventory"],
         item_type: clean(body.itemType, 40) || "individual",
         parent_equipment_id: parentEquipmentId,
         purchase_date: clean(body.purchaseDate, 40) || null,
@@ -1172,7 +1188,7 @@ export async function POST(request: Request) {
       }
       const { data: item } = await supabase
         .from("inventory_check_items")
-        .select("id,check_id,equipment_id,drug_schema,meter_template")
+        .select("id,check_id,equipment_id,drug_schema,meter_template,daily_setup")
         .eq("department_id", departmentId)
         .eq("id", checkItemId)
         .maybeSingle();
@@ -1199,6 +1215,10 @@ export async function POST(request: Request) {
         return privateJson({ error: "Open the item’s reading form and save its required fields." }, 409);
       }
       const notes = clean(body.notes, 500) || null;
+      const tool = dailyTool(item, check.check_type);
+      if (tool && !validToolResult(tool, notes || "", result)) {
+        return privateJson({ error: "Choose the tool level and matching result for this check." }, 400);
+      }
       const equipmentName = clean(equipment.name, 300);
       const observation = vehicleReading(equipment.id, check.check_type);
       if (observation) {
@@ -1234,7 +1254,7 @@ export async function POST(request: Request) {
       const assignedEmployeeNames = stringList(body.assignedEmployeeNames);
       const categories = stringList(body.issueCategories, issueCategories, 3);
       const isFailure = ["failed", "missing", "damaged"].includes(result);
-      if (isFailure && (!notes || !evidencePhotoId)) {
+      if (isFailure && (!notes || !evidencePhotoId || (tool && !notes.split("\n").slice(1).join(" ").trim()))) {
         return privateJson(
           { error: "A failed item requires a note and attached photo." },
           400,

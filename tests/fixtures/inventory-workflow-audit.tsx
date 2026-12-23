@@ -108,6 +108,11 @@ if(containerAudit && !data.equipment.some((item:any)=>item.id==='fixture-toolbox
 }
 if (!data.stock.some((row:any)=>row.lot_id==='fixture-lot-2')) data.stock.push({...data.stock[0],lot_id:'fixture-lot-2',lot_number:'TEST-LOT-2',quantity_on_hand:3,location_id:'TEST cabinet B',expires_at:'2020-01-01'});
 const admin=new URLSearchParams(location.search).get('role')!=='member';
+if (recheckQuery.has('daily-sections') && !data.equipment.some((item:any) => item.id === 'fixture-saw')) {
+ Object.assign(data.equipment[0], { compartment_label: 'Vehicle' });
+ data.equipment.push({...base,id:'fixture-pump',name:'TEST Primer',compartment_label:'Pump / Booster Tank'},
+  {...base,id:'fixture-saw',name:'TEST Saw',check_types:['inventory']});
+}
 const phoneJourney = new URLSearchParams(location.search).has('phone-journey');
 if (phoneJourney) {
  data.inspectionSchedules = Array.from({length:7}, (_,day) => ({
@@ -311,7 +316,7 @@ window.fetch=async(input,init)=>{
   if(b.action==='update_equipment'){
    const item=data.equipment.find((e:any)=>e.id===b.equipmentId);
    if(!admin||!item)return bad('No editable equipment',403);
-   Object.assign(item,{name:b.name,equipment_group:b.equipmentGroup,quantity_required:Number(b.quantityRequired),check_types:b.checkTypes,response_type:b.responseType,check_fields:b.requiredFields,check_alert:b.checkAlert,barcode:b.barcode,updated_at:stamp()});return ok({equipment:item});
+   Object.assign(item,{name:b.name,equipment_group:b.equipmentGroup,quantity_required:Number(b.quantityRequired),daily_setup:b.dailySetup,check_types:b.checkTypes,response_type:b.responseType,check_fields:b.requiredFields,check_alert:b.checkAlert,barcode:b.barcode,updated_at:stamp()});return ok({equipment:item});
   }
   if(b.action==='create_notice'||b.action==='create_work_order'){
    data.workOrders.push({id:crypto.randomUUID(),apparatus_id:b.apparatusId,apparatus_name:rig.name,equipment_id:b.equipmentId,status:'open',priority:b.priority,summary:b.summary||b.notes,details:b.details||b.notes,created_at:stamp(),opened_at:stamp(),opened_by:'Fictional crew',repair_cost:0,labor_hours:0,service_type:b.serviceType||'repair',assigned_employee_names:b.assignedEmployeeNames});return ok();

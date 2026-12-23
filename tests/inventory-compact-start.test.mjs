@@ -14,6 +14,7 @@ import * as rigModel from '../app/rig-workspace-model.ts';
 import * as rigQueue from '../app/inventory-rig-queue.ts';
 import * as recurrence from '../app/inventory-check-recurrence.ts';
 import * as containers from '../app/inventory-check-containers.ts';
+import * as dailyModel from '../app/inventory-daily.ts';
 import * as vehicleReadings from '../app/inventory-vehicle-readings.ts';
 import * as locationFilters from '../app/inventory-location-filter.ts';
 
@@ -30,7 +31,7 @@ function fixture({critical=true,loading=false,unavailable=false,equipmentRows,ca
   const navigations=[],opened=[];
   const react={useState(initial){const slot=state++;return[slot===0?data:slot===1?loading:slot===17&&unavailable?'Preview source unavailable':typeof initial==='function'?initial():initial,()=>{}];},useRef:initial=>({current:initial}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn(),useDeferredValue:value=>value};
   const mods={react,'react/jsx-runtime':jsx,'./rig-workspace-model':rigModel,'./inventory-index':indices,'./inventory-check-flow':workflow,'./workflow-status':statuses,'./inventory-service-schedule':services,'./inventory-workspace-filters':filters,'./inventory-asset-attention':attention,'./inventory-air-checks':air,'./inventory-rig-queue':rigQueue,
-    './inventory-check-recurrence':recurrence,'./inventory-check-containers':containers,'./inventory-vehicle-readings':vehicleReadings,
+    './inventory-check-recurrence':recurrence,'./inventory-check-containers':containers,'./inventory-daily':dailyModel,'./inventory-vehicle-readings':vehicleReadings,
     './workspace-view-state':{useWorkspaceViewState:(_key,initial)=>[initial,()=>{}]},'./use-unsaved-work':{useUnsavedWork(){},confirmLeavingWork:()=>canLeave},'./inventory-save-reference':{createInventorySaveReferences:()=>({})},'./conditional-json-reader':{createConditionalJsonReader:()=>({})},
   };
   const target={exports:{}};

@@ -1,4 +1,5 @@
 import * as groups from '../app/inventory-equipment-groups.ts';
+import * as dailyModel from '../app/inventory-daily.ts';
 import * as vehicleReadings from '../app/inventory-vehicle-readings.ts';
 import * as drugModel from "../app/inventory-drug-model.ts";
 import * as recurrence from "../app/inventory-check-recurrence.ts";
@@ -23,7 +24,7 @@ function harness(options={}){
   }};return builder;
  },async rpc(name,args){state.rpc.push({name,args});return {data:{id:args.p_id,changed:true}};}};
  const session={ok:true,context:{department:{id:'dept'},user:{id:'user',email:'fixture@example.test'}}};
- const imports={'../../inventory-equipment-groups':groups,'../../inventory-vehicle-readings':vehicleReadings, "../../inventory-drug-model":drugModel,"../../inventory-check-recurrence":recurrence,
+ const imports={'../../inventory-equipment-groups':groups,'../../inventory-daily':dailyModel,'../../inventory-vehicle-readings':vehicleReadings, "../../inventory-drug-model":drugModel,"../../inventory-check-recurrence":recurrence,
   '../../inventory-index':inventoryIndex,
   '../../lib/private-packet-response':{privatePacketResponse},
   '../../lib/supabase-server':{createInventorySupabaseClient:async()=>db},
