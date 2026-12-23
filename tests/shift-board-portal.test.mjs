@@ -1103,6 +1103,52 @@ test("opening availability only extends contiguous hours and protects unavailabl
   }
 });
 
+test("removing one overnight assignment preserves the seat, other hours and recurring crew", () => {
+  const admin = { ...viewer, admin: true };
+  const night = { ...overnight, pattern: "gold", key: "1-0", source: "rotation" };
+  const board = {
+    ...fixture,
+    patterns: [{ id: "gold", name: "Gold 2", active: true, every: 6, anchor: day,
+      startTime: night.startTime, endTime: night.endTime, counts: [1, 1, 1, 1] }],
+    crews: [{ id: "regular", pattern: "gold", role: night.role, member: "a",
+      from: day, to: plus(day, 30), every: 6, linked: true }],
+    seats: [
+      night,
+      { ...overnight, id: "daytime", startTime: "12:00", endTime: "18:00" },
+      { ...night, id: "next", date: plus(day, 6) },
+      { ...night, id: "second", member: "b", key: "1-1" },
+    ],
+  };
+  const clear = { action: "clear", id: night.id };
+  assert.throws(() => evaluate(board, clear, viewer, now));
+  assert.throws(() => evaluate(board, clear, admin, day + "T18:00"), /started/);
+  const draft = evaluate(board, clear, admin, now).board;
+  assert.deepEqual(draft.seats, board.seats);
+  assert.deepEqual(draft.draft.rows.map(r => r.after.id), [night.id]);
+  assert.throws(() => evaluate(draft, clear, admin, now), /Already open/);
+  const published = evaluate(draft, { action: "publish", requireAck: false }, admin, now).board;
+  assert.deepEqual(published.seats, [{ ...night, member: "", source: "" }, ...board.seats.slice(1)]);
+  assert.deepEqual(published.crews, board.crews);
+});
+
+test("removing a draft-only assignment keeps unrelated draft work and the original opening", () => {
+  const admin = { ...viewer, admin: true };
+  const open = { ...overnight, member: "" };
+  const unrelated = { before: otherSeat, after: { ...otherSeat, rig: "Relief" }, plannedAt: now };
+  const board = {
+    ...fixture,
+    seats: [open, otherSeat],
+    draft: { saved: now, rows: [
+      { before: open, after: { ...overnight, source: "Auto" }, plannedAt: now },
+      unrelated,
+    ] },
+  };
+  const result = evaluate(board, { action: "clear", id: open.id }, admin, now);
+  assert.deepEqual(result.board.seats, [open, otherSeat]);
+  assert.deepEqual(result.board.draft.rows, [unrelated]);
+  assert.equal(board.draft.rows.length, 2);
+});
+
 test("reopen only future out-of-service assignments via a separate admin draft", () => {
   const admin = {id:"a",admin:true,setup:true};
   const board = {...fixture, employmentEnds:{a:day}, seats:[

@@ -2891,6 +2891,12 @@ function Workspace({ initial }: { initial: State }) {
                 cmd={review.cmd}
               />
             )}
+            {review.cmd.action === "clear" && (
+              <p>
+                This position will be open for this shift only. Other shifts and
+                recurring assignments stay the same.
+              </p>
+            )}
             {review.cmd.action === "cancelAvailability" && (
               <div className="alert">
                 <strong>
@@ -3369,6 +3375,8 @@ function EditorForm({
       s.member === orig.member &&
       s.startTime === orig.startTime &&
       s.endTime === orig.endTime;
+    const unchanged = saved && s.note === orig.note && s.extra === orig.extra &&
+      s.rig === orig.rig;
     return form(
       { action: "seat", value: s },
       <>
@@ -3411,9 +3419,38 @@ function EditorForm({
           </div>
         )}
         {orig ? (
-          <h3>
-            {fmt(s.date)} · {title(b, s.pattern)}
-          </h3>
+          <>
+            <h3>
+              {fmt(s.date)} · {title(b, s.pattern)}
+            </h3>
+            {orig.member && (
+              <div className="panel pad stack">
+                <div>
+                  <strong>{label(b, orig.member)}</strong>
+                  <small>{orig.role} · {orig.rig || "Float"} · {hoursText(orig)}</small>
+                </div>
+                {future(orig, now) ? (
+                  <>
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={!unchanged}
+                      onClick={() => stage({ action: "clear", id: orig.id })}
+                    >
+                      Remove from this shift
+                    </button>
+                    <small>
+                      {unchanged
+                        ? "Leaves this spot open for this date only. You’ll review before saving."
+                        : "Review or undo your edits before removing this member."}
+                    </small>
+                  </>
+                ) : (
+                  <small>This shift has started. Use Daily Log for actual staffing.</small>
+                )}
+              </div>
+            )}
+          </>
         ) : (
           <div className="pair">
             {field("Date", s.date, (date) => seat({ ...s, date }), "date")}
@@ -3506,11 +3543,6 @@ function EditorForm({
         {box("Extra coverage", s.extra, (extra) => seat({ ...s, extra }))}
         {times(s, (v) => seat({ ...s, ...v }))}
         <h3>Assigned to {s.member ? label(b, s.member) : "nobody"}</h3>
-        {orig?.member && (
-          <button type="button" onClick={() => stage({ action: "clear", id })}>
-            Clear this assignment
-          </button>
-        )}
         <details open={!orig || !!orig.member || !top.length}>
           <summary>All members & eligibility</summary>
           <div className="row">
