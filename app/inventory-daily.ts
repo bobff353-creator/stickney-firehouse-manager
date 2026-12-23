@@ -1,3 +1,5 @@
+import { vehicleReading } from "./inventory-vehicle-readings.ts";
+
 export const dailySections = {
   vehicle: "Vehicle",
   pump: "Pump / Booster",
@@ -13,7 +15,10 @@ export const dailyLevels = {
 export type DailySection = keyof typeof dailySections;
 export type ToolSetup = { section: "tools"; level: keyof typeof dailyLevels | "none"; question: string };
 type DailySetup = { section: DailySection } | ToolSetup | {section: "equipment"; minimumPsi: 4100};
-type Item = { daily_setup?: unknown; compartment_label?: unknown; check_types?: unknown };
+type Item = {
+  daily_setup?: unknown; compartment_label?: unknown; check_types?: unknown;
+  id?: unknown; equipment_id?: unknown; name?: unknown; equipment_name?: unknown; response_type?: unknown;
+};
 
 // An unconfigured, already assigned daily item keeps its original response controls.
 export function dailySetup(input: unknown): DailySetup | null {
@@ -33,6 +38,12 @@ export function dailySetup(input: unknown): DailySetup | null {
 export function dailySectionId(item: Item): DailySection {
   const saved = dailySetup(item.daily_setup);
   if (saved) return saved.section;
+  // Some rigs store vehicle readings in the Cab alongside actual equipment.
+  // Setup uses the asset row, while an open check references it by equipment_id.
+  const reading = vehicleReading(String(item.equipment_id ?? item.id ?? ""), "daily");
+  const name = String(item.equipment_name ?? item.name ?? "").trim();
+  if (reading?.label === "Fuel level" || item.response_type === "mileage"
+    || /^(?:record )?(?:miles|mileage|odometer)$/i.test(name)) return "vehicle";
   const label = String(item.compartment_label ?? "").trim();
   if (/^(vehicle|engine compartment|lights & electrical)$/i.test(label)) return "vehicle";
   if (/^pump\s*(?:\/|$)/i.test(label)) return "pump";

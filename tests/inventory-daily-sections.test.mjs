@@ -18,6 +18,30 @@ test("legacy daily locations keep their response, overrides apply to one rig ite
   for (const input of [{...tool,section:"bad"}, {...tool,level:"diesel"}, {...tool,question:" "}, {section:"pump",question:"a"}]) assert.equal(dailySetup(input),null);
 });
 
+test("cab fuel and odometer readings belong to Vehicle in setup, preview and resumed daily checks", () => {
+  const cab = {compartment_label:"Cab", check_types:["daily"], daily_setup:null};
+  const rigs = [
+    ["35e82fda-62b1-445b-a5c2-d74dd2740bc6", "Record miles"],
+    ["7c876af3-9658-4d9d-bed3-0e9e6a51dda7", "Record miles"],
+    ["0361330e-6cf9-454c-8356-f5d9f968da35", "Record mileage"],
+    ["6e5c8802-db7b-4379-95a2-8a7108f0a2bc", "Record mileage"],
+  ];
+  for (const [fuelId, mileage] of rigs) {
+    for (const [id, name] of [[fuelId,"Fuel - fill at 3/4"],["odometer",mileage]]) {
+      assert.equal(dailyBadge({...cab,id,name}), "Daily · Vehicle");
+      for (const result of ["pending","pass"]) {
+        const row = {...cab,id:"check-item",equipment_id:id,equipment_name:name,result};
+        assert.equal(dailySection(row),"Vehicle");
+        assert.equal(dailySection({...row,daily_setup:{section:"equipment"}}),"Equipment");
+      }
+    }
+  }
+  for (const name of ["Knox Box keys","Fuel card and PIN","Saw fuel level","Resource books"]) {
+    assert.equal(dailySection({...cab,equipment_name:name}),"Equipment");
+  }
+  assert.equal(dailySection({...cab,name:"Saw",daily_setup:tool}),"Small tools & electronics");
+});
+
 test("Postgres captures same-rig daily settings only, freezes them and validates readings with actual crew note format", async t => {
   const db = new PGlite();
   t.after(() => db.close());
