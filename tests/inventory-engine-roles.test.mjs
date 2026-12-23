@@ -254,6 +254,45 @@ async function verifyFirstOutMeters(pg, start, swap) {
   assert.equal(await rit(engineA),2);
   assert.equal(await rit(engineB),0);
   assert.deepEqual(await planned(),[engineA,truck]);
+  await finishDaily();
+  await pg.exec(`
+    RESET ROLE;
+    ALTER TABLE inventory_check_items ADD COLUMN daily_setup jsonb;
+    ALTER TABLE inventory_equipment ADD COLUMN daily_setup jsonb;
+    INSERT INTO inventory_equipment(department_id,apparatus_id,compartment_id,name,source_key,check_types,updated_at)
+    SELECT c.department_id,c.apparatus_id,c.id,
+      CASE WHEN visual THEN 'Visually check all other hose, tools and equipment' ELSE 'Run and operate all power tools' END,
+      CASE WHEN visual THEN other_key ELSE power END,ARRAY['daily'],'2026-08-25 05:25:55.41337+00'
+      FROM inventory_compartments c JOIN (VALUES
+        ('${engineA}','form-256-024','form-256-025'),('${engineB}','form-254-024','form-254-025'),
+        ('${truck}','form-431-027','form-431-028'),('${other}','form-256-024','form-256-025')
+      ) src(rig,power,other_key) ON c.apparatus_id=rig::uuid
+      CROSS JOIN (VALUES(true),(false)) k(visual) WHERE c.label='Cab';
+    INSERT INTO inventory_checks(id,department_id,apparatus_id,check_type,status)
+      VALUES ('a0099808-a6bc-467e-a6be-2278ef16180c','${dept}','${truck}','daily','in_progress');
+    INSERT INTO inventory_check_items(id,department_id,check_id,equipment_id,result)
+      SELECT CASE WHEN source_key='form-431-027' THEN '7cc2c601-162b-436f-8914-80fd00f5bc5e'::uuid
+        ELSE '878946d3-b416-45cb-8739-c525fd6a4918'::uuid END,department_id,'a0099808-a6bc-467e-a6be-2278ef16180c',id,'pending'
+      FROM inventory_equipment WHERE source_key IN ('form-431-027','form-431-028');
+  `);
+  const removeGeneral = migration("20261223193000_inventory_retire_general_daily_prompts");
+  const originals = await snapshot();
+  const preserved = originals.filter(i=>i.check_id!=='a0099808-a6bc-467e-a6be-2278ef16180c');
+  const exclusions = async () => (await pg.query("SELECT original_item FROM private.inventory_excluded_check_items WHERE check_id=$1",['a0099808-a6bc-467e-a6be-2278ef16180c'])).rows;
+  await pg.exec(`BEGIN; UPDATE inventory_check_items SET result='pass' WHERE id='7cc2c601-162b-436f-8914-80fd00f5bc5e'; ${removeGeneral}`);
+  assert.equal((await exclusions()).length,1);
+  assert.equal((await snapshot()).find(i=>i.id==='7cc2c601-162b-436f-8914-80fd00f5bc5e').result,'pass');
+  await pg.exec('ROLLBACK');
+  await pg.exec(`BEGIN; UPDATE inventory_checks SET status='completed' WHERE id='a0099808-a6bc-467e-a6be-2278ef16180c'; ${removeGeneral}`);
+  assert.deepEqual(await snapshot(),originals);
+  await pg.exec('ROLLBACK');
+  const otherRows = async () => (await pg.query("SELECT * FROM inventory_equipment WHERE department_id<>$1 OR source_key IS NULL OR source_key NOT IN ('form-256-024','form-256-025','form-254-024','form-254-025','form-431-027','form-431-028') ORDER BY id",[dept])).rows;
+  const before = await otherRows();
+  await pg.exec(removeGeneral);
+  assert.deepEqual(await snapshot(),preserved);
+  assert.equal((await exclusions()).length,2);
+  assert.deepEqual(await otherRows(),before);
+  assert.equal((await pg.query("SELECT count(*)::int n FROM inventory_equipment WHERE department_id=$1 AND source_key IN ('form-256-024','form-256-025','form-254-024','form-254-025','form-431-027','form-431-028') AND cardinality(check_types)=0",[dept])).rows[0].n,6);
 }
 
 test("the weekly role filter leaves other check types alone", () => {
