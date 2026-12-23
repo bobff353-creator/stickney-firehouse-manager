@@ -1421,7 +1421,7 @@ export default function InventoryOperations({
                 if (await recordCheckItems("item-" + itemId, { action: "record_check_item", checkItemId: itemId, result: "not_applicable", notes: toolNotes(tool, "", "not_applicable") })) clearVehicleReading(itemId);
               }}>N/A</button>
           </div>
-        </div> : observation && currentObservation ? <div className="numeric-reading-entry">
+        </div> : observation && !observation.levelButtons && currentObservation ? <div className="numeric-reading-entry">
           {observation.label === "Fuel level" ? <FuelButtons spec={observation} value={currentObservation.value}
             disabled={Boolean(busy) || !itemCanCheck}
             choose={level => setVehicleReadings(current => ({ ...current, [itemId]: { ...currentObservation, value: level } }))} /> : <>
@@ -1446,17 +1446,30 @@ export default function InventoryOperations({
             <input id={`numeric-reading-${itemId}`} type="number" inputMode="decimal" min="0" step="0.1" placeholder="Enter reading" value={reading} onChange={(event) => setNumericReadings((current) => ({ ...current, [itemId]: event.target.value }))} disabled={Boolean(busy) || !itemCanCheck} />
             <button type="button" disabled={Boolean(busy) || !itemCanCheck || reading.trim() === "" || !Number.isFinite(Number(reading)) || Number(reading) < 0} onClick={() => void recordCheckItems(`item-${itemId}`, { action: "record_check_item", checkItemId: itemId, result: "pass", numericReading: reading })}>Save reading</button>
           </div>
-        </div> : fluidItem ? <div className="check-actions" aria-label={`Fluid level for ${value(item, "equipment_name")}`}>
-          {(["Low", "In range", "High"] as const).map((level) => <button key={level} className={level === "In range" ? "pass" : "failed"} disabled={Boolean(busy) || !itemCanCheck} onClick={() => {
-            if (level === "In range") void recordCheckItems(`item-${itemId}`, { action: "record_check_item", checkItemId: itemId, result: "pass", notes: "Fluid level: In range" });
-            else { setDeficiencyAssignees([]); setDeficiencyItem({ ...item, notes: `Fluid level: ${level}` }); }
-          }}>{level}</button>)}
+        </div> : fluidItem || observation?.levelButtons ? <div className="check-actions" role="group" aria-label={`Fluid level for ${value(item, "equipment_name")}`}>
+          {(observation?.options ?? ["Low", "In range", "High"]).map(level => (
+            <button key={level} type="button" className={level === "In range" ? "pass" : "failed"}
+              disabled={Boolean(busy) || !itemCanCheck} onClick={async () => {
+                const notes = observation
+                  ? vehicleReadingNotes(observation, level, currentObservation?.comments ?? "")
+                  : `Fluid level: ${level}`;
+                if (level !== "In range") {
+                  setDeficiencyAssignees([]);
+                  setDeficiencyItem({ ...item, notes });
+                  return;
+                }
+                const saved = await recordCheckItems(`item-${itemId}`, { action: "record_check_item", checkItemId: itemId, result: "pass", notes });
+                if (saved && observation) clearVehicleReading(itemId);
+              }}>{level}</button>
+          ))}
         </div> : <div className="check-actions" aria-label={`Check ${value(item, "equipment_name")}`}>
           <button className="pass" disabled={Boolean(busy) || !itemCanCheck} onClick={() => void recordCheckItems(`item-${itemId}`, { action: "record_check_item", checkItemId: itemId, result: "pass" })}>Pass</button>
           <button className="failed" disabled={Boolean(busy) || !itemCanCheck} onClick={() => { setDeficiencyAssignees([]); setDeficiencyItem(item); }}>Issue</button>
           <button disabled={Boolean(busy) || !itemCanCheck} onClick={() => void recordCheckItems(`item-${itemId}`, { action: "record_check_item", checkItemId: itemId, result: "not_applicable" })}>N/A</button>
           {allowsRelocation ? <button className="relocate" disabled={Boolean(busy) || !itemCanCheck || Boolean(pendingLocationChange)} onClick={() => openRelocation(item)}>{pendingLocationChange ? "Location review pending" : "Wrong location"}</button> : null}
         </div>}
+        {!preview && observation?.levelButtons && vehicleReadings[itemId]?.value &&
+          <p className="check-save-feedback" role="status">Unsaved reading · {vehicleReadings[itemId].value}. Choose a level to continue.</p>}
         {!preview && busy === `item-${itemId}` ? <p className="check-save-feedback" role="status">Saving result…</p> : null}
         {!preview && itemSaveError?.name === `item-${itemId}` ? <p className="check-save-feedback ops-error" role="alert">{itemSaveError.message} This item has not been confirmed saved.</p> : null}
       </article>

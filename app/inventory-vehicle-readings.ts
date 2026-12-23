@@ -3,6 +3,7 @@ const fuelLevels = ["Full", "7/8", "3/4", "5/8", "1/2", "3/8", "1/4", "1/8"];
 
 export type Reading = {
   label: string;
+  levelButtons?: boolean;
   options?: string[];
   issueOptions?: string[];
   commentLabel?: string;
@@ -18,7 +19,7 @@ const fullWater: Reading = { label: "Water level", options: tankLevels, issueOpt
 const weekly1201Water: Reading = { label: "Water level", options: tankLevels, commentLabel: "Pump and tank comments" };
 const eighthsWater: Reading = { ...fullWater, options: [...fuelLevels.slice(0, -1), "Empty"], issueOptions: [...fuelLevels.slice(1, -1), "Empty"] };
 const ritPressure: Reading = { label: "R.I.T. cylinder pressure", target: 4500, max: 6000, unit: "PSI", commentLabel: "Cab comments" };
-const coolant: Reading = { label: "Coolant / radiator level", options: ["Low", "In range", "High"], issueOptions: ["Low", "High"] };
+const coolant: Reading = { label: "Coolant / radiator level", levelButtons: true, options: ["Low", "In range", "High"], issueOptions: ["Low", "High"] };
 const def: Reading = { label: "DEF level", options: ["Full", "7/8", "3/4", "5/8", "1/2", "3/8", "1/4", "Empty"], issueOptions: ["1/2", "3/8", "1/4", "Empty"], instruction: "Refill at 1/2. The checklist calls for one 2.5-gallon container." };
 const engineHours: Reading = { label: "Engine hours", unit: "hours" };
 const pumpHours: Reading = { label: "Pump hours", unit: "hours" };
@@ -30,7 +31,7 @@ const readings: Record<string, { check: "daily" | "weekly" | "both"; reading: Re
   "cb442364-b056-43cd-b35e-7f47c95f948d": { check: "daily", reading: ritPressure },
   "61e2cbe9-266c-44bf-9744-2f40a368c513": { check: "weekly", reading: fullWater },
   "241e2aa7-00a3-48ef-a443-3876c11ed9fb": { check: "daily", reading: fullWater },
-  "98bb0fd3-c7d6-4987-8bd6-1fc5912683f6": { check: "weekly", reading: coolant },
+  "98bb0fd3-c7d6-4987-8bd6-1fc5912683f6": { check: "both", reading: coolant },
   "ed0d02bf-5b36-4ae2-b919-748493e391be": { check: "daily", reading: fuel },
   "e77c7670-25f5-46bb-8b24-5119ec59d84b": { check: "weekly", reading: fuel },
   "8c7adc6e-616f-4e40-b9d2-abd1b615100a": { check: "daily", reading: ritPressure },
@@ -65,7 +66,7 @@ const readings: Record<string, { check: "daily" | "weekly" | "both"; reading: Re
   "576787fc-cff4-4f55-bcb0-160f716b2c61": { check: "daily", reading: fullWater },
   "d2aabe6d-3467-45d8-9cf3-c254e2588a8f": { check: "daily", reading: { label: "Foam level", options: [...tankLevels, "Not checked"] } },
   "df3d5955-0e6d-4699-9467-818856a765a0": { check: "daily", reading: ritPressure },
-  "1b50ddee-1981-4ee5-927b-3f2e9120541b": { check: "weekly", reading: { label: "Antifreeze / radiator level", options: ["Low", "In range", "High"], issueOptions: ["Low", "High"] } },
+  "1b50ddee-1981-4ee5-927b-3f2e9120541b": { check: "both", reading: { ...coolant, label: "Antifreeze / radiator level" } },
   "8baa5891-dcf0-41a9-94a5-0809d064600d": { check: "weekly", reading: engineHours },
   "89f1d86f-1e43-4d56-99af-339287508823": { check: "weekly", reading: def },
   "991ecd9f-7338-4ab1-aa35-2f2538866114": { check: "weekly", reading: eighthsWater },
