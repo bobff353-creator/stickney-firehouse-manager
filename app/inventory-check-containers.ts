@@ -85,3 +85,12 @@ export function checklistContainers(rows:InventoryRow[],equipment:InventoryRow[]
 export function containedProgress(node:ChecklistNode):{total:number;pending:number}{
  return node.children.reduce((count,child)=>{const nested=containedProgress(child);return {total:count.total+(child.row?1:0)+nested.total,pending:count.pending+(child.row?.result==='pending'?1:0)+nested.pending};},{total:0,pending:0});
 }
+
+/** The bag may have its own result or just group other rows. */
+export function checklistProgressLabel(node: ChecklistNode, preview = false) {
+ const contents = containedProgress(node);
+ const total = contents.total + (node.row ? 1 : 0);
+ const remaining = contents.pending + (node.row?.result === 'pending' ? 1 : 0);
+ const count = total + (total === 1 ? ' check' : ' checks');
+ return preview ? count : count + ' · ' + remaining + ' remaining';
+}

@@ -212,11 +212,57 @@ async function verifyFirstOutMeters(pg, start, swap) {
   }
   assert.equal((await pg.query("SELECT count(*)::int n FROM inventory_meter_status WHERE department_id=$1",[other])).rows[0].n,0);
   assert.equal((await pg.query("SELECT has_table_privilege('anon','inventory_meter_status','select') AS allowed")).rows[0].allowed,false);
+  await finishDaily();
+  await pg.exec(`
+    RESET ROLE;
+    INSERT INTO inventory_equipment(department_id,apparatus_id,compartment_id,name,source_key,check_types)
+      SELECT department_id,apparatus_id,id,'R.I.T. bag - cylinder at 4500 PSI',
+        CASE WHEN apparatus_id='${engineA}' THEN 'form-256-020' ELSE 'form-254-020' END,ARRAY['daily']
+      FROM inventory_compartments WHERE label='Cab' AND apparatus_id IN ('${engineA}','${engineB}');
+    UPDATE inventory_equipment SET check_types=ARRAY['daily','air_pack'],id='ef9b4637-bbbc-4200-802f-e8e6fc99955d'
+      WHERE apparatus_id='${engineA}' AND source_key='engine-weekly:r.i.t. bag - 60 minute scba bottle';
+    INSERT INTO inventory_checks(id,department_id,apparatus_id,check_type,status)
+      VALUES ('35bb7520-6266-4393-a0cc-32001458044d','${dept}','${engineA}','daily','in_progress');
+    INSERT INTO inventory_check_items(id,department_id,check_id,equipment_id,result)
+      VALUES ('c066d60a-0b72-4370-aa14-fced0e1ffd46','${dept}','35bb7520-6266-4393-a0cc-32001458044d','ef9b4637-bbbc-4200-802f-e8e6fc99955d','pending');
+    INSERT INTO inventory_check_items(department_id,check_id,equipment_id,result)
+      SELECT department_id,'35bb7520-6266-4393-a0cc-32001458044d',id,'pass' FROM inventory_equipment WHERE source_key='form-256-020';
+  `);
+  const beforeRit = await snapshot();
+  await pg.exec(migration("20261223190000_inventory_first_out_daily_rit"));
+  assert.deepEqual(await snapshot(),beforeRit);
+  const correction = migration("20261223190500_preserve_reserve_rit_item");
+  const itemId="c066d60a-0b72-4370-aa14-fced0e1ffd46";
+  const originalItem=beforeRit.find(item=>item.id===itemId);
+  await pg.exec(`BEGIN; UPDATE inventory_check_items SET notes='new work' WHERE id='${itemId}'; ${correction}`);
+  assert.equal((await snapshot()).find(item=>item.id===itemId).notes,"new work");
+  await pg.exec("ROLLBACK");
+  await pg.exec(`BEGIN; UPDATE inventory_engine_weekly_roles SET first_out='1201' WHERE department_id='${dept}'; ${correction}`);
+  assert.deepEqual(await snapshot(),beforeRit);
+  await pg.exec("ROLLBACK");
+  await pg.exec(correction);
+  assert.deepEqual(await snapshot(),beforeRit.filter(item=>item.id!==itemId));
+  assert.deepEqual((await pg.query("SELECT original_item FROM private.inventory_excluded_check_items")).rows,[{original_item:originalItem}]);
+  await pg.exec("SET ROLE authenticated");
+  await finishDaily();
+  const rit = async rig => (await pg.query("SELECT count(*)::int AS n FROM inventory_check_items i JOIN inventory_equipment e ON e.id=i.equipment_id WHERE i.check_id=$1 AND e.name LIKE 'R.I.T.%'",[await open(rig,"daily")])).rows[0].n;
+  assert.equal(await rit(engineA),0);
+  assert.equal(await rit(engineB),1);
+  await swap("1201",4);
+  assert.equal(await rit(engineA),0,"existing reserve snapshot is unchanged");
+  await finishDaily();
+  assert.equal(await rit(engineA),2);
+  assert.equal(await rit(engineB),0);
+  assert.deepEqual(await planned(),[engineA,truck]);
 }
 
 test("the weekly role filter leaves other check types alone", () => {
   const role = engineWeeklyRole("1201", {first_out:"1203",revision:1});
   assert.equal(role, "reserve");
+  assert.equal(matchesWeeklyRole({daily_first_out_only:true}, "daily", role),false);
+  assert.equal(matchesWeeklyRole({daily_first_out_only:true}, "daily", "frontline"),true);
+  assert.equal(matchesWeeklyRole({daily_first_out_only:true}, "inventory", role),true);
+  assert.equal(matchesWeeklyRole({daily_first_out_only:true}, "daily", null),false);
   assert.equal(matchesWeeklyRole({daily_meter_role:"first_out"}, "daily", role),false);
   assert.equal(matchesWeeklyRole({daily_meter_role:"always"}, "daily", null),true);
   assert.equal(matchesWeeklyRole({daily_meter_role:"first_out"}, "inventory", role),true);

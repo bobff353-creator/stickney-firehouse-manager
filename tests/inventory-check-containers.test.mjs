@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ambulanceJumpBagChecklist,checklistContainers,checklistLocation,containedProgress} from '../app/inventory-check-containers.ts';
+import {ambulanceJumpBagChecklist,checklistContainers,checklistLocation,containedProgress,checklistProgressLabel} from '../app/inventory-check-containers.ts';
 const asset=(id,parent=null,type='individual',rig='engine',location='cab')=>({id,name:id,item_type:type,parent_equipment_id:parent,apparatus_id:rig,compartment_id:location});
 const row=(id,result='pending',location='Cab')=>({id:'saved-'+id,equipment_id:id,equipment_name:id,compartment_label:location,result});
 const flatten=nodes=>nodes.flatMap(node=>[...(node.row?[node.row]:[]),...flatten(node.children)]);
@@ -64,4 +64,15 @@ test('the same pouch holds equipment and supplies with independent crew results'
  assert.deepEqual(root.children.map(p=>p.label),['Upper','Main compartment']);
  assert.equal(root.children[0].children.length,2);
  assert.deepEqual(containedProgress(root),{total:3,pending:2});
+});
+test('bag summary counts separately checked bags and cylinders without counting grouping headers',()=>{
+ const equipment=[asset('EMS Bag',null,'bag'),asset('O2','EMS Bag')];
+ const label=(rows,preview=false)=>checklistProgressLabel(checklistContainers(rows,equipment)[0],preview);
+ assert.equal(label([row('EMS Bag'),row('O2')]),'2 checks · 2 remaining');
+ assert.equal(label([row('EMS Bag'),row('O2','pass')]),'2 checks · 1 remaining');
+ assert.equal(label([row('EMS Bag','pass'),row('O2')]),'2 checks · 1 remaining');
+ assert.equal(label([row('EMS Bag','pass'),row('O2','pass')]),'2 checks · 0 remaining');
+ assert.equal(label([row('O2')]),'1 check · 1 remaining');
+ assert.equal(label([row('EMS Bag')]),'1 check · 1 remaining');
+ assert.equal(label([row('EMS Bag'),row('O2')],true),'2 checks');
 });

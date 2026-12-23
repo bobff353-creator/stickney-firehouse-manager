@@ -7,8 +7,8 @@ export function engineWeeklyRole(rig: unknown, roles?: EngineWeeklyRoles | null)
   return rig === roles.first_out ? 'frontline' : 'reserve';
 }
 
-export function matchesWeeklyRole(item: { weekly_engine_role?: unknown; daily_meter_role?: unknown }, checkType: string, role: unknown) {
-  if (checkType === 'daily' && item.daily_meter_role === 'first_out') return role === 'frontline';
+export function matchesWeeklyRole(item: { weekly_engine_role?: unknown; daily_meter_role?: unknown; daily_first_out_only?: unknown }, checkType: string, role: unknown) {
+  if (checkType === 'daily' && (item.daily_meter_role === 'first_out' || item.daily_first_out_only === true)) return role === 'frontline';
   return checkType !== 'weekly' || !item.weekly_engine_role || item.weekly_engine_role === role;
 }
 
