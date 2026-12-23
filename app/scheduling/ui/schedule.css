@@ -672,12 +672,31 @@ details[open] > summary {
 .calendar {
   overflow: hidden;
 }
+.calendarDay {
+  grid-column: 1 / -1;
+  padding: clamp(10px, 2vw, 20px);
+  gap: 10px;
+  background: var(--sub);
+  border-block: 1px solid var(--line);
+  border-top: 3px solid var(--brand);
+}
+.calendarDay > .row {
+  scroll-margin-block: 14rem;
+}
+.calendarDay .position:first-child {
+  border-top: 0;
+  border-top-left-radius: 14px;
+  border-top-right-radius: 14px;
+}
+.calendar > button:focus-visible {
+  outline-offset: -3px;
+}
 .calendar > b {
   text-align: center;
   padding: 12px 1px;
   font-size: 0.88rem;
 }
-.calendar button {
+.calendar > button {
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -688,10 +707,10 @@ details[open] > summary {
   gap: 5px;
   border-width: 1px 0 0 1px;
 }
-.calendar strong {
+.calendar > button strong {
   font-size: 1.1rem;
 }
-.calendar .tag {
+.calendar > button .tag {
   padding: 3px 6px;
 }
 .empty,
@@ -870,7 +889,7 @@ pre {
     width: auto;
     padding: 10px;
   }
-  .calendar button {
+  .calendar > button {
     padding: 7px;
   }
   .pad {
@@ -1006,13 +1025,13 @@ pre {
     display: flex;
     align-items: stretch;
   }
-  .calendar button {
+  .calendar > button {
     min-height: 78px;
     padding: 6px 2px;
     align-items: center;
   }
-  .calendar .tag,
-  .calendar small {
+  .calendar > button .tag,
+  .calendar > button small {
     font-size: 0.75rem;
     padding: 1px 2px;
     text-align: center;
@@ -1138,7 +1157,7 @@ pre {
     color: black;
     background: white;
   }
-  .calendar button {
+  .calendar > button {
     min-height: 68px;
   }
   .stack,
@@ -1322,7 +1341,7 @@ dialog.wideEditor {
 .seatCounts > .row {
   padding: 4px 0;
 }
-.calendar button .tourName {
+.calendar > button .tourName {
   font-weight: 700;
   color: var(--brand);
 }

@@ -101,6 +101,13 @@ board.availability = board.people.map((p) => ({
   endTime: "00:00",
   note: "",
 }));
+if (new URLSearchParams(location.search).has("calendarDay")) {
+  const fourth = plus(now.slice(0, 8) + "01", 32).slice(0, 8) + "04";
+  board.seats = [0, 4, 8, 9].map((i, n) => ({
+    ...board.seats[i], date: fourth, member: ["test0", "test0", "test1", ""][n],
+  }));
+  board.availability = [{ ...board.availability[0], availabilityDate: fourth }];
+}
 if (new URLSearchParams(location.search).has("withAck")) {
   board.notice = { ...board.notice, enabled: true, confirmed: { test0: now } };
 }

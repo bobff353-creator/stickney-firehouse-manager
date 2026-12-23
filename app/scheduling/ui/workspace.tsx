@@ -36,7 +36,7 @@ import { Dashboard, MemberHome, DraftReview, Receipts } from "./front";
 import { LeaveOptions } from "./leave-options";
 import { PatternWorkers } from "./pattern-workers";
 import { defaultPlan, planText } from "../lib/planning";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CalendarDays,
   ChevronLeft,
@@ -667,18 +667,27 @@ function Workspace({ initial }: { initial: State }) {
   const slot = (s: Seat, m?: string) =>
     open({ kind: "position", id: s.id, member: m });
   const add = (d = day) => open({ kind: "position", date: d });
-  const nav = (n: number) =>
+  const [expandedDay, expandDay] = useState(hasDate ? preferredDate : "");
+  const selectedCell = useRef<HTMLButtonElement>(null);
+  const detailHeading = useRef<HTMLDivElement>(null);
+  const selectDate = (date: string) => {
+    pick(date);
+    if (page === "My schedule") expandDay(date);
+  };
+  const nav = (n: number) => {
+    expandDay("");
     pick(
       view === "Month" || page !== "Shift board"
         ? changeMonth(day, n)
         : plus(day, n * (view === "Week" ? 7 : view === "3 days" ? 3 : 1)),
     );
+  };
   const dates = (
     <div className="row dates">
       <button aria-label="Previous" onClick={() => nav(-1)}>
         <ChevronLeft />
       </button>
-      <button onClick={() => pick(today)}>Today</button>
+      <button onClick={() => selectDate(today)}>Today</button>
       <button aria-label="Next" onClick={() => nav(1)}>
         <ChevronRight />
       </button>
@@ -689,7 +698,7 @@ function Workspace({ initial }: { initial: State }) {
           type="date"
           aria-label="Jump to date"
           value={day}
-          onChange={(e) => e.target.value && pick(e.target.value)}
+          onChange={(e) => e.target.value && selectDate(e.target.value)}
         />
       </label>
     </div>
@@ -788,9 +797,62 @@ function Workspace({ initial }: { initial: State }) {
       </button>
     );
   }
+  function personalDay() {
+    const shifts = dateSeats.filter((s) => wholeCrew || s.member === mine);
+    const entry = b.availability.find(
+      (a) => a.employeeId === mine && a.availabilityDate === day,
+    );
+    return (
+      <section className="calendarDay stack" id="my-calendar-day" aria-labelledby="my-day-title">
+        <div className="row between" ref={detailHeading}>
+          <h3 id="my-day-title">{fmt(day, { weekday: "long", month: "long", day: "numeric" })}</h3>
+          <button
+            onClick={() => {
+              selectedCell.current?.focus();
+              expandDay("");
+            }}
+          >
+            <X /> Close day
+          </button>
+        </div>
+        {shifts.length ? (
+          <div className="panel">{shifts.map((s) => card(s, true))}</div>
+        ) : (
+          <p>{wholeCrew ? "No shifts start this day." : "No personal shifts starting this day."}</p>
+        )}
+        {(entry || day >= today) && (
+          <button
+            className="between"
+            onClick={() => open({ kind: "availability", member: mine, date: day })}
+          >
+            {entry ? (
+              <>
+                <span>
+                  {entry.status === "available" ? "Available" : "Unavailable"} ·{" "}
+                  {entry.allDay ? "All day" : hoursText(entry)} {entry.note}
+                  {entry.series && (
+                    <small>Every {entry.every} days through {entry.through} · Edit or cancel</small>
+                  )}
+                </span>
+                <Pencil />
+              </>
+            ) : (
+              <>Add availability for {fmt(day)} <Plus /></>
+            )}
+          </button>
+        )}
+      </section>
+    );
+  }
+
   function calendar(personal = false) {
     const dates = monthDays(day),
       offset = new Date(dates[0] + "T12:00Z").getUTCDay();
+    const selectedIndex = dates.indexOf(day);
+    const weekEnd = Math.min(
+      selectedIndex + 6 - ((offset + selectedIndex) % 7),
+      dates.length - 1,
+    );
     return (
       <div className="calendar panel">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((x) => (
@@ -799,7 +861,8 @@ function Workspace({ initial }: { initial: State }) {
         {Array.from({ length: offset }, (_, i) => (
           <span key={i} />
         ))}
-        {dates.map((d) => {
+        {dates.map((d, index) => {
+          const expanded = personal && day === expandedDay && d === day;
           const all = daily(d).filter(
               (s) => personal || !tour || s.pattern === tour,
             ),
@@ -808,11 +871,18 @@ function Workspace({ initial }: { initial: State }) {
             a = b.availability.find(
               (a) => a.employeeId === mine && a.availabilityDate === d,
             );
-          return (
+          const cell = (
             <button
-              key={d}
+              ref={expanded ? selectedCell : undefined}
               className={d === day ? "picked" : ""}
-              onClick={() => (personal ? pick(d) : board(d))}
+              aria-expanded={personal ? expanded : undefined}
+              aria-controls={expanded ? "my-calendar-day" : undefined}
+              aria-current={d === today ? "date" : undefined}
+              onClick={() => {
+                if (!personal) return board(d);
+                if (expanded) expandDay("");
+                else selectDate(d);
+              }}
             >
               <strong>{Number(d.slice(-2))}</strong>
               {!personal &&
@@ -861,6 +931,12 @@ function Workspace({ initial }: { initial: State }) {
                 <small>Unbuilt</small>
               )}
             </button>
+          );
+          return (
+            <Fragment key={d}>
+              {cell}
+              {personal && day === expandedDay && index === weekEnd && personalDay()}
+            </Fragment>
           );
         })}
       </div>
@@ -1303,6 +1379,10 @@ function Workspace({ initial }: { initial: State }) {
   );
 
   const [personalTab, tab] = useState(hasDate ? "Calendar" : "Home");
+  useEffect(() => {
+    if (page === "My schedule" && personalTab === "Calendar" && day === expandedDay)
+      detailHeading.current?.scrollIntoView({ block: "nearest" });
+  }, [page, personalTab, day, expandedDay]);
   const roster = people.filter((p) => !p.lastDay);
   const datedMembers = people.filter((p) => p.lastDay);
   const matches = (p: Person) =>
@@ -2514,6 +2594,7 @@ function Workspace({ initial }: { initial: State }) {
                     filterTour("");
                     roleSet("");
                     pick(today);
+                    expandDay("");
                     startSet(today);
                     endSet(plus(today, 13));
                     rangeSet(14);
@@ -2528,7 +2609,7 @@ function Workspace({ initial }: { initial: State }) {
                   now={now}
                   card={(s) => <div className="panel">{card(s, true)}</div>}
                   show={(d) => {
-                    pick(d);
+                    selectDate(d);
                     tab("Calendar");
                     showCrew(false);
                   }}
@@ -2621,21 +2702,6 @@ function Workspace({ initial }: { initial: State }) {
                         Show entire crew
                       </label>
                       {calendar(true)}
-                      <h3>{fmt(day)}</h3>
-                      {!dateSeats.some(
-                        (s) => wholeCrew || s.member === mine,
-                      ) && (
-                        <Empty>
-                          {wholeCrew
-                            ? "No shifts start this day."
-                            : "No personal shifts starting this day."}
-                        </Empty>
-                      )}
-                      <div className="panel">
-                        {dateSeats
-                          .filter((s) => wholeCrew || s.member === mine)
-                          .map((s) => card(s, true))}
-                      </div>
                     </>
                   ) : (
                     <AvailabilityList
@@ -2649,40 +2715,6 @@ function Workspace({ initial }: { initial: State }) {
                       }
                     />
                   )}
-                  {personalTab === "Calendar" &&
-                    b.availability
-                      .filter(
-                        (a) =>
-                          a.employeeId === mine && a.availabilityDate === day,
-                      )
-                      .sort((a, c) =>
-                        a.availabilityDate.localeCompare(c.availabilityDate),
-                      )
-                      .map((a) => (
-                        <button
-                          className="between"
-                          key={a.availabilityDate}
-                          onClick={() =>
-                            open({
-                              kind: "availability",
-                              member: mine,
-                              date: a.availabilityDate,
-                            })
-                          }
-                        >
-                          <span>
-                            {fmt(a.availabilityDate)} · {a.status} ·{" "}
-                            {a.allDay ? "All day" : hoursText(a)} {a.note}
-                            {a.series && (
-                              <small>
-                                Every {a.every} days through {a.through} · Edit
-                                or cancel
-                              </small>
-                            )}
-                          </span>
-                          <Pencil />
-                        </button>
-                      ))}
                 </>
               )}
             </div>
