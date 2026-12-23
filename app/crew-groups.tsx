@@ -205,6 +205,12 @@ export default function CrewGroups({
         </p>
       )}
       {preview && <p className="cg-callout">Member preview is read-only.</p>}
+      {!stale && data.gearAlerts === null && <p role="alert">Locker reminders unavailable. Refresh to retry.</p>}
+      {!stale && !!data.gearAlerts?.length && <details open className="cg-card">
+        <summary>Gear group · Locker reminders ({data.gearAlerts.length})</summary>
+        <p>Department administrators set these reminders in Employees → Locker.</p>
+        {data.gearAlerts.map(a=><p key={a.id}><strong>{a.employee} · {a.name}</strong> · {a.title} · {a.due} · {a.days<0 ? -a.days+" days overdue" : a.days===0 ? "Due today" : "Due in "+a.days+" days"}</p>)}
+      </details>}
       {!stale && !!data.checkAlerts?.length && <details open className="cg-card">
         <summary>Group check alerts ({data.checkAlerts.length})</summary>
         {data.checkAlerts.map(a=><div key={a.id}><strong>{a.item}</strong> · {a.status} · {a.detail}<CheckAlertActions compact readOnly={!!preview} issue={a}/></div>)}
@@ -409,7 +415,8 @@ export default function CrewGroups({
       {tab === "preferences" && (
         <>
           <p>
-            Choose what you receive for each group. Push also needs to be
+            Administrators control Locker reminders for the Gear group.
+            Choose your other group updates here. Push also needs to be
             enabled on your phone. Email is optional and goes to your verified
             sign-in address.
           </p>

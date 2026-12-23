@@ -5,6 +5,7 @@ import {
 } from "../../lib/inventory-session";
 import { ensureDatabase } from "../../../db/bootstrap";
 import { backgroundDatabase } from "../../background-database";
+import { memberAlerts } from "../../locker/store";
 import { crewCommand } from "../../crew-groups-model";
 import {
   crewDeliveryConfig,
@@ -47,6 +48,7 @@ export async function GET(request: Request) {
     const emailState=config.email?(await inspectCrewEmail()).provider:'disabled';
     return json({
       ...row.payload,
+      gearAlerts: await memberAlerts(backgroundDatabase(), department.id, employee).catch(() => null),
       canManage: manage,
       employeeId: employee,
       canManageWork: grants.includes("inventory.repairs.manage"),

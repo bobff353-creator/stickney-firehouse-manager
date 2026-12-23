@@ -155,6 +155,7 @@ export function crewMatches(group: CrewGroup, topics: string[]) {
   );
 }
 export type CrewWorkspace = {
+  gearAlerts?: import("./locker/model").GearAlert[] | null;
   routes?: CrewRoute[] | null;
   checkAlerts?: import("./lib/fleet-projections").FleetEquipmentIssue[];
   kitAlerts?: { staffed: boolean; datedItems: number; items: {

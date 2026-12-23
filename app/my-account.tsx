@@ -26,7 +26,7 @@ export default function MyAccount({ email, allowedPages, onNavigate, onPushSetti
   onSignOut: () => void;
 }) {
   const [section, setSection] = useState<AccountSection>('My Information');
-  useEffect(() => { const timer = window.setTimeout(() => { if (new URLSearchParams(window.location.search).get('crew') === 'work') setSection('Groups & work'); }, 0); return () => clearTimeout(timer); }, []);
+  useEffect(() => { const timer = window.setTimeout(() => { const params = new URLSearchParams(window.location.search); if (params.get('crew') === 'work' || params.get('adminTask') === 'gear-work') setSection('Groups & work'); }, 0); return () => clearTimeout(timer); }, []);
   const [state, setState] = useState<ProfileState>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   useEffect(() => {

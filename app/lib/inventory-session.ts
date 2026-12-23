@@ -144,6 +144,10 @@ async function verifiedSession(requiredPermissions = ['inventory.view']): Promis
   }
 }
 
+export async function verifyLockerRequest() {
+  return verifiedSession(["employees.manage"]);
+}
+
 export async function verifyInventoryRequest(request: Request) {
   void request;
   return verifiedSession();

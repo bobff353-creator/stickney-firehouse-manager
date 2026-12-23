@@ -760,6 +760,7 @@ test("real SQL adapter transports boolean arguments for workspace, saves and not
     });
     const grants = ["employees.manage"];
     const api = load("../app/api/crew-groups/route.ts", {
+      "../../locker/store": { memberAlerts: async () => [] },
       "../../lib/inventory-session": {
         verifyInventoryRequest: async () => ({
           ok: true,
