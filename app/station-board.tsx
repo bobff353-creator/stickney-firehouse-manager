@@ -115,7 +115,7 @@ export default function StationBoard(p:Props){
   const checksConfirmed=p.sources.daily&&p.sources.weekly;
   const checkHeading=checksConfirmed?p.urgency||(due.length?due.length+' outstanding':''):'Review';
   const checkSummary=due.length?(due.length-underway)+' pending · '+underway+' in progress':'No outstanding checks';
-  const tasks=due.map(c=>({title:[c.unit,c.checkType.replaceAll('_',' '),'check'].filter(Boolean).join(' '),status:operationalStatusLabel(c.status),detail:[clockLabel(c.startTime),clockLabel(c.endTime)].filter(Boolean).join(' – ')}));
+  const tasks=due.map(c=>({title:[c.unit,c.checkType.replaceAll('_',' '),'check'].filter(Boolean).join(' '),status:operationalStatusLabel(c.status),detail:[[clockLabel(c.startTime),clockLabel(c.endTime)].filter(Boolean).join(' – '),c.meterStatus].filter(Boolean).join(' · ')}));
   const dutyText=p.duty?.duty?.trim()||'';
   const housePages=dutyText?messagePages(dutyText,66):[];
   const taskPages=chunks(tasks,housePages.length?3:4);

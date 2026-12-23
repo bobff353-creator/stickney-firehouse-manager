@@ -37,6 +37,7 @@ test("Checks offers configured optional work without duplicating due/resumable c
 
 function mockSupabase(data) {
   const tables = {
+    inventory_meter_status: data.meters || [],
     inventory_inspection_schedules: data.inspectionSchedules,
     inventory_apparatus_profiles: data.apparatus,
     department_apparatus: data.apparatus,
@@ -88,4 +89,27 @@ test("saved reports show only the selected rig's submissions today in Chicago, i
   assert.deepEqual(rigReportsSavedToday(rows, rig.id, now).map(row => [row.id, row.reviewStatus]), [
     ["return-for-changes", "changes_requested"], ["midnight", ""],
   ]);
+});
+
+test("board and officer log pair a meter with its parent without adding another required check", async () => {
+  const data={...records,apparatus:[rig],checks:[],inspectionSchedules:[schedule(rig.id,"daily"),schedule(rig.id,"weekly")],
+    meters:["daily","weekly"].map(check_type=>({apparatus_id:rig.id,check_type,check_id:null,result:"due"}))};
+  const check = async expected => {
+    for(const project of [pendingDailyFleetChecks,incompleteRequiredFleetChecks]){
+      const rows=await project(mockSupabase(data),"test","2026-11-21");
+      assert.deepEqual(rows.map(row=>row.meterStatus),expected);
+    }
+  };
+  await check(["5-gas meter due","MSA + Sensit due"]);
+  data.checks.push({apparatus_id:rig.id,check_type:"daily",id:"open",status:"in_progress"});
+  await check([undefined,"MSA + Sensit due"]);
+  const item={apparatus_id:rig.id,check_type:"daily",check_id:"open",result:"pending"};
+  data.meters.push(item);
+  await check(["5-gas meter not done","MSA + Sensit due"]);
+  item.result="pass";
+  await check(["5-gas meter saved","MSA + Sensit due"]);
+  item.result="failed";
+  await check(["5-gas meter issue","MSA + Sensit due"]);
+  Object.assign(data.checks[0],{status:"completed",completed_at:now.toISOString()});
+  await check(["MSA + Sensit due"]);
 });

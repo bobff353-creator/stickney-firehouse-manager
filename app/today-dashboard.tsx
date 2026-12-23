@@ -111,7 +111,13 @@ export default function TodayDashboard({ departmentName, allowedPages, onNavigat
         <p className="today-source">{stale ? "Current status unverified · last received" : "Last confirmed"} {savedTimeLabel(packet.asOf)}</p>
         <div className="today-handoff-grid">
           {can("Inventory") && <>
-            <section><h3>Unfinished checks</h3>{packet.unfinishedChecks?.length ? <ul>{packet.unfinishedChecks.map(check => <li key={check.id}>
+            <section>
+              {Boolean(packet.meterChecks?.length) && <><h3>Gas meter checks</h3>
+                <ul>{packet.meterChecks?.map(meter => <li key={meter.apparatusId + meter.type + meter.endTime}>
+                  <a href={`/inventory?${new URLSearchParams({ apparatus: meter.apparatusId, check: meter.type })}`}>{meter.unit} · {meter.label}</a>
+                  <small>{meter.type === "weekly" ? "Weekly" : "Daily"} check · by {meter.endTime}</small>
+                </li>)}</ul></>}
+              <h3>Unfinished checks</h3>{packet.unfinishedChecks?.length ? <ul>{packet.unfinishedChecks.map(check => <li key={check.id}>
               <a href={`/inventory?${new URLSearchParams({ apparatus: check.apparatusId, check: check.type, resume: check.id })}`}>{packet.fleet?.find(unit => unit.id === check.apparatusId)?.name || "Apparatus"} · {checkLabels[check.type] || "Inspection"}</a>
               <small>Started {savedTimeLabel(check.startedAt)}</small>
             </li>)}</ul> : <p>{packet.unfinishedChecks == null ? "Unfinished checks could not be verified." : "No unfinished checks in the received records."}</p>}{packet.unfinishedChecks?.length === 5 && <a href="/inventory">See all apparatus checks</a>}</section>

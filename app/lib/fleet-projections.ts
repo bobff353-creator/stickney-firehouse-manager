@@ -12,6 +12,7 @@ export type FleetDutyCheck = {
 };
 
 export type FleetDailyCheck = {
+  meterStatus?: string;
   apparatusId: string;
   unit: string;
   status: "pending" | "in_progress";
@@ -174,6 +175,28 @@ export async function weeklyDutyCheckMap(
   return result;
 }
 
+// Scope the meter to the same inspection as the parent. A rig may have an open
+// check from a different engine order. Its saved items take precedence.
+async function meterLookup(supabase: SupabaseClient, departmentId: string) {
+  const { data, error } = await supabase.from("inventory_meter_status")
+    .select("apparatus_id,check_type,check_id,result").eq("department_id", departmentId);
+  if (error || !data) throw error || new Error("Meter checks unavailable");
+  return (rig: string, type: string, activeId?: string) => {
+    const item = data.find(row => row.apparatus_id === rig && row.check_type === type
+      && row.check_id === (activeId ?? null));
+    if (!item) return undefined;
+    const label = type === "weekly" ? "MSA + Sensit" : "5-gas meter";
+    switch (item.result) {
+      case "due": return label + " due";
+      case "pending": return label + " not done";
+      case "pass": return label + " saved";
+      case "not_applicable": return label + " N/A";
+      case "failed": case "missing": case "damaged": return label + " issue";
+      default: return label + " unverified";
+    }
+  };
+}
+
 export async function pendingDailyFleetChecks(
   supabase: SupabaseClient,
   departmentId: string,
@@ -181,7 +204,7 @@ export async function pendingDailyFleetChecks(
 ): Promise<FleetDailyCheck[]> {
   if (!departmentId) return [];
   const dueDay = new Date(`${date}T12:00:00Z`).getUTCDay();
-  const [{ data: schedules, error: scheduleError }, { data: apparatus, error: apparatusError }, { data: fleet, error: fleetError }, { data: checks, error: checksError }] = await Promise.all([
+  const [{ data: schedules, error: scheduleError }, { data: apparatus, error: apparatusError }, { data: fleet, error: fleetError }, { data: checks, error: checksError }, meterStatus] = await Promise.all([
     supabase
       .from("inventory_inspection_schedules")
       .select("apparatus_id,check_type,start_time,end_time")
@@ -204,6 +227,7 @@ export async function pendingDailyFleetChecks(
       .in("status", ["in_progress", "completed"])
       .order("started_at", { ascending: false })
       .limit(1000),
+    meterLookup(supabase, departmentId),
   ]);
   if (scheduleError || apparatusError || fleetError || checksError) throw scheduleError || apparatusError || fleetError || checksError;
   const fleetStatuses = new Map((fleet || []).map((item) => [item.id, item.status]));
@@ -223,6 +247,7 @@ export async function pendingDailyFleetChecks(
       checkType,
       startTime: String(schedule.start_time).slice(0, 5),
       endTime: String(schedule.end_time).slice(0, 5),
+      meterStatus: meterStatus(vehicle.id, checkType, inProgress?.id),
       status: inProgress ? "in_progress" as const : "pending" as const,
       startedAt: inProgress?.started_at ? String(inProgress.started_at) : null,
     }];
@@ -256,7 +281,7 @@ export async function incompleteRequiredFleetChecks(
   date: string,
 ): Promise<RequiredFleetCheck[]> {
   const dueDay = new Date(`${date}T12:00:00Z`).getUTCDay();
-  const [{ data: schedules, error: scheduleError }, { data: apparatus, error: apparatusError }, { data: fleet, error: fleetError }, checks] = await Promise.all([
+  const [{ data: schedules, error: scheduleError }, { data: apparatus, error: apparatusError }, { data: fleet, error: fleetError }, checks, meterStatus] = await Promise.all([
     supabase
       .from("inventory_inspection_schedules")
       .select("apparatus_id,check_type,day_of_week,start_time,end_time")
@@ -273,6 +298,7 @@ export async function incompleteRequiredFleetChecks(
       .select("id,status")
       .eq("department_id", departmentId),
     requiredCheckRecords(supabase, departmentId, date),
+    meterLookup(supabase, departmentId),
   ]);
   if (scheduleError || apparatusError || fleetError) throw scheduleError || apparatusError || fleetError;
   const fleetStatuses = new Map((fleet || []).map((item) => [item.id, item.status]));
@@ -294,6 +320,7 @@ export async function incompleteRequiredFleetChecks(
       checkType,
       startTime: String(schedule.start_time).slice(0, 5),
       endTime: String(schedule.end_time).slice(0, 5),
+      meterStatus: meterStatus(vehicle.id, checkType, inProgress?.id),
       status: inProgress ? "in_progress" as const : "pending" as const,
       startedAt: inProgress?.started_at ? String(inProgress.started_at) : null,
     }];

@@ -87,6 +87,7 @@ type RequiredFleetCheck = {
   unit: string;
   checkType: "daily" | "weekly" | "inventory" | "air_pack" | "drug";
   status: "pending" | "in_progress";
+  meterStatus?: string;
   startedAt: string | null;
   startTime: string;
   endTime: string;
@@ -1558,7 +1559,7 @@ export default function DailyLog({
                     <strong>Fleet checks required before sign out</strong>
                     {fleetVerificationAvailable ? <div className="fleet-check-links">
                       {shiftFleetChecks.map((check) => <a key={`${check.apparatusId}-${check.checkType}-${check.startTime}`} href={`/inventory?apparatus=${encodeURIComponent(check.apparatusId)}&check=${encodeURIComponent(check.checkType)}`} target="_blank" rel="noreferrer">
-                        {check.unit} · {(check.checkType === "drug" ? "drug inventory" : check.checkType.replaceAll("_", " ") )}<small>{check.startTime}–{check.endTime} · Open check ↗</small>
+                        {check.unit} · {(check.checkType === "drug" ? "drug inventory" : check.checkType.replaceAll("_", " ") )}<small>{check.startTime}–{check.endTime}{check.meterStatus && " · " + check.meterStatus} · Open check ↗</small>
                       </a>)}
                       <small>Checks open in a new tab so this log stays open.</small>
                     </div> : <span>Fleet checklist status is temporarily unavailable</span>}
@@ -1762,7 +1763,7 @@ export default function DailyLog({
             </div>
             <button type="button" className="no-print" disabled={checksRefreshing} onClick={() => void refreshFleetRequirements(true)}>{checksRefreshing ? "Checking…" : "Refresh check status"}</button>
           </div>
-          {!fleetVerificationAvailable ? <p className="log-attention">Required check status is unavailable—not confirmed complete. Retry when connected.</p> : <section className="log-required-checks"><h3>{incompleteFleetChecks.length ? `${incompleteFleetChecks.length} required ${incompleteFleetChecks.length === 1 ? "check needs" : "checks need"} attention` : "No outstanding required checks reported"}</h3>{incompleteFleetChecks.map(check => <a key={`${check.apparatusId}-${check.checkType}-${check.startTime}`} href={`/inventory?apparatus=${encodeURIComponent(check.apparatusId)}&check=${encodeURIComponent(check.checkType)}`} target="_blank" rel="noreferrer"><span><strong>{check.unit} · {(check.checkType === "drug" ? "drug inventory" : check.checkType.replaceAll("_", " ") )}</strong><small>{check.startTime}–{check.endTime} · {check.status === "in_progress" ? "In progress" : "Pending"}</small></span><b>Open check ↗</b></a>)}{incompleteFleetChecks.length > 0 && <small>Open a check in a new tab. Submit the full check in Fleet, then return here. This list refreshes automatically.</small>}</section>}
+          {!fleetVerificationAvailable ? <p className="log-attention">Required check status is unavailable—not confirmed complete. Retry when connected.</p> : <section className="log-required-checks"><h3>{incompleteFleetChecks.length ? `${incompleteFleetChecks.length} required ${incompleteFleetChecks.length === 1 ? "check needs" : "checks need"} attention` : "No outstanding required checks reported"}</h3>{incompleteFleetChecks.map(check => <a key={`${check.apparatusId}-${check.checkType}-${check.startTime}`} href={`/inventory?apparatus=${encodeURIComponent(check.apparatusId)}&check=${encodeURIComponent(check.checkType)}`} target="_blank" rel="noreferrer"><span><strong>{check.unit} · {(check.checkType === "drug" ? "drug inventory" : check.checkType.replaceAll("_", " ") )}</strong><small>{check.startTime}–{check.endTime} · {check.status === "in_progress" ? "In progress" : "Pending"}{check.meterStatus && " · " + check.meterStatus}</small></span><b>Open check ↗</b></a>)}{incompleteFleetChecks.length > 0 && <small>Open a check in a new tab. Submit the full check in Fleet, then return here. This list refreshes automatically.</small>}</section>}
           <section className="sl-planned no-print"><h3>{activeSection.label} · current duty rotation</h3><p className="sl-copy">{!plan?.duties?"Duty list unavailable. Return to the daily log to refresh.":assignedDuty(selected)||"No recurring duty listed for this shift."}</p></section>
           <h3>Completed checks{apparatusChecksAvailable ? ` · ${apparatusChecks.length}` : ""}</h3>
           {!apparatusChecksAvailable && <p className="log-attention">Completed check history could not be verified. Any reports shown are from the last refresh.</p>}

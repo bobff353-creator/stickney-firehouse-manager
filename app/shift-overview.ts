@@ -10,6 +10,7 @@ export type ShiftPacket = {
   staffing: { filled: number; required: number; complete: boolean };
   equipmentIssues: Array<{ id?: string; item: string; status: string; detail: string }>;
   checksDue: number | null;
+  meterChecks?: Array<{ apparatusId: string; unit: string; type: string; label: string; endTime: string }>;
   fleet: Array<{ id: string; name: string; status: string }> | null;
   fleetIssuesAvailable: boolean;
   activeCalls: Array<{ reportNumber?: string; callType: string; address: string }> | null;

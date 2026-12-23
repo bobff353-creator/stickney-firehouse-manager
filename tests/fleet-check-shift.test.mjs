@@ -26,7 +26,7 @@ test("Sunday log includes Monday early-morning requirements and their completion
     { apparatus_id: "unit", check_type: "weekly", day_of_week: 1, start_time: "06:00", end_time: "12:00" },
   ];
   const checks = [];
-  const tables = { inventory_inspection_schedules: schedules, inventory_apparatus_profiles: [{ id: "unit", name: "1201" }], department_apparatus: [{ id: "unit", status: "in_service" }], inventory_checks: checks };
+  const tables = { inventory_meter_status: [], inventory_inspection_schedules: schedules, inventory_apparatus_profiles: [{ id: "unit", name: "1201" }], department_apparatus: [{ id: "unit", status: "in_service" }], inventory_checks: checks };
   const supabase = { from(table) {
     const query = { select() { return query; }, eq() { return query; }, in() { return query; }, or() { return query; }, range() { return query; }, order() { return query; }, limit() { return query; }, then(resolve) { return Promise.resolve({ data: tables[table], error: null }).then(resolve); } };
     return query;
@@ -49,7 +49,7 @@ for (const type of types) {
     })));
     const record = { id:"saved", apparatus_id:ids[0], check_type:type, status:"in_progress", review_status:"pending", completed_at:null };
     const checks = [...Array.from({length:1002},(_,i)=>({id:String(i),apparatus_id:"other",check_type:"daily",status:"in_progress"})),record];
-    const tables={inventory_inspection_schedules:schedules, inventory_apparatus_profiles:fleet, department_apparatus:fleet, inventory_checks:checks};
+    const tables={inventory_meter_status:[],inventory_inspection_schedules:schedules, inventory_apparatus_profiles:fleet, department_apparatus:fleet, inventory_checks:checks};
     let fail=false;
     const db={from(table){
       let rows=tables[table],scoped=false;

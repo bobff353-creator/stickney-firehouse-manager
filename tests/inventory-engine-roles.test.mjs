@@ -176,11 +176,50 @@ async function verifyFirstOutMeters(pg, start, swap) {
     assert.deepEqual(await meters(inventory),[]);
     assert.equal((await pg.query("SELECT 1 FROM inventory_check_items i JOIN inventory_equipment e ON i.equipment_id=e.id WHERE i.check_id=$1 AND e.meter_template IS NOT NULL",[inventory])).rows.length,1);
   }
+  // The same first-out order (1201) now applies to the daily charge line.
+  await pg.exec(`
+    RESET ROLE;
+    INSERT INTO inventory_equipment(id,department_id,apparatus_id,compartment_id,name,source_key,check_types)
+    SELECT m.equipment::uuid,c.department_id,c.apparatus_id,c.id,'5 gas meter - fully charged',m.source,ARRAY['daily']
+    FROM inventory_compartments c JOIN (VALUES
+      ('${engineB}','c26b338d-32b9-454a-bb6c-56d196697c2b','form-254-017'),
+      ('${truck}','367cb6e1-f076-494d-82bd-15a1e1a9310a','form-431-020')
+    ) m(rig,equipment,source) ON m.rig::uuid=c.apparatus_id WHERE c.label='Cab';
+  `);
+  const beforeDaily = await snapshot();
+  await pg.exec(migration("20261223180000_inventory_daily_meter_status"));
+  assert.deepEqual(await snapshot(),beforeDaily);
+  await pg.exec("SET ROLE authenticated");
+  const dailyRows = async () => (await pg.query("SELECT apparatus_id,check_id,result FROM inventory_meter_status WHERE department_id=$1 AND check_type='daily' ORDER BY apparatus_id",[dept])).rows;
+  const planned = async () => (await dailyRows()).filter(r=>!r.check_id).map(r=>r.apparatus_id);
+  const finishDaily = () => pg.query("UPDATE inventory_checks SET status='completed' WHERE department_id=$1 AND check_type='daily'",[dept]);
+  await finishDaily();
+  assert.deepEqual(await planned(),[engineA,truck]);
+  for (const rig of [engineA,engineB,truck]) {
+    const check = await open(rig,"daily");
+    assert.equal((await dailyRows()).filter(r=>r.check_id===check && r.result==="pending").length,rig===engineB?0:1);
+    assert.deepEqual(await meters(check),[],"full weekly meter form never appears on daily");
+  }
+  const beforeSwap = (await dailyRows()).filter(r=>r.check_id);
+  await swap("1203",3);
+  assert.deepEqual((await dailyRows()).filter(r=>r.check_id),beforeSwap);
+  assert.deepEqual(await planned(),[engineB,truck]);
+  await finishDaily();
+  assert.equal((await dailyRows()).length,2);
+  for(const rig of [engineA,engineB,truck]) {
+    const check=await open(rig,"daily");
+    assert.equal((await dailyRows()).filter(r=>r.check_id===check).length,rig===engineA?0:1);
+  }
+  assert.equal((await pg.query("SELECT count(*)::int n FROM inventory_meter_status WHERE department_id=$1",[other])).rows[0].n,0);
+  assert.equal((await pg.query("SELECT has_table_privilege('anon','inventory_meter_status','select') AS allowed")).rows[0].allowed,false);
 }
 
 test("the weekly role filter leaves other check types alone", () => {
   const role = engineWeeklyRole("1201", {first_out:"1203",revision:1});
   assert.equal(role, "reserve");
+  assert.equal(matchesWeeklyRole({daily_meter_role:"first_out"}, "daily", role),false);
+  assert.equal(matchesWeeklyRole({daily_meter_role:"always"}, "daily", null),true);
+  assert.equal(matchesWeeklyRole({daily_meter_role:"first_out"}, "inventory", role),true);
   assert.equal(matchesWeeklyRole({weekly_engine_role:"frontline"}, "weekly", role), false);
   assert.equal(matchesWeeklyRole({weekly_engine_role:"frontline"}, "inventory", role), true);
   assert.equal(engineWeeklyRole("1205", {first_out:"1203",revision:1}), null);

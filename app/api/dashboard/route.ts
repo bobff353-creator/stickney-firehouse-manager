@@ -104,6 +104,7 @@ export async function GET(request: Request) {
     const departmentId = request.headers.get("x-department-id")?.trim() || "";
     let fleetIssues: Awaited<ReturnType<typeof openFleetEquipmentIssues>> = [];
     let checksDue: number | null = null;
+    let meterChecks: Array<{ apparatusId: string; unit: string; type: string; label: string; endTime: string }> = [];
     let fleetIssuesAvailable = false;
     let fleet: Array<{ id: string; name: string; status: string }> | null = null;
     let unfinishedChecks: { id: string; apparatusId: string; type: string; startedAt: string }[] | null = null;
@@ -133,7 +134,13 @@ export async function GET(request: Request) {
           }
         }
         fleetIssuesAvailable = true;
-        if (!liveBoard) checksDue = (await pendingDailyFleetChecks(await createInventorySupabaseClient(), departmentId)).length;
+        if (!liveBoard) {
+          const due = await pendingDailyFleetChecks(await createInventorySupabaseClient(), departmentId);
+          checksDue = due.length;
+          meterChecks = due.flatMap(check => check.meterStatus ? [{
+            apparatusId: check.apparatusId, unit: check.unit, type: check.checkType, label: check.meterStatus, endTime: check.endTime,
+          }] : []);
+        }
       } catch (error) {
         console.error("Live Operations fleet issue projection failed", error);
       }
@@ -179,6 +186,7 @@ export async function GET(request: Request) {
         equipmentIssues: canInventory ? [...fleetIssues, ...(canLog ? issues.map((issue, index) => ({ id: `handoff-${index}-${issue.item}`, ...issue })) : [])] : [],
         fleetIssuesAvailable: canInventory && fleetIssuesAvailable, fleet: canInventory ? fleet : null,
         checksDue: canInventory ? checksDue : null,
+        meterChecks: canInventory ? meterChecks : [],
         unfinishedChecks, openRepairs,
         activeCalls: todayPermissions!.has("field_preplans.view") ? activeCalls.map(call => ({ reportNumber: String(call.reportNumber || ""), callType: String(call.callType || "Call type not reported"), address: String(call.address || "") })) : null,
         nextShift: todayPermissions!.has("scheduling.view") ? nextShift : null,
