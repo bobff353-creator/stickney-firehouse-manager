@@ -5,6 +5,48 @@ const cutoffs={period:'2026-09-11',staffingThrough:'2026-09-23',extrasThrough:'2
 async function submit(f){const p=await f.post({...cutoffs,action:'preview'});assert.equal(p.status,200,JSON.stringify(p.body));assert.deepEqual(p.body.blockers,[]);const body={...cutoffs,action:'submit',fingerprint:p.body.fingerprint,confirm:true};const r=await f.post(body);assert.equal(r.status,200,JSON.stringify(r.body));return body;}
 async function actualTrade(f){await f.pg.exec("INSERT INTO firehouse.time_entries VALUES('actual24','b','2026-09-11','2026-09-24','shift',6),('actual25','a','2026-09-11','2026-09-25','shift',6)");}
 
+test('Dec 22 cutoff to Dec 23 start carries only approved differences once, leaving other corrections available',async()=>{
+  const f=await payrollDatabaseFixture();
+  try{
+    const sourcePeriod='2026-12-11', period='2026-12-26';
+    const first={action:'preview',period:sourcePeriod,extrasThrough:'2026-12-22'};
+    const next={action:'preview',period,extrasFrom:'2026-12-23',extrasThrough:'2027-01-05'};
+    await f.pg.exec(`
+      INSERT INTO firehouse.pay_periods VALUES('2026-12-11','2026-12-25','draft'),('2026-12-26','2027-01-10','draft');
+      INSERT INTO firehouse.time_entries VALUES
+        ('paid','a','2026-12-11','2026-12-22','callback',2),
+        ('late','a','2026-12-11','2026-12-23','callback',2),
+        ('detail','a','2026-12-11','2026-12-25','workDetail',3),
+        ('included','a','2026-12-26','2027-01-05','workDetail',1),
+        ('deferred','a','2026-12-26','2027-01-06','callback',4);
+      INSERT INTO firehouse.daily_logs(log_date,updated_by) SELECT d::date::text,'Test Officer' FROM generate_series('2026-12-11'::date,'2027-01-10'::date,interval '1 day') d;
+      INSERT INTO firehouse.daily_log_approvals SELECT log_date||s,log_date,s,'2026-12-26T12:00:00Z' FROM firehouse.daily_logs CROSS JOIN unnest(ARRAY['morning','afternoon','overnight']) s WHERE log_date BETWEEN '2026-12-11' AND '2026-12-25';`);
+    assert.match((await f.post(next)).body.blockers.join(),/Save the fixed copy/);
+    const initial=(await f.post(first)).body;
+    assert.deepEqual(initial.document.entries.map(e=>e.id),['paid']);
+    assert.equal((await f.post({...first,action:'submit',confirm:true,fingerprint:initial.fingerprint})).status,200);
+    await f.pg.exec("INSERT INTO firehouse.time_entries VALUES('other','a','2026-12-11','2026-12-23','shift',6)");
+    const p=(await f.post(next)).body;
+    assert.deepEqual(p.document.entries.map(e=>e.id),['included']);
+    const [c]=p.carryReview.candidates;
+    assert.deepEqual(c.changes.map(x=>x.category),['callback','workDetail']);
+    assert.equal(c.deltaCents,10000);
+    assert.equal((await f.post({...next,action:'submit',confirm:true,fingerprint:p.fingerprint})).status,409);
+    const approval={...next,action:'approve',extrasOnly:true,sourcePeriod,candidateId:c.id,note:'Test verified',confirm:true};
+    assert.equal((await f.post({...approval,extrasFrom:'2026-12-24'})).status,409);
+    assert.equal((await f.post(approval)).status,200);
+    assert.equal((await f.post(approval)).body.alreadySaved,true);
+    const fresh=(await f.post(next)).body;
+    assert.deepEqual(fresh.blockers,[]);
+    assert.equal(fresh.carryReview.candidates.length,0);
+    assert.equal(fresh.document.grossCents,12000);
+    const full=await f.post({action:'reconcile',sourcePeriod,period});
+    assert.deepEqual(full.body.candidates[0].changes.map(x=>x.category),['shift']);
+    assert.equal((await f.post({...next,action:'submit',confirm:true,fingerprint:fresh.fingerprint})).status,200);
+    assert.equal((await f.get(period)).body.submission.document.extrasFrom,'2026-12-23');
+  }finally{await f.pg.close();}
+});
+
 test('actual API and Postgres: preview -> immutable submit -> actual trade -> approved next-period export state; retries apply once',async()=>{
   const f=await payrollDatabaseFixture();try{
     const submitted=await submit(f);

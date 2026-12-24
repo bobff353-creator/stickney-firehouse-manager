@@ -9,6 +9,9 @@
 .payroll-submission-card input,.payroll-submission-card select{display:block;min-height:44px;max-width:100%;width:100%;background:#fff;color:#153549;border:1px solid #718f9f;border-radius:6px;padding:9px;font:inherit}
 .submission-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .payroll-submission-card label{display:block;font-weight:700;margin:12px 0}
+.payroll-submission-card .submission-fields label{min-width:0;margin:0}
+.payroll-submission-card label select{margin-top:5px}
+.payroll-submission-card :is(.submission-saved,.submission-error) :is(strong,p,summary){color:inherit!important}
 .payroll-submission-card .submission-confirm{display:flex;gap:12px;align-items:flex-start}
 .payroll-submission-card input[type=checkbox]{width:22px;min-height:22px;flex:none}
 .submission-warning{padding:12px;background:#fff5d9;color:#654a10!important;border-left:4px solid #c18d15}

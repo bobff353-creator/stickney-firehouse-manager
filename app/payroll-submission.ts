@@ -27,7 +27,7 @@ export type PayAdjustment = {
   actualEntries: SubmissionEntry[]; note?: string; approvedBy?: string; approvedAt?: string;
 };
 export type SubmissionDocument = {
-  schemaVersion: 1; period: string; end: string; staffingThrough: string; extrasThrough: string;
+  schemaVersion: 1; period: string; end: string; staffingThrough: string; extrasFrom?: string; extrasThrough: string;
   employees: PayEmployee[]; settings: PaySettings; entries: SubmissionEntry[];
   incoming: PayAdjustment[]; grossCents: number; warnings: string[];
 };
@@ -79,13 +79,36 @@ function validateSources(source: PayrollSources) {
   return blockers;
 }
 
-export function buildSubmission(source: PayrollSources, staffingThrough: string, extrasThrough: string, incoming: PayAdjustment[] = []) {
+export function previousPayPeriod(period: string) {
+  payPeriodEnd(period);
+  return period.endsWith("-26") ? period.slice(0, 8) + "11" : addPayDays(period, -11).slice(0, 8) + "26";
+}
+export function extrasWindow(period: string, start = "", finish = "") {
+  const earliest = previousPayPeriod(period), end = payPeriodEnd(period);
+  const from = start || period, through = finish || end;
+  // Older clients use the day before payroll starts for "defer all".
+  if (finish === "defer" || (!start && finish === addPayDays(period, -1))) {
+    return { from: period, through: addPayDays(period, -1) };
+  }
+  if (!validDate(from) || !validDate(through) || from < earliest || through > end || from > through)
+    throw new Error(`Choose a callback and work-detail start on or before the end, within ${earliest} through ${end}.`);
+  return { from, through };
+}
+export function extrasLabel(doc: Pick<SubmissionDocument, "period" | "extrasFrom" | "extrasThrough">) {
+  const start = doc.extrasFrom ?? doc.period;
+  return doc.extrasThrough < start ? "Callbacks and work details deferred" : `Callbacks and work details from ${start} through ${doc.extrasThrough}`;
+}
+const isExtra = (entry: PayEntry) => entry.category === "callback" || entry.category === "workDetail";
+export function buildSubmission(source: PayrollSources, staffingThrough = "", extrasThrough = "", incoming: PayAdjustment[] = [], extrasFrom = "") {
   const end = payPeriodEnd(source.period), firstAllowed = addPayDays(source.period, -1);
-  for (const cutoff of [staffingThrough, extrasThrough]) if (!validDate(cutoff) || cutoff < firstAllowed || cutoff > end) throw new Error("Each cutoff must be inside this period or the day immediately before it.");
+  staffingThrough ||= end;
+  if (!validDate(staffingThrough) || staffingThrough < firstAllowed || staffingThrough > end) throw new Error("Choose a staffing cutoff inside this period or the day immediately before it.");
+  const range = extrasWindow(source.period, extrasFrom, extrasThrough);
+  const inRange = (e: PayEntry) => e.workDate >= range.from && e.workDate <= range.through;
   const blockers = validateSources(source), warnings: string[] = [];
   if (source.status === "finalized") blockers.push("This period was finalized. Existing submitted history cannot be reconstructed or replaced by this workflow.");
   const staffCategories = new Set(["shift", "holiday", "actingOfficer", "dailyLogDpw", "dpw"]);
-  const included = source.entries.filter(e => staffCategories.has(e.category) ? e.workDate <= staffingThrough : ["callback", "workDetail"].includes(e.category) ? e.workDate <= extrasThrough : true);
+  const included = source.entries.filter(e => staffCategories.has(e.category) ? e.workDate <= staffingThrough : !isExtra(e) || inRange(e));
   const entries = recordedEntries(included);
   const projectedDates = payDates(source.period).filter(d => d > staffingThrough);
   for (const date of payDates(source.period).filter(d => d <= staffingThrough)) {
@@ -95,7 +118,7 @@ export function buildSubmission(source: PayrollSources, staffingThrough: string,
   // Do not silently union overlapping assignments: two roles at the same time
   // are ambiguous payroll evidence, even when the names happen to match.
   const intervals = new Map<string, { start: number; end: number }[]>();
-  for (const row of source.schedule.filter(s => s.status === "assigned")) {
+  for (const row of projectedDates.length ? source.schedule.filter(s => s.status === "assigned") : []) {
     if (!row.employeeId || !byEmployee.has(row.employeeId) || !validDate(row.workDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.startTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.endTime)) { blockers.push("An assigned schedule position has an invalid employee, date, or time."); continue; }
     const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
     const start = Date.parse(row.workDate + "T00:00:00Z") / 60000 + minutes(row.startTime);
@@ -118,18 +141,18 @@ export function buildSubmission(source: PayrollSources, staffingThrough: string,
   }
   if (projectedDates.length) warnings.push("Schedule estimates use the saved department schedule, not live Aladtec. Each work date covers 06:00 through 06:00 the following day. Acting Officer stipends are not inferred from a scheduled role; confirm them in the actual Daily Log.");
   if (source.entries.some(e => e.workDate > staffingThrough && staffCategories.has(e.category))) warnings.push("For estimated dates, schedule hours REPLACE recorded staffing hours in this copy; they are never added together. The recorded hours remain unchanged.");
-  const deferred = source.entries.filter(e => ["callback", "workDetail"].includes(e.category) && e.workDate > extrasThrough);
-  if (deferred.length) warnings.push(`${deferred.length} recorded callback/work-detail entries are outside the extras cutoff and are excluded from this submission. Reconcile them later.`);
+  const deferred = source.entries.filter(e => isExtra(e) && !inRange(e));
+  if (deferred.length) warnings.push(`${deferred.length} recorded callback/work-detail entries are outside the selected dates and are excluded from this submission. Reconcile them later.`);
   for (const employee of source.employees) {
     const issues = payrollReviewIssues(entries.filter(e => e.employeeId === employee.id), source.staffing.filter(s => s.employeeId === employee.id && s.logDate <= staffingThrough), { from: source.period, through: staffingThrough });
     blockers.push(...issues.map(issue => `${employee.name}: ${issue}`));
   }
   if (new Set(incoming.map(a => a.id)).size !== incoming.length || incoming.some(a => a.targetPeriod !== source.period)) blockers.push("Duplicate or misrouted incoming adjustments.");
-  const document: SubmissionDocument = { schemaVersion: 1, period: source.period, end, staffingThrough, extrasThrough, employees: source.employees, settings: source.settings, entries: entries.sort((a, b) => key(a).localeCompare(key(b))), incoming, grossCents: source.employees.reduce((sum, e) => sum + employeeGrossCents(e, entries, source.settings), 0) + incoming.reduce((sum, a) => sum + a.deltaCents, 0), warnings };
+  const document: SubmissionDocument = { schemaVersion: 1, period: source.period, end, staffingThrough, extrasFrom: range.from, extrasThrough: range.through, employees: source.employees, settings: source.settings, entries: entries.sort((a, b) => key(a).localeCompare(key(b))), incoming, grossCents: source.employees.reduce((sum, e) => sum + employeeGrossCents(e, entries, source.settings), 0) + incoming.reduce((sum, a) => sum + a.deltaCents, 0), warnings };
   return { document, blockers: [...new Set(blockers)] };
 }
 
-export function reconcileSubmission(saved: SavedSubmission, actual: PayrollSources, ledger: PayAdjustment[], targetPeriod: string) {
+export function reconcileSubmission(saved: SavedSubmission, actual: PayrollSources, ledger: PayAdjustment[], targetPeriod: string, range?: ReturnType<typeof extrasWindow>) {
   payPeriodEnd(targetPeriod);
   if (targetPeriod <= saved.document.end) throw new Error("Carry-forward adjustments must go to a later pay period.");
   const blockers = validateSources(actual), snapshot = saved.document;
@@ -145,7 +168,11 @@ export function reconcileSubmission(saved: SavedSubmission, actual: PayrollSourc
     const prior = ledger.filter(a => a.sourcePeriod === snapshot.period && a.employeeId === employee.id).sort((a, b) => a.sequence - b.sequence);
     const submitted = snapshot.entries.filter(e => e.employeeId === employee.id);
     const previousEntries = prior.at(-1)?.actualEntries ?? submitted;
-    const nowEntries = entries.filter(e => e.employeeId === employee.id);
+    const current = entries.filter(e => e.employeeId === employee.id);
+    // A partial approval advances the ledger only for the requested extras.
+    // Keep every other baseline intact for the next full comparison.
+    const selected = (e: PayEntry) => range && isExtra(e) && e.workDate >= range.from && e.workDate <= range.through;
+    const nowEntries = range ? [...previousEntries.filter(e => !selected(e)), ...current.filter(selected)] : current;
     const beforeCents = employeeGrossCents(employee, submitted, snapshot.settings) + prior.reduce((sum, a) => sum + a.deltaCents, 0);
     const actualCents = employeeGrossCents(employee, nowEntries, snapshot.settings);
     const changes: PayAdjustment["changes"] = [];

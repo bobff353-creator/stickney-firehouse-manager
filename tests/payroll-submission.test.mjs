@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSubmission, reconcileSubmission, recordedEntries, employeeGrossCents, payDates, payPeriodEnd } from '../app/payroll-submission.ts';
+import { buildSubmission, reconcileSubmission, recordedEntries, employeeGrossCents, payDates, payPeriodEnd, previousPayPeriod, extrasWindow } from '../app/payroll-submission.ts';
 import { adjustmentExportRows, submittedExportRows, payrollCsv } from '../app/payroll-submission-export.ts';
 
 const employee = { id:'fixture-a', name:'Fictional Member A', rank:'Firefighter', regularRate:20, overtimeRate:30, holidayRate:30, isDpw:0, payScaleId:'ff' };
@@ -12,6 +12,28 @@ export function fictionalSources() {
   return {version:1,period,status:'draft',employees:[employee,other],settings:{overtimeThreshold:106,dpwMultiplier:1.5,actingOfficerPremium:1},entries:[entry('recorded','fixture-a','2026-09-23','shift',6),entry('cb','fixture-a','2026-09-24','callback',2)],schedule:[assignment('slot24','fixture-a','2026-09-24'),assignment('slot25','fixture-a','2026-09-25')],logs:payDates(period).map(logDate=>({logDate,updatedBy:'Test reviewer'})),staffing:[],approvals:payDates(period).flatMap(logDate=>['morning','afternoon','overnight'].map(shiftKey=>({logDate,shiftKey,signOutAt:'2026-09-27T00:00:00Z'})))};
 }
 const saved = document=>({id:'snapshot',period:document.period,document,createdBy:'test@example.test',createdAt:'2026-09-24T17:00:00Z'});
+test('full-period defaults, inclusive bounds, deferral and legacy exports',()=>{
+  const s=fictionalSources();
+  s.entries.push(entry('first',employee.id,s.period,'workDetail',1),entry('last',employee.id,'2026-09-25','callback',3),entry('d',employee.id,s.period,'drill',2));
+  const all=buildSubmission(s,'','');
+  assert.deepEqual(all.blockers,[]);
+  assert.equal(all.document.staffingThrough,'2026-09-25');
+  assert.equal(all.document.entries.length,5);
+  assert.ok(all.document.entries.every(e=>e.basis==='recorded'));
+  const one=buildSubmission(s,'','2026-09-24',[],'2026-09-24').document;
+  assert.deepEqual(one.entries.map(e=>e.id),['d','recorded','cb']);
+  assert.match(submittedExportRows(one)[1][0],/from 2026-09-24 through 2026-09-24/);
+  delete all.document.extrasFrom;
+  assert.match(submittedExportRows(all.document)[1][0],/from 2026-09-11 through 2026-09-25/);
+  for(const finish of ['defer','2026-09-10'])assert.equal(buildSubmission(s,'',finish).document.entries.length,2);
+  assert.equal(previousPayPeriod('2027-01-11'),'2026-12-26');
+  assert.equal(previousPayPeriod('2028-03-11'),'2028-02-26');
+  assert.deepEqual(extrasWindow('2026-12-26','2026-12-23'),{from:'2026-12-23',through:'2027-01-10'});
+  assert.throws(()=>extrasWindow(s.period,'2026-09-25','2026-09-24'));
+  assert.throws(()=>extrasWindow(s.period,'2026-08-25'));
+  assert.throws(()=>extrasWindow(s.period,'','2026-09-26'));
+  assert.throws(()=>extrasWindow(s.period,'2026-08-32'));
+});
 test('cutoffs use recorded hours and schedule once, never invent AO or extra-work hours',()=>{
   const source=fictionalSources();
   source.entries.push(entry('existing24','fixture-a','2026-09-24','shift',6));

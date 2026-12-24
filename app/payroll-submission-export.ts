@@ -1,5 +1,5 @@
 import { buildPayrollReference, type PayrollReference } from "./payroll-reference-export.ts";
-import type { PayAdjustment, SubmissionDocument } from "./payroll-submission.ts";
+import { extrasLabel, type PayAdjustment, type SubmissionDocument } from "./payroll-submission.ts";
 
 // Separate adjustment rows: never feed previous-period hours back through the
 // receiving period's overtime threshold or its newer rates.
@@ -32,7 +32,7 @@ export function submittedExportRows(document: SubmissionDocument): Array<Array<s
   const report = submittedPayrollReference(document);
   const rows: Array<Array<string | number>> = [
     [`SUBMITTED COPY ${document.period} through ${document.end}`],
-    [`Recorded staffing through ${document.staffingThrough}; schedule estimates after that date; callbacks/work details through ${document.extrasThrough}`],
+    [`Recorded staffing through ${document.staffingThrough}. Schedule estimates after that date. ${extrasLabel(document)}.`],
     report.headers,
     ...report.rows.filter(row => row.kind !== "adjustment").map(row => row.cells),
   ];
