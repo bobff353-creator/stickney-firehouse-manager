@@ -24,6 +24,7 @@ import {
 import { requestEvents } from "../../scheduling/request-events";
 import { queueRequestAlerts } from "../../scheduling/request-delivery";
 import { inbox } from "../../scheduling/shift-events";
+import { shiftMailerConfigured } from "../../scheduling/shift-mailer";
 import { scheduleRequestAlerts } from "../../scheduling/request-worker";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -116,6 +117,7 @@ async function handle(request: Request) {
   const render = (x: Snapshot, stamp: string) =>
     json({
       board: project(x.board, viewer, now),
+      emailConfigured: shiftMailerConfigured(),
       inbox: inbox(x.board, viewer.id, viewer.admin, now),
       now,
       viewer,
@@ -183,7 +185,7 @@ async function handle(request: Request) {
   const at = Date.now();
   const events = requestEvents(view.board, board, at);
   if (events.length) writes.push(queueRequestAlerts(db, events, version, at));
-  if (notification) writes.push(notification);
+  if (notification) writes.push(...notification);
   await db.batch(writes);
   if (events.length || notification) scheduleRequestAlerts();
   const updated = await loadStore(db);

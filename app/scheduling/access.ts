@@ -214,6 +214,9 @@ export function project(b: Board, user: Viewer, now: string): Board {
     smartOffers: b.smartOffers,
     openingOptions: b.openingOptions,
     immediate: b.immediate,
+    shiftEmail: b.shiftEmail && { mode: b.shiftEmail.mode, overrides:
+      b.shiftEmail.overrides[id] ? { [id]: b.shiftEmail.overrides[id] } : {} },
+    profileEmailReady: b.profileEmailReady && { [id]: !!b.profileEmailReady[id] },
     notice: { ...b.notice, confirmed: { [id]: b.notice.confirmed[id] } },
     rules: b.rules,
     requirePush: !!b.requirePush,

@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { trainingModules } from "./helpers/training-modules.mjs";
+import { receivesEmail } from "../app/scheduling/lib/shift-email.ts";
 import { todayTime, plus } from "../app/scheduling/lib/board.ts";
 import { shiftEvents, inbox } from "../app/scheduling/shift-events.ts";
 import { requestEvents } from "../app/scheduling/request-events.ts";
@@ -38,6 +39,30 @@ const fixture = {
   ...emptyBoard(),
   people: [person, { ...person, id: "b", name: "B" }],
 };
+test("only setup admins can lock or restore shift email, preserving employee preferences", () => {
+  const manager = { ...viewer, admin: true, setup: true };
+  const set = (member,mode) => ({action:"shiftEmail",member,mode});
+  const prefs = (email) => ({action:"prefs",member:"a",email,push:false,sms:false});
+  const lock = set("", "Required");
+  for (const user of [viewer, {...manager, setup:false}])
+    assert.throws(()=>evaluate(fixture,lock,user,now),/not permitted/);
+  const change = (b,c) => evaluate(b,c,manager,now).board;
+  const required = change(fixture,lock);
+  assert.equal(receivesEmail(required,person),true);
+  assert.equal(receivesEmail(required,{...person,active:false}),false);
+  assert.throws(()=>evaluate(required,prefs(true),viewer,now),/administrator/);
+  const choice = change(required,set("a","Member choice"));
+  assert.equal(receivesEmail(choice,person),false);
+  const optIn = evaluate(choice,prefs(true),viewer,now).board;
+  const blocked = change(optIn,set("a","Off"));
+  assert.equal(receivesEmail(blocked,blocked.people[0]),false);
+  assert.throws(()=>evaluate(blocked,prefs(false),viewer,now),/administrator/);
+  const restored = change(blocked,set("a","Department default"));
+  assert.deepEqual(restored.shiftEmail.overrides,{});
+  assert.equal(restored.people[0].email,true);
+  assert.equal(receivesEmail(restored,person),true);
+});
+
 test("members cannot impersonate, access drafts or bypass acknowledgment or edit clearance", () => {
   const b = {
     ...fixture,
@@ -84,7 +109,7 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
  create table record_revisions(id text primary key,record_type text,record_id text,revision_number int,action text,summary text,actor text);
  create table employees(id text primary key,name text,active int,pay_scale_id text);
  create table pay_scales(id text,label text);
- create table employee_profiles(employee_id text,start_date text,end_date text,single_role int,acting_officer_eligible int,driver_status text,station_ot_hours numeric,station_mandatory_hours numeric,station_off_duty int,station_last_mandated text,station_consecutive_mandatory int,station_notify_email int,station_notify_text int,phone text,updated_at text);
+ create table employee_profiles(employee_id text,start_date text,end_date text,single_role int,acting_officer_eligible int,driver_status text,station_ot_hours numeric,station_mandatory_hours numeric,station_off_duty int,station_last_mandated text,station_consecutive_mandatory int,station_notify_email int,station_notify_text int,phone text,email text,updated_at text);
  create function employee_id_for_login(text) returns text language sql as $$select split_part($1,'@',1)$$;
  create table station_shift_types(id text primary key,name text,active int,start_time text,end_time text,anchor_date text,repeat_every_days int,created_by text);
  create table station_shift_type_roles(shift_type_id text,role text,count int);
@@ -350,6 +375,7 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     const { raw } = await store.loadStore(db);
     const hydrated = store.hydrate(raw);
     assert.equal(hydrated.people.find((p) => p.id === "a").start, "");
+    assert.equal(hydrated.shiftEmail.mode,"Required");
     assert.equal(hydrated.crews[0].from, day);
     assert.equal(hydrated.crews[0].member, "a");
     const policy = { action: "pushPolicy", required: true };
@@ -426,6 +452,8 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     pushSession.grants = ["field_preplans.view"];
     assert.equal((await config()).required, false);
     pushSession.grants = ["scheduling.view"];
+    assert.equal((await get("b")).board.shiftEmail.mode,"Required");
+    assert.equal((await send(await preview({action:"shiftEmail",member:"",mode:"Member choice"}))).status,200);
     const emailOnly = await preview(
       { ...disable, push: true, email: true },
       "b",
@@ -467,7 +495,6 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     await pg.exec(`alter table push_subscriptions add column p256dh text, add column auth text;
       create function scheduler_push_permission(text,text) returns boolean language sql as 'select true';
       create table employee_account_links(employee_id text,user_id uuid);
-      alter table employee_profiles add column email text;
       update employee_profiles set phone='7085550123',email='a@example.invalid' where employee_id='a'`);
     await pg.query(
       "insert into push_subscriptions values ($1,$2,'owned',1,'','',''),($1,'unrelated','other',1,'','','')",
@@ -662,6 +689,10 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     assert.equal((await get()).board.immediate.reopen,true);
     await drain();
     capture.length = 0;
+    await commit({action:"shiftEmail",member:"",mode:"Required"},"a");
+    await pg.exec("update employee_profiles set email='firefighter@example.invalid' where employee_id='a'");
+    assert.equal((await get("a")).board.profileEmailReady.a,true);
+    assert.equal(JSON.stringify(await get("b")).includes("firefighter@example.invalid"),false);
     const give = await preview({action:"request",member:"b",kind:"Giveaway",seat:"move",
       type:"Giveaway",dates:[],partner:"a",other:"",note:""}, "b");
     assert.equal(await drain(),0);
@@ -672,7 +703,11 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     assert.equal((await get()).board.shiftEvents,undefined);
     await pg.query("insert into push_subscriptions values ($1,$2,'retry',1,'','',''),($1,$2,'expired',1,'','','')", [uid,department.id]);
     const attempts = [];
-    const flaky = { ...sender, push: async (device,payload) => {
+    const mail = [];
+    const flaky = { ...sender, mail: async (batch,key) => {
+      mail.push({batch,key});
+      if(mail.length===1) throw Error("offline");
+    }, push: async (device,payload) => {
       if (device.endpoint === "owned") return sender.push(device,payload);
       attempts.push([device.endpoint,payload.eventId]);
       if (device.endpoint === "expired") throw { statusCode: 410 };
@@ -682,14 +717,29 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     await Promise.all([worker(),worker()]);
     assert.deepEqual(capture,[["owned","scheduler"]]);
     assert.equal(attempts.length,2);
+    assert.equal(mail.length,1);
+    assert.deepEqual(mail[0].batch.map(m=>m.to),[["firefighter@example.invalid"]]);
+    assert.match(mail[0].key,/^shift-mail-[a-f0-9]+$/);
+    assert.match(mail[0].batch[0].text,/shiftRequest=/);
     assert.equal(await worker(),0);
-    assert.equal((await pg.query("update system_meta set value=jsonb_set(value::jsonb,'{retryAt}','0')::text where key like '%:immediate'")).affectedRows,1);
+    assert.equal((await pg.query("update system_meta set value=jsonb_set(value::jsonb,'{retryAt}','0')::text where key like '%:immediate' or key like '%:email'")).affectedRows,2);
     await Promise.all([worker(),worker()]);
     assert.deepEqual(capture,[["owned","scheduler"]]);
     assert.deepEqual(attempts.filter(([id])=>id==="expired").length,1);
     assert.equal(attempts.length,3);
+    assert.equal(mail.length,2);
+    assert.deepEqual(mail[0],mail[1]);
     assert.deepEqual(attempts[2],attempts.find(([id])=>id==="retry"));
     assert.equal(await drain(),0);
+    const ticket = (await get("a")).board.tickets.find(t=>t.state==="Offered" && t.seat==="move");
+    await pg.exec("update employee_profiles set email=employee_id || '@example.invalid' where employee_id in ('b','c')");
+    await commit({action:"respond",id:ticket.id,as:"a",decision:"Accept"},"a");
+    await commit({action:"shiftEmail",member:"b",mode:"Off"},"a");
+    assert.deepEqual((await get("c")).board.shiftEmail.overrides,{});
+    const noPhone = { ...flaky, configured:()=>({push:false,text:false}) };
+    await delivery.drainRequestAlerts(db,noPhone);
+    assert.equal(mail.length,3);
+    assert.deepEqual(mail[2].batch.map(m=>m.to),[["firefighter@example.invalid"],["c@example.invalid"]]);
     department.id = "unrelated";
     assert.equal((await settings()).status, 403);
     assert.equal((await send()).status, 403);

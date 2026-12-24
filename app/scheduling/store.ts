@@ -13,6 +13,7 @@ import {
   plus,
 } from "./lib/board.ts";
 import { daysBetween } from "./lib/station-scheduler-logic.ts";
+import { receivesEmail } from "./lib/shift-email.ts";
 import { shiftEvents } from "./shift-events.ts";
 import { departmentId, pushPolicyKey } from "./push-policy.ts";
 export { departmentId };
@@ -30,6 +31,7 @@ type NativePerson = {
   ot: number;
   mandatory: number;
   email: number;
+  emailok: boolean;
   sms: number;
   phoneok: boolean;
   offduty: number;
@@ -109,7 +111,8 @@ type Native = {
 // Read one consistent PostgreSQL snapshot. Re-evaluate the same source inside
 // the portal's serialized batch so changes from payroll or Employees win.
 const reads: Record<keyof Native, string> = {
-  people: `select e.id,e.name,e.active,p.label rank,ep.start_date as start,ep.end_date endday,ep.single_role as single,ep.acting_officer_eligible acting,ep.driver_status driver,ep.station_ot_hours ot,ep.station_mandatory_hours mandatory,ep.station_off_duty offduty,ep.station_last_mandated mandated,ep.station_consecutive_mandatory consecutive,ep.station_notify_email email,ep.station_notify_text sms,coalesce(trim(ep.phone),'')<>'' phoneok from employees e join pay_scales p on p.id=e.pay_scale_id left join employee_profiles ep on ep.employee_id=e.id`,
+  people: `select e.id,e.name,e.active,p.label rank,ep.start_date as start,ep.end_date endday,ep.single_role as single,ep.acting_officer_eligible acting,ep.driver_status driver,ep.station_ot_hours ot,ep.station_mandatory_hours mandatory,ep.station_off_duty offduty,ep.station_last_mandated mandated,ep.station_consecutive_mandatory consecutive,ep.station_notify_email email,(length(trim(ep.email)) <= 254 and length(split_part(trim(ep.email),'@',1)) <= 64 and
+    coalesce(trim(ep.email),'') ~ '^[A-Za-z0-9_%+''-]+([.][A-Za-z0-9_%+''-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?[.])+[A-Za-z]{2,63}$') emailok,ep.station_notify_text sms,coalesce(trim(ep.phone),'')<>'' phoneok from employees e join pay_scales p on p.id=e.pay_scale_id left join employee_profiles ep on ep.employee_id=e.id`,
   patterns:
     "select id,name,start_time,end_time,anchor_date,repeat_every_days from station_shift_types where active=1",
   counts: "select shift_type_id,role,count from station_shift_type_roles",
@@ -169,6 +172,9 @@ export function hydrate(raw: Native, saved?: Board) {
       },
     ]),
   );
+  // Stickney's initial rule applies only to new shift events. Never expose addresses on the board.
+  b.shiftEmail ??= { mode: "Required", overrides: {} };
+  b.profileEmailReady = Object.fromEntries(raw.people.map(p => [p.id, !!p.emailok]));
   const previous = new Map(b.people.map((p) => [p.id, p]));
   b.people = raw.people.map((p) => {
     const prior = previous.get(p.id);
@@ -499,9 +505,16 @@ export function recordShiftAlerts(db: Db, before: Board, board: Board, now: stri
   const existing = new Set(board.seats.filter(s => s.date >= now.slice(0, 10)).map(s => s.id));
   board.shiftEvents = [...notifications, ...(board.shiftEvents || [])]
     .filter(e => e.expires ? e.expires > now : existing.has(e.seat));
-  return db.prepare("insert into system_meta(key,value) values(?,?)")
-    .bind(requestQueue + String(version).padStart(12, "0") + ":immediate",
-      JSON.stringify({ at: Date.now(), ids: notifications.map(e => e.id) })).expectChanges(1);
+  const at = Date.now(), ids = notifications.map(e => e.id);
+  const emailMembers = board.people.filter(p => receivesEmail(board, p) && board.profileEmailReady?.[p.id] &&
+    notifications.some(e => e.admin || e.members.includes(p.id))).map(p => p.id);
+  const job = (channel: string, members?: string[]) =>
+    db.prepare("insert into system_meta(key,value) values(?,?)")
+      .bind(requestQueue + String(version).padStart(12, "0") + ":" + channel,
+        JSON.stringify({ at, ids, emailMembers: members })).expectChanges(1);
+  const jobs = [job("immediate")];
+  if (emailMembers.length) jobs.push(job("email", emailMembers));
+  return jobs;
 }
 
 // Run before profile writes to guard the original roster. Payroll opens and audits the native slots.
@@ -522,7 +535,7 @@ export async function employeeEndWrites(db: Db, id: string, end: string, actor: 
   const log = [{ version, saved: now, summary }, ...view.log].slice(0, 100);
   const notification = recordShiftAlerts(db, view.board, board, now, version);
   const writes = revisionWrites(db, view, { board, version, log, nonce: crypto.randomUUID() }, actor, summary);
-  if (notification) writes.push(notification);
+  if (notification) writes.push(...notification);
   return writes;
 }
 

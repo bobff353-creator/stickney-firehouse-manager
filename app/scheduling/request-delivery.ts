@@ -5,6 +5,7 @@ import { departmentId } from "./push-policy";
 import { loadStore, requestQueue } from "./store";
 import { textOptIn, todayTime } from "./lib/board";
 import { enabledFor } from "./lib/immediate";
+import { deliverShiftMail, sendShiftMail } from "./shift-mailer";
 import { visibleEvent } from "./shift-events";
 import { messageFor, type Activity } from "./request-events";
 import {
@@ -191,11 +192,13 @@ export function queueRequestAlerts(
 }
 
 type Providers = {
+  mail: typeof sendShiftMail;
   push: typeof deliverSchedulerPush;
   text: typeof sendText;
   configured: () => { push: boolean; text: boolean };
 };
 const providers: Providers = {
+  mail: sendShiftMail,
   push: deliverSchedulerPush,
   text: sendText,
   configured: () => ({
@@ -207,7 +210,7 @@ type Subscription = { endpoint: string; p256dh: string; auth: string };
 type Job = { key: string; value: string };
 async function deliverShiftEvents(db: Db, job: Job, sender: Providers) {
   const data = JSON.parse(job.value) as {
-    at: number; ids: string[]; attempts?: number; retryAt?: number; failed?: string[];
+    at: number; ids: string[]; emailMembers?: string[]; attempts?: number; retryAt?: number; failed?: string[];
   };
   const remove = (value: string) => db.prepare("delete from system_meta where key=? and value=?")
     .bind(job.key, value).run();
@@ -218,7 +221,7 @@ async function deliverShiftEvents(db: Db, job: Job, sender: Providers) {
     await remove(job.value);
     return;
   }
-  if (!sender.configured().push) {
+  if (!data.emailMembers && !sender.configured().push) {
     await replace(job.value, JSON.stringify({ ...data, retryAt: Date.now() + 60000 }));
     return;
   }
@@ -229,7 +232,7 @@ async function deliverShiftEvents(db: Db, job: Job, sender: Providers) {
     await remove(job.value);
     return;
   }
-  const devices = await db.prepare(`with accounts as (
+  const devices = data.emailMembers ? {results: []} : await db.prepare(`with accounts as (
     select a->>'id' as uid, a->>'employeeId' as member
     from jsonb_array_elements(employee_account_setup()->'accounts') a
     where (a->>'verified')::boolean and (a->>'activated')::boolean
@@ -247,7 +250,9 @@ async function deliverShiftEvents(db: Db, job: Job, sender: Providers) {
   const attempts = (data.attempts || 0) + 1;
   const lease = JSON.stringify({ ...data, attempts, retryAt: Date.now() + 90000 });
   if (!(await replace(job.value, lease)).meta.changes) return;
-  const failed: string[] = [];
+  const failed = data.emailMembers
+    ? await deliverShiftMail(db,board,events,data.emailMembers,now,job.key,sender.mail,data.failed)
+    : [];
   await Promise.all(devices.results.map(async device => {
     const key = hash(JSON.stringify([device.uid, device.member, device.endpoint]));
     if (data.failed && !data.failed.includes(key)) return;
@@ -280,17 +285,17 @@ async function deliverShiftEvents(db: Db, job: Job, sender: Providers) {
   }));
   if (!failed.length || attempts >= 5) {
     await remove(lease);
-    if (failed.length) throw Error("Shift push retries exhausted");
+    if (failed.length) throw Error("Shift alert retries exhausted");
   } else {
     // Retry only failed subscriptions. Resolve permission, active status,
     // current ticket state and department rules again on every attempt.
-    await replace(lease, JSON.stringify({ at: data.at, ids: data.ids, attempts, failed,
+    await replace(lease, JSON.stringify({ ...data, attempts, failed,
       retryAt: Date.now() + 60000 * attempts }));
   }
 }
 
 async function deliver(db: Db, job: Job, sender: Providers) {
-  if (job.key.endsWith(":immediate")) return deliverShiftEvents(db,job,sender);
+  if (job.key.endsWith(":immediate") || job.key.endsWith(":email")) return deliverShiftEvents(db,job,sender);
   const id = job.key.slice(-36);
   const data = JSON.parse(job.value) as {
     version: string;

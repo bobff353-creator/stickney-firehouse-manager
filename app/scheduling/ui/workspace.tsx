@@ -68,6 +68,8 @@ import {
 } from "lucide-react";
 import { requestDeadline } from "../lib/request-dates";
 import { enabledFor, immediateKinds, immediateRules, type InboxItem } from "../lib/immediate";
+import { emailMode } from "../lib/shift-email";
+import { ShiftEmailSettings } from "./shift-email";
 import { RequestAlertEditor } from "./request-alerts";
 import { AlertCenter, AlertEditor, ReminderList } from "./alerts";
 import {
@@ -116,6 +118,7 @@ import { expandAvailabilityDates } from "../lib/availability-repeat";
 
 type State = {
   inbox?: InboxItem[];
+  emailConfigured?: boolean;
   viewer: Viewer;
   stamp: string;
   board: Board;
@@ -1778,7 +1781,7 @@ function Workspace({ initial }: { initial: State }) {
               <h2>Who gets notified</h2>
               {setupSwitch("Immediate shift alerts",
                 { action: "immediate", kind: "enabled", enabled: !b.immediate?.enabled },
-                "Show alerts in Schedule and send push to registered devices with permission. No email or text. Turning this off stops all new shift alerts.")}
+                "Show alerts in Schedule and send push to registered devices with permission. Shift email follows the rules below. Turning this off stops all new shift alerts.")}
               {b.immediate?.enabled && (
                 <>
                   <p>Acceptance alone does not change who works. Approval makes the change. Automatic approvals skip the waiting and review alerts.</p>
@@ -1808,6 +1811,9 @@ function Workspace({ initial }: { initial: State }) {
                 { action: "immediate", kind: "reopen", enabled: !b.immediate?.reopen },
                 "Offer the shift to other eligible members until nobody remains. The denied member can’t accept again. Private offers always close. This rule works even when alerts are off.")}
             </section>
+          )}
+          {section === "Reminders" && (
+            <ShiftEmailSettings b={b} stage={stage} busy={busy} configured={state.emailConfigured} />
           )}
           {section === "Reminders" && (
             <button
@@ -2718,7 +2724,7 @@ function Workspace({ initial }: { initial: State }) {
                 <div className="panel pad stack">
                   <h3>My reminders</h3>
                   <p>
-                    Text alerts {textOptIn(b, mine) ? "on" : "off"} · Push{" "}
+                    Shift email · {emailMode(b, mine) === "Member choice" ? (me.email ? "On" : "Off") : emailMode(b, mine)} · Text alerts {textOptIn(b, mine) ? "on" : "off"} · Push{" "}
                     {b.requirePush ? "required" : me.push ? "on" : "off"} ·
                     Availability due by day {b.rules.availabilityDay}
                   </p>
@@ -3291,10 +3297,17 @@ function EditorForm({
     return (
       <>
         <p>
-          These are preferences. This screen does not enable external delivery.
+          Shift alerts use the email address on your employee profile. Ask an administrator to update it.
         </p>
         <div className="row">
-          {box("Email", p.email, (email) => person({ ...p, email }))}
+          {emailMode(b, p.id) === "Member choice"
+            ? box("Email", p.email, (email) => person({ ...p, email }))
+            : <label className="box">
+                <input type="checkbox" checked={emailMode(b, p.id) === "Required"} disabled />
+                Email · {emailMode(b, p.id) === "Required" ? "Required by department" : "Off by department"}
+              </label>}
+          {b.profileEmailReady?.[p.id] === false && <small>Missing or invalid profile email.</small>}
+          {!b.immediate?.enabled && <small>Immediate shift alerts are off.</small>}
           {e.kind === "preferences" ? (
             <>
               {box("Receive text message alerts", p.sms, (sms) =>

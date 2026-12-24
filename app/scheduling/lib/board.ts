@@ -1,3 +1,4 @@
+import { emailMode, emailModes, type ShiftEmail } from "./shift-email.ts";
 import { immediateKinds, immediateRules, type ImmediateKind, type ImmediatePolicy, type ShiftEvent } from "./immediate.ts";
 import { dateSummary, nextDates, requestDeadline } from "./request-dates.ts";
 import { validReminderTiming } from "./scheduler-reminders.ts";
@@ -341,6 +342,7 @@ export const command = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("call"), id, mode }),
   z.object({ action: z.literal("prefs"), member: id, ...prefs }),
+  z.object({ action: z.literal("shiftEmail"), member: word, mode: z.enum([...emailModes, "Department default"]) }),
   z.object({ action: z.literal("pushPolicy"), required: z.boolean() }),
   z.object({ action: z.literal("alert"), value: alertSchema }),
   z.object({ action: z.literal("rules"), value: rules }),
@@ -440,6 +442,8 @@ export type Board = {
   leavePolicy?: z.infer<typeof leavePolicy>;
   alerts?: Alert[];
   requirePush?: boolean;
+  shiftEmail?: ShiftEmail;
+  profileEmailReady?: Record<string, boolean>;
   textConsent?: Record<string, { at: string; on: boolean }>;
   plan?: Plan;
   recentPatterns?: string[];
@@ -1089,6 +1093,26 @@ export function apply(original: Board, input: Cmd, now: string) {
     changes.push((c.enabled ? "Turn on" : "Turn off") + " Smart " + c.kind +
       (c.enabled ? " for new open offers. Qualified crew members may change positions at approval." :
         ". Open offers require direct clearance. Accepted smart plans must be withdrawn or re-enabled before approval."));
+  }
+  if (c.action === "shiftEmail") {
+    const policy = b.shiftEmail ??= { mode: "Off", overrides: {} };
+    if (c.member) {
+      const member = get(c.member);
+      check(member.active, "Choose an active member.");
+      if (c.mode === "Department default") delete policy.overrides[c.member];
+      else policy.overrides[c.member] = c.mode;
+      changes.push(member.name + " · Shift email · " + c.mode +
+        (c.mode === "Department default" ? " (" + policy.mode + ")" : ""));
+      if (emailMode(b, member.id) !== "Off" && b.profileEmailReady?.[member.id] === false)
+        warnings.push("Correct the profile email in Employees before this member can receive email.");
+    } else {
+      if (c.mode === "Department default") throw Error("Choose a department email rule.");
+      policy.mode = c.mode;
+      changes.push("Department shift email · " + c.mode + ". Individual overrides stay in effect.");
+    }
+    changes.push("Required locks email on. Off locks it off. Member choice uses the saved personal preference.");
+    changes.push("Only future enabled shift alerts use the address in Employees. Saving this rule sends no email.");
+    if (!b.immediate?.enabled) warnings.push("Immediate shift alerts are off. No shift email will be sent.");
   }
   if (c.action === "pushPolicy") {
     b.requirePush = c.required;
@@ -2917,7 +2941,10 @@ export function apply(original: Board, input: Cmd, now: string) {
   }
   if (c.action === "prefs") {
     const p = get(c.member);
-    p.email = c.email;
+    const mode = emailMode(b, p.id);
+    check(mode === "Member choice" || c.email === p.email,
+      "Your administrator controls shift email. Refresh your preferences.");
+    if (mode === "Member choice") p.email = c.email;
     if (c.sms !== textOptIn(b, p.id) || c.sms !== p.sms) {
       b.textConsent ??= {};
       b.textConsent[p.id] = { on: c.sms, at: now };
@@ -2936,7 +2963,7 @@ export function apply(original: Board, input: Cmd, now: string) {
         " · Push " +
         (b.requirePush ? "REQUIRED" : p.push ? "ON" : "OFF") +
         " · Email " +
-        (p.email ? "ON" : "OFF") +
+        (mode === "Member choice" ? (p.email ? "ON" : "OFF") : mode) +
         " · No message is sent when you save these preferences.",
     );
   }
