@@ -97,6 +97,9 @@ if (compartmentAudit && !data.compartments.some((row:any) => row.id === "fixture
  data.equipment.find((item:any) => item.id==="fixture-light").compartment_id = "fixture-sibling";
  data.compartments.push({ ...cabinet, id: 'fixture-ambulance-cabinet', apparatus_id: 'fixture-ambulance', label: 'Ambulance supply cabinet' });
 }
+if(recheckQuery.has("popup")){
+ for(let n=0;n<24;n++) data.equipment.push({...base,id:"sample-"+n,name:"Sample tool "+n,check_types:[]});
+}
 if(containerAudit && !data.equipment.some((item:any)=>item.id==='fixture-toolbox')){
  data.compartments.push({...cabinet,id:'fixture-rear',label:'Rear compartment'});
  data.equipment.push({...base,id:'fixture-toolbox',name:'TEST Tool box',item_type:'toolbox'},{...base,id:'fixture-ems-bag',name:'TEST EMS bag',item_type:'bag'});
@@ -362,6 +365,10 @@ window.fetch=async(input,init)=>{
  if(url.startsWith('/api/digital-twin')){
   const apparatusId = new URL(url, location.origin).searchParams.get('apparatusId');
   if (compartmentAudit && apparatusId) await new Promise(resolve => setTimeout(resolve, 450));
+  if (recheckQuery.has("popup") && apparatusId===rig.id) return Response.json({
+   photos:[{id:"mock",apparatus_id:rig.id,view_key:"rear",door_state:"closed",approval_status:"approved"}],
+   hotspots:[{id:"marker",photo_view_id:"mock",compartment_id:"fixture-sibling",x_basis_points:5000,y_basis_points:5000,label:"Rear"}]
+  });
   return Response.json({ configured: true, apparatus: data.apparatus, compartments: data.compartments.filter((item:any) => item.apparatus_id === apparatusId), photos: [], hotspots: [] });
  }
  if(url.startsWith('/api/operations'))return Response.json(data);

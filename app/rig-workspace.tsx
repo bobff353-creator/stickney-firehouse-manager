@@ -48,6 +48,47 @@ export function RepairFollowup({o,orders,canCheck}:{o:Row;orders:Row[];canCheck:
  <div className="sf-row">{pending?<><button type="button" disabled={busy} onClick={()=>act("verify")}>Confirmed working</button><button type="button" disabled={busy||!note.trim()} onClick={()=>act("return")}>Still an issue · Open follow-up</button></>:<button type="button" disabled={busy||!note.trim()} onClick={()=>act("observe")}>Save observation</button>}</div></>}
  <a target="_blank" rel="noreferrer" href={"/inventory?workOrder="+o.id}>View repair order</a></details>{message&&<p role="status">{message}</p>}</div>
 }
+function CompartmentEquipment({rig,location,items,onDismiss,jump}:{
+ rig:string;location:Row;items:Row[];onDismiss:()=>void;jump?:(bay:string)=>boolean
+}){
+ const dialog=useRef<HTMLDialogElement>(null)
+ const [noMatch,setNoMatch]=useState(false)
+ const name=field(location,"label"),bay=field(location,"id")
+ useEffect(()=>{
+   const panel=dialog.current!
+   panel.showModal()
+   return ()=>panel.close()
+ },[])
+ function goToCheck(){
+   if(!jump?.(bay)){setNoMatch(true);return}
+   dialog.current?.close()
+ }
+ return <dialog ref={dialog} className="sf-contents" aria-label={name+" equipment"}
+   onClose={event=>{if(!event.currentTarget.open)onDismiss()}}>
+   <div className="sf-contents-head">
+     <div><small>{rig} · {items.length} {items.length===1?"item":"items"}</small><h3>{name}</h3></div>
+     <button type="button" onClick={()=>dialog.current?.close()}>Close</button>
+   </div>
+   <div className="sf-contents-list">
+     {!items.length&&<p>No equipment is assigned to this compartment.</p>}
+     {items.map(item=>{
+       const parent=item.parent_equipment_id&&items.find(other=>other.id===item.parent_equipment_id)
+       return <a key={String(item.id)} target="_blank" rel="noreferrer" href={"/inventory?equipment="+encodeURIComponent(field(item,"id"))}>
+         <span>{item.name}
+           {item.parent_equipment_id&&<small>In {parent?parent.name:"container"}</small>}
+           {item.service_status==="out_of_service"&&<strong>Out of service</strong>}
+         </span>
+         <span>Qty {item.quantity_required??"—"}</span><ChevronRight size={17} aria-hidden="true"/>
+       </a>
+     })}
+   </div>
+   {jump&&<div className="sf-contents-action">
+     {noMatch?<p role="status">No matching item in this check.</p>:
+       <button type="button" onClick={goToCheck}>Go to check section</button>}
+   </div>}
+ </dialog>
+}
+
 export function VisualRig({id,data,jump,initial="",storageLocations=data.compartments}:{id:string;data:RigData;storageLocations?:Row[];jump?:(bay:string)=>boolean;initial?:string}){
  const [show,toggle]=useState(!!initial),[bay,select]=useState(initial),[photos,pics]=useState<Row[]>([]),[pins,mark]=useState<Row[]>([]),[status,set]=useState("Loading approved photos…")
  const bays=storageLocations.filter(x=>x.apparatus_id===id)
@@ -66,24 +107,40 @@ export function VisualRig({id,data,jump,initial="",storageLocations=data.compart
    }).catch(()=>{if(!c.signal.aborted)set("Photos unavailable. Use the compartment list.")})
    return ()=>c.abort()
  },[id,show])
- const items=data.equipment.filter(x=>x.apparatus_id===id&&x.compartment_id===bay)
- const name=field(locations.find(b=>b.id===bay),"label")
- const [hint,say]=useState("")
- function choose(k:string){select(k);say("");if(jump&&k){if(jump(k))toggle(false);else say("No matching item in this check. You can still review the saved contents.")}}
- return <details open={show} onToggle={e=>{
+ const [viewing,setViewing]=useState(!!initial)
+ const selected=locations.find(b=>b.id===bay)
+ const rig=field(data.apparatus.find(a=>a.id===id),"name")
+ const items=data.equipment.filter(x=>x.apparatus_id===id&&x.compartment_id===bay&&!x.retired_at)
+ function choose(k:string){select(k);setViewing(true)}
+ function compartmentButtons(rows:Row[]){
+   return <div className="sf-bays">{rows.map(b=>
+     <button key={String(b.id)} type="button" aria-haspopup="dialog" onClick={()=>choose(String(b.id))}>
+       <span>{b.label}{b.side&&String(b.side).toLowerCase()!==String(b.label).toLowerCase()&&<small>{b.side}</small>}</span>
+       <ChevronRight size={17} aria-hidden="true"/>
+     </button>
+   )}</div>
+ }
+ return <><details open={show} onToggle={e=>{
    if (!e.currentTarget.open) {pics([]);mark([]);set("Loading approved photos…")}
    toggle(e.currentTarget.open)
  }} className="sf-map"><summary><MapPin size={17}/>Compartments & photos · {bays.length}</summary>
- {show&&<><label>Compartment<select value={bay} onChange={e=>choose(e.target.value)}><option value="">Choose a compartment</option>{bays.map(b=><option key={String(b.id)} value={String(b.id)}>{b.label} · {b.side}</option>)}{checkPhotos.length>0&&<optgroup label="Checklist sections">{checkPhotos.map(b=><option key={String(b.id)} value={String(b.id)}>{b.label}</option>)}</optgroup>}</select></label>
- {status&&<p role="status">{status}</p>}{hint&&<p>{hint}</p>}
+ {show&&<>
+ {bays.length>0&&compartmentButtons(bays)}
+ {checkPhotos.length>0&&<><h4>Checklist sections</h4>{compartmentButtons(checkPhotos)}</>}
+ {selected&&<div className="sf-bay-label"><strong>{selected.label}</strong>
+   <PrintLabel key={bay} path={"apparatus="+id+"&bay="+bay} label={field(selected,"label")}/></div>}
+ {status&&<p role="status">{status}</p>}
+ {!status&&!locations.length&&!photos.length&&<p>No compartments or approved photos saved.</p>}
  {photos.filter(p=>!p.equipment_id&&(!p.compartment_id||p.compartment_id===bay)).map(p=><div className="sf-photo" key={String(p.id)}>
  {/* eslint-disable-next-line @next/next/no-img-element -- protected rig photos require a direct authenticated request. */}
  <img loading="lazy" src={"/api/digital-twin/media/"+p.id} alt={[p.view_key,p.door_state].join(" ")}/>
- {pins.filter(x=>x.photo_view_id===p.id&&bays.some(b=>b.id===x.compartment_id)).map(x=><button type="button" key={String(x.id)} style={{left:Number(x.x_basis_points)/100+"%",top:Number(x.y_basis_points)/100+"%"}} onClick={()=>choose(field(x,"compartment_id"))}>{x.label||bays.find(b=>b.id===x.compartment_id)?.label}</button>)}
+ {pins.filter(x=>x.photo_view_id===p.id&&bays.some(b=>b.id===x.compartment_id)).map(x=><button type="button" aria-haspopup="dialog" key={String(x.id)} style={{left:Number(x.x_basis_points)/100+"%",top:Number(x.y_basis_points)/100+"%"}} onClick={()=>choose(field(x,"compartment_id"))}>{x.label||bays.find(b=>b.id===x.compartment_id)?.label}</button>)}
  </div>)}
- {name&&<><h4>{name} · {items.length} items</h4>{items.map(e=><a key={String(e.id)} href={"/inventory?equipment="+e.id} target="_blank" rel="noreferrer">{e.name} {e.parent_equipment_id&&" · "+(items.find(x=>x.id===e.parent_equipment_id)?.name||"Container")} · ×{e.quantity_required}</a>)}
- <PrintLabel path={"apparatus="+id+"&bay="+bay} label={name}/></>}
  </>}</details>
+ {show&&viewing&&selected&&<CompartmentEquipment rig={rig} location={selected} items={items}
+   jump={jump&&((key)=>{if(!jump(key))return false;setViewing(false);toggle(false);return true})}
+   onDismiss={()=>setViewing(false)}/>}
+ </>
 }
 export function Handoff({row,orders,canCheck,expanded=false}:{row:ReturnType<typeof board>;orders:Row[];canCheck:boolean;expanded?:boolean}){
  const [hours,change]=useState(24)
