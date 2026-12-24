@@ -5,6 +5,7 @@ import {
   endService,
   todayTime,
   roles,
+  DIRECT_CONFIRMATION_SOURCE,
   type Board,
   type Person,
   type Seat,
@@ -335,9 +336,17 @@ export function hydrate(raw: Native, saved?: Board) {
       if (!s.is_extra) used.set(group, n + 1);
       const generated =
         !old && !s.is_extra ? roles.indexOf(s.role) + "-" + n : old?.key;
+      const pattern = e.shift_type_id === singleDay ? "" : e.shift_type_id;
+      const sameConfirmedTerms = old &&
+        old.member === s.member &&
+        old.date === e.entry_date &&
+        old.pattern === pattern &&
+        old.startTime === s.starts &&
+        old.endTime === s.ends &&
+        old.role === s.role;
       return {
         id: s.id,
-        pattern: e.shift_type_id === singleDay ? "" : e.shift_type_id,
+        pattern,
         date: e.entry_date,
         member: s.member,
         role: s.role,
@@ -347,7 +356,10 @@ export function hydrate(raw: Native, saved?: Board) {
         note: s.staffing_reason || "",
         rig: old?.rig || "",
         deadline: s.request_deadline || undefined,
-        source: old?.source,
+        // Native staffing edits can change assignment terms outside this board.
+        // Direct contact for earlier terms must never become consent for those edits.
+        source: old?.source === DIRECT_CONFIRMATION_SOURCE && !sameConfirmedTerms
+          ? undefined : old?.source,
         key: generated,
       };
     });

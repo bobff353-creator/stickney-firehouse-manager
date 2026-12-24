@@ -16,6 +16,7 @@ import {
   monthEnd,
   sums,
   future,
+  DIRECT_CONFIRMATION_SOURCE,
 } from "./board.ts";
 import { defaultPlan, rankForPlan } from "./planning.ts";
 import { seniorityFromStartDate } from "./station-scheduler-logic.ts";
@@ -93,7 +94,7 @@ export function pickupFor(b: Board, s: Seat, member: string) {
       t.description === shift(s),
   );
 }
-export function suggestions(b: Board, s: Seat, now: string) {
+export function suggestions(b: Board, s: Seat, now: string, manual = false) {
   const plan = b.plan || defaultPlan;
   const totals = sums(b, monthStart(s.date), monthEnd(s.date));
   const compare = rankForPlan(b, plan);
@@ -102,11 +103,20 @@ export function suggestions(b: Board, s: Seat, now: string) {
     .map((x) => {
       const hours = totals.get(x.id) || 0;
       const pickup = pickupFor(b, s, x.id);
+      const availabilityReason = reason(b, x, s);
+      const needsPickup = !!plan.requestedOnly && !pickup;
       const why =
-        reason(b, x, s) ||
-        (plan.requestedOnly && !pickup
+        (manual ? reason(b, x, s, false) : availabilityReason) ||
+        (!manual && needsPickup
           ? "No pickup request for this opening"
           : "");
+      const requiresConfirmation = manual && !why &&
+        (availabilityReason === "Needs full availability" || needsPickup);
+      const confirmationReason = requiresConfirmation ? [
+        availabilityReason === "Needs full availability"
+          ? "No submitted availability covering these hours" : "",
+        needsPickup ? "No pickup request for this opening" : "",
+      ].filter(Boolean).join(" · ") : "";
       const person = {
         employeeId: x.id,
         name: x.name,
@@ -157,6 +167,8 @@ export function suggestions(b: Board, s: Seat, now: string) {
         person,
         hours,
         pickup: !!pickup,
+        requiresConfirmation,
+        confirmationReason,
       };
     });
   return rows.sort(
@@ -242,7 +254,8 @@ function saveDraft(b: Board, c: Cmd, now: string): Result {
       s?.member &&
       w.plan?.requestedOnly &&
       (!before || before.member !== s.member || shift(before) !== shift(s)) &&
-      !pickup
+      !pickup &&
+      s.source !== DIRECT_CONFIRMATION_SOURCE
     )
       throw Error(
         "Requested shifts only. Leave this seat open until the member requests this exact assignment.",
@@ -334,7 +347,7 @@ function publish(b: Board, now: string, required: boolean): Result {
       !board.patterns.some((t) => t.active && t.id === s.pattern)
     )
       throw Error("Inactive shift. Check " + shift(s));
-    if (s?.member && transfer) {
+    if (s?.member && (transfer || s.source === DIRECT_CONFIRMATION_SOURCE)) {
       const p = board.people.find((p) => p.id === s.member);
       if (!p) throw Error("Member missing. Review " + shift(s));
       const standing = board.crews.some(
@@ -352,6 +365,7 @@ function publish(b: Board, now: string, required: boolean): Result {
         s,
         !standing &&
           s.source !== "Move" &&
+          s.source !== DIRECT_CONFIRMATION_SOURCE &&
           (!a ||
             a.member !== s.member ||
             s.startTime !== a.startTime ||
@@ -368,6 +382,7 @@ function publish(b: Board, now: string, required: boolean): Result {
         );
       const match = pickupFor(board, s, p.id);
       if (
+        s.source !== DIRECT_CONFIRMATION_SOURCE &&
         (board.plan?.requestedOnly || r.pickup) &&
         (!match || (r.pickup && match.id !== r.pickup))
       )
@@ -383,6 +398,10 @@ function publish(b: Board, now: string, required: boolean): Result {
         " → " +
         (s ? label(b, s.member) + " · " + describe(b, s) : "Removed"),
     );
+    if (s?.member && s.source === DIRECT_CONFIRMATION_SOURCE)
+      changes.push(
+        "Availability confirmed directly · " + label(board, s.member) + " · " + shift(s),
+      );
   }
   for (const [index, limit] of (board.plan?.limits || []).entries()) {
     if (!limit) continue;

@@ -69,6 +69,9 @@ import {
 import { expandAvailabilityDates } from "./availability-repeat.ts";
 
 export const openingKinds = ["Pickup", "Interest", "Availability"] as const;
+// Set only by the administrator's seat command after direct confirmation.
+// Submitted availability remains independent of this assignment-specific consent.
+export const DIRECT_CONFIRMATION_SOURCE = "Manual · Availability confirmed directly";
 export const openingLabels = {
   Pickup: "Pickup",
   Interest: "Interested",
@@ -282,7 +285,11 @@ export const command = z.discriminatedUnion("action", [
     update: z.boolean(),
   }),
   z.object({ action: z.literal("fill"), ...range, pattern: word }),
-  z.object({ action: z.literal("seat"), value: seat }),
+  z.object({
+    action: z.literal("seat"),
+    value: seat,
+    availabilityConfirmed: z.boolean().optional(),
+  }),
   z.object({ action: z.literal("clearEnded"), from: date, to: date }),
   z.object({ action: z.literal("clear"), id }),
   z.object({ action: z.literal("remove"), id }),
@@ -2098,15 +2105,22 @@ export function apply(original: Board, input: Cmd, now: string) {
         "Edit this position on its original date.",
       );
     const s: Seat = { ...old, ...v };
-    if (
-      s.member &&
-      (!old ||
-        old.member !== s.member ||
-        old.startTime !== s.startTime ||
-        old.endTime !== s.endTime ||
-        old.role !== s.role)
-    )
-      eligible(s, s.member);
+    const termsChanged =
+      !old ||
+      old.member !== s.member ||
+      old.date !== s.date ||
+      old.startTime !== s.startTime ||
+      old.endTime !== s.endTime ||
+      old.role !== s.role;
+    const confirmed = !!s.member && (
+      c.availabilityConfirmed === true ||
+      (!termsChanged && old?.source === DIRECT_CONFIRMATION_SOURCE)
+    );
+    // Direct confirmation replaces only positive availability / portal pickup
+    // consent. Service dates, clearance, leave, unavailable hours, overlapping
+    // work and hour limits are always checked for confirmed assignments.
+    if (s.member && (termsChanged || confirmed))
+      eligible(s, s.member, !confirmed);
     if (
       old &&
       (shift(old) !== shift(s) ||
@@ -2116,7 +2130,8 @@ export function apply(original: Board, input: Cmd, now: string) {
       cancel(old.id);
       delete s.deadline;
     }
-    if (!old || old.member !== s.member) s.source = "Manual";
+    if (confirmed) s.source = DIRECT_CONFIRMATION_SOURCE;
+    else if (termsChanged) s.source = "Manual";
     if (old && old.role !== s.role) delete s.key;
     if (s.deadline)
       check(
@@ -2131,6 +2146,10 @@ export function apply(original: Board, input: Cmd, now: string) {
         shift(s) +
         (s.extra ? " · Extra" : " · Required"),
     );
+    if (c.availabilityConfirmed && s.member)
+      changes.push(
+        "Availability confirmed directly · " + label(b, s.member) + " · " + shift(s),
+      );
   }
   if (c.action === "move") {
     const s = find(c.id),
@@ -2187,6 +2206,8 @@ export function apply(original: Board, input: Cmd, now: string) {
           deadline: "",
         };
       check(duration(part) < duration(s), "Pick a time inside the shift.");
+      if (s.member && s.source === DIRECT_CONFIRMATION_SOURCE)
+        eligible(part, s.member, false);
       if (second.member) eligible(second, second.member, false, [s.id]);
       cancel(s.id);
       changes.push(
@@ -2194,6 +2215,7 @@ export function apply(original: Board, input: Cmd, now: string) {
         label(b, second.member) + " · " + shift(second),
       );
       s.endTime = c.at;
+      if (s.source === DIRECT_CONFIRMATION_SOURCE) s.source = "Move";
       b.seats.push(second);
     }
     if (c.action === "deadline") {

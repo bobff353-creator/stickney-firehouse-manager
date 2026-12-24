@@ -576,6 +576,19 @@ button.personalRow:disabled > span:last-child {
 aside .stack {
   gap: 10px;
 }
+.panel.needsAttention {
+  padding: 12px;
+  gap: 4px;
+}
+.needsAttention > h3 {
+  margin-bottom: 4px;
+}
+.needsAttention > button {
+  min-height: 44px;
+}
+.needsAttention > .action {
+  padding-block: 6px;
+}
 .tag,
 .ok,
 .alert {

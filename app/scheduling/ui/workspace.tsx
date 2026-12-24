@@ -105,6 +105,7 @@ import {
   sums,
   title,
   todayTime,
+  DIRECT_CONFIRMATION_SOURCE,
   type Board,
   type Crew,
   type PatternInput,
@@ -1446,7 +1447,7 @@ function Workspace({ initial }: { initial: State }) {
   const weekStart = plus(day, -new Date(day + "T12:00Z").getUTCDay());
   const crewOptions = (page === "Shift board" ? people : [])
     .filter(matches)
-    .map((p) => ({ p, count: gaps.filter((s) => !reason(b, p, s)).length }))
+    .map((p) => ({ p, count: gaps.filter((s) => !reason(b, p, s, false)).length }))
     .sort((a, c) => c.count - a.count);
   const printButton = (
     <button onClick={() => window.print()}>
@@ -2398,7 +2399,7 @@ function Workspace({ initial }: { initial: State }) {
                   ).map(dayBoard)}
                 </div>
                 <aside className="stack">
-                  <section className="panel pad stack">
+                  <section className="panel pad stack needsAttention">
                     <h3>Needs attention</h3>
                     <button
                       className="action"
@@ -2449,8 +2450,8 @@ function Workspace({ initial }: { initial: State }) {
                     </h3>
                     {searchBox}
                     <small>
-                      Drag a name onto a position or select a name to see
-                      matching openings.
+                      Drag a name onto a position or choose an opening below.
+                      You can confirm hours agreed by phone.
                     </small>
                     <div className="roster">
                       {crewOptions.map(({ p, count }) => (
@@ -2488,7 +2489,7 @@ function Workspace({ initial }: { initial: State }) {
                             </span>
                           </summary>
                           {gaps
-                            .filter((s) => !reason(b, p, s))
+                            .filter((s) => !reason(b, p, s, false))
                             .map((s) => (
                               <button key={s.id} onClick={() => slot(s, p.id)}>
                                 {s.role} · {s.startTime}
@@ -3066,6 +3067,7 @@ function EditorForm({
     }),
     member: e.member || orig?.member || "",
   });
+  const [confirmedTerms, confirmTerms] = useState("");
   const [splitRig, setSplitRig] = useState(s.rig),
     [keep, keepMember] = useState(false),
     [newRole, chooseRole] = useState(s.role),
@@ -3345,13 +3347,13 @@ function EditorForm({
       </>
     );
   }
-  function form(cmd: Cmd, body: ReactNode, submit = "Review changes") {
+  function form(cmd: Cmd, body: ReactNode, submit = "Review changes", blocked = false) {
     return (
       <form
         className="stack sheet"
         onSubmit={(event) => {
           event.preventDefault();
-          stage(cmd);
+          if (!blocked) stage(cmd);
         }}
       >
         {body}
@@ -3363,7 +3365,7 @@ function EditorForm({
             className="primary"
             type="submit"
             disabled={
-              cmd.action === "request" && isOffer(cmd.kind) && !cmd.seat
+              blocked || (cmd.action === "request" && isOffer(cmd.kind) && !cmd.seat)
             }
           >
             {submit}
@@ -3387,20 +3389,27 @@ function EditorForm({
       monthStart(s.date || date),
       monthEnd(s.date || date),
     );
-    const pool = (
-      s.date && s.startTime && s.endTime ? suggestions(b, s, now) : []
-    ).filter((y) => y.x.name.toLowerCase().includes(filter.toLowerCase()));
-    const top = pool.filter((y) => !y.why && !y.warning).slice(0, 3);
+    const candidates = s.date && s.startTime && s.endTime
+      ? suggestions(b, s, now, true) : [];
+    const pool = candidates.filter((y) => y.x.name.toLowerCase().includes(filter.toLowerCase()));
+    const top = pool.filter((y) => !y.why && !y.warning && !y.requiresConfirmation).slice(0, 3);
+    const selected = candidates.find((y) => y.x.id === s.member);
     const saved =
       orig &&
+      s.date === orig.date &&
+      s.pattern === orig.pattern &&
       s.role === orig.role &&
       s.member === orig.member &&
       s.startTime === orig.startTime &&
       s.endTime === orig.endTime;
+    const retainedConfirmation = saved && orig.source === DIRECT_CONFIRMATION_SOURCE;
+    const terms = [s.member, s.date, s.pattern, s.role, s.startTime, s.endTime].join("|");
+    const requiresConfirmation = !!selected && !selected.why && selected.requiresConfirmation && !retainedConfirmation;
+    const directlyConfirmed = retainedConfirmation || confirmedTerms === terms;
     const unchanged = saved && s.note === orig.note && s.extra === orig.extra &&
       s.rig === orig.rig;
     return form(
-      { action: "seat", value: s },
+      { action: "seat", value: s, availabilityConfirmed: !!directlyConfirmed },
       <>
         {orig && !orig.member && (
           <div className="stack">
@@ -3435,7 +3444,7 @@ function EditorForm({
             )}
             {b.plan?.requestedOnly && (
               <small>
-                Only members who requested this exact position can be assigned.
+                Choose a pickup request, or confirm the member agreed to this shift directly.
               </small>
             )}
           </div>
@@ -3565,6 +3574,19 @@ function EditorForm({
         {box("Extra coverage", s.extra, (extra) => seat({ ...s, extra }))}
         {times(s, (v) => seat({ ...s, ...v }))}
         <h3>Assigned to {s.member ? label(b, s.member) : "nobody"}</h3>
+        {requiresConfirmation && (
+          <div className="panel pad stack" role="group" aria-label="Direct availability confirmation">
+            <strong>Confirm these hours with {label(b, s.member)}</strong>
+            <small>{selected.confirmationReason}. {fmt(s.date)} · {hoursText(s)}.</small>
+            {box("Member confirmed these hours by phone or directly", !!directlyConfirmed, (checked) => {
+              mark(true);
+              confirmTerms(checked ? terms : "");
+            })}
+            <small>This confirmation applies to this assignment only.</small>
+          </div>
+        )}
+        {retainedConfirmation && <small>Direct confirmation is recorded for these hours.</small>}
+        {!!selected?.why && !saved && <div className="alert" role="alert">Cannot assign this member · {selected.why}</div>}
         <details open={!orig || !!orig.member || !top.length}>
           <summary>All members & eligibility</summary>
           <div className="row">
@@ -3600,7 +3622,7 @@ function EditorForm({
             )}
             {pool
               .filter((y) => !showEligible || !y.why)
-              .map(({ x, why, warning }) => (
+              .map(({ x, why, warning, requiresConfirmation: needsConfirmation }) => (
                 <button
                   type="button"
                   key={x.id}
@@ -3617,6 +3639,8 @@ function EditorForm({
                     <small>
                       {why ? (
                         <span className="blocked">Ineligible · {why}</span>
+                      ) : needsConfirmation ? (
+                        <span className="caution">Confirm agreed hours · {x.rank}{warning ? " · " + warning : ""}</span>
                       ) : warning ? (
                         <span className="caution">Review · {warning}</span>
                       ) : (
@@ -3752,6 +3776,8 @@ function EditorForm({
           </details>
         )}
       </>,
+      "Review changes",
+      (!!selected?.why && !saved) || (requiresConfirmation && !directlyConfirmed),
     );
   }
   if (e.kind === "person")

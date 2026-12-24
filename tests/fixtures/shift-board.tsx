@@ -31,6 +31,7 @@ import {
 import { blankAlert } from "../../app/scheduling/lib/alerts";
 import { inbox, shiftEvents } from "../../app/scheduling/shift-events";
 import { studioApply } from "../../app/scheduling/lib/studio";
+import { defaultPlan } from "../../app/scheduling/lib/planning";
 const now = todayTime(),
   date = plus(now.slice(0, 10), 1);
 const admin = !location.search.includes("member");
@@ -121,6 +122,20 @@ if (new URLSearchParams(location.search).has("openingChoices")) {
   board.openingOptions = { Interest: false };
   board.availability = [];
   board.seats = [{ ...board.seats[1], date }];
+}
+if (new URLSearchParams(location.search).has("manualConfirmation")) {
+  board.people = board.people.slice(0, 6);
+  board.people[3] = { ...board.people[3], rank: "Firefighter", driverStatus: "Not cleared", actingOfficerEligible: false };
+  board.seats = [
+    { ...board.seats[0], id: "manual-officer", date, member: "", role: "Officer/AO", startTime: "06:00", endTime: "12:00" },
+    { ...board.seats[1], id: "manual-driver", date, member: "", role: "Engine Driver", startTime: "06:00", endTime: "12:00" },
+    { ...board.seats[2], id: "manual-occupied", date, member: "test4", role: "FF/Attendant", startTime: "06:00", endTime: "12:00" },
+  ];
+  board.availability = [
+    { ...board.availability[1], status: "unavailable" },
+    board.availability[2],
+  ];
+  board.plan = { ...structuredClone(defaultPlan), requestedOnly: true };
 }
 if (new URLSearchParams(location.search).has("smartOffer")) {
   board.smartOffers = { Giveaway: true };
