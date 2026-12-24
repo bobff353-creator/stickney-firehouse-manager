@@ -67,7 +67,7 @@
   .workspace.bento-rest.bento-rest .respond-device-settings :is(b,label span,.respond-device-actions span):where(:not(.fi-desk,.fi-desk *)) {color:#e2e8f0}
   .app-shell:has(#portal-workspace) .workspace :is(input,textarea):where(:not(.fi-desk,.fi-desk *))::placeholder {color:#b5c4d8;opacity:1}
   .app-shell:has(#portal-workspace) .workspace :is(.fi-workspace,.training-workspace,.nr-workspace) :is(input,textarea):where(:not(.fi-desk,.fi-desk *))::placeholder {color:#496578;opacity:1}
-  .app-shell:has(#portal-workspace) .workspace button:disabled:where(:not(.fi-desk,.fi-desk *)) {opacity:1;background:#24344f;color:#b5c4d8;border-color:#607895;cursor:not-allowed}
+  .app-shell:has(#portal-workspace) .workspace button:disabled:where(:not(.fi-desk,.fi-desk *,.stickney-planner .personalRow)) {opacity:1;background:#24344f;color:#b5c4d8;border-color:#607895;cursor:not-allowed}
   .app-shell:has(#portal-workspace) .workspace :is(.fi-workspace,.training-workspace,.nr-workspace) button:disabled:where(:not(.fi-desk,.fi-desk *)) {background:#e7eff5;color:#496578;border-color:#698495}
   .field-preplans-page.field-preplans-page .field-directory-tabs button.active :is(span,small):where(:not(.fi-desk,.fi-desk *)) {color:#fff}
   .road-closures-page.road-closures-page .road-closures-hero span:where(:not(.fi-desk,.fi-desk *)) {color:#b5c4d8}

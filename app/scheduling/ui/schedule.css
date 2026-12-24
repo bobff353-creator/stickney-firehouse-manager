@@ -484,6 +484,17 @@ main {
   min-height: 62px;
   font-size: 0.97rem;
 }
+/* A closed shift still carries readable assignment details. */
+button.personalRow:disabled {
+  background: var(--paper);
+  color: var(--ink);
+  opacity: 1;
+  -webkit-text-fill-color: currentColor;
+}
+button.personalRow:disabled > span:last-child {
+  color: var(--quiet);
+  font-weight: 400;
+}
 .position:last-child {
   border-radius: 0 0 14px 14px;
 }
