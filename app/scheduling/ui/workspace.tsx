@@ -67,7 +67,7 @@ import {
   Menu,
 } from "lucide-react";
 import { requestDeadline } from "../lib/request-dates";
-import { immediateKinds, immediateRules, type InboxItem } from "../lib/immediate";
+import { enabledFor, immediateKinds, immediateRules, type InboxItem } from "../lib/immediate";
 import { RequestAlertEditor } from "./request-alerts";
 import { AlertCenter, AlertEditor, ReminderList } from "./alerts";
 import {
@@ -1775,26 +1775,35 @@ function Workspace({ initial }: { initial: State }) {
           )}
           {section === "Reminders" && (
             <section className="panel pad stack">
-              <h2>Immediate shift alerts</h2>
+              <h2>Who gets notified</h2>
               {setupSwitch("Immediate shift alerts",
                 { action: "immediate", kind: "enabled", enabled: !b.immediate?.enabled },
-                "Show new alerts in Schedule and send push to enabled devices. No email or text. Switching off stops new alerts.")}
+                "Show alerts in Schedule and send push to registered devices with permission. No email or text. Turning this off stops all new shift alerts.")}
               {b.immediate?.enabled && (
                 <>
-                  {immediateKinds.map(kind => (
-                    <div className="stack" key={kind}>
-                      {kind === "tradeInvite" && <h3>Trades</h3>}
-                      {kind === "giveawayInvite" && <h3>Giveaways</h3>}
-                      {setupSwitch(immediateRules[kind][0],
-                        { action: "immediate", kind, enabled: b.immediate?.[kind] === false },
-                        immediateRules[kind][1])}
-                    </div>
-                  ))}
-                  <small>Review alerts follow Setup → Approvals. Automatic approvals skip review.</small>
+                  <p>Acceptance alone does not change who works. Approval makes the change. Automatic approvals skip the waiting and review alerts.</p>
+                  {["Open shifts", "Giveaways", "Trades"].map(group => {
+                    const kinds = immediateKinds.filter(kind => group === (
+                      kind.startsWith("trade") ? "Trades" : kind.startsWith("giveaway") ? "Giveaways" : "Open shifts"
+                    ));
+                    const on = kinds.filter(kind => enabledFor(b.immediate, kind)).length;
+                    return (
+                      <section key={group} className="limitRow" aria-label={group + " alerts"}>
+                        <div className="row between">
+                          <h3>{group}</h3>
+                          <Tag warn={on < kinds.length}>{on} of {kinds.length} on</Tag>
+                        </div>
+                        {kinds.map(kind => setupSwitch(immediateRules[kind][0],
+                          { action: "immediate", kind, enabled: !enabledFor(b.immediate, kind) },
+                          immediateRules[kind][1]))}
+                      </section>
+                    );
+                  })}
+                  <small>Choose who reviews trades and giveaways in Setup → Approvals.</small>
                   <button onClick={() => select("Approvals")}>Review approval rules</button>
                 </>
               )}
-              <h3>After a denial</h3>
+              <h3>Giveaway rule after a denial</h3>
               {setupSwitch("Keep public giveaways open",
                 { action: "immediate", kind: "reopen", enabled: !b.immediate?.reopen },
                 "Offer the shift to other eligible members until nobody remains. The denied member can’t accept again. Private offers always close. This rule works even when alerts are off.")}
@@ -1808,7 +1817,7 @@ function Workspace({ initial }: { initial: State }) {
               <span>
                 My request alerts
                 <small>
-                  Push and text for requests and shifts starting soon
+                  Personal admin alerts for other requests and approaching shifts. Trade and giveaway alerts are managed above.
                 </small>
               </span>
               <ChevronRight />
@@ -2163,7 +2172,7 @@ function Workspace({ initial }: { initial: State }) {
                   onClick={() => {
                     manage(item.admin);
                     go(item.admin ? "Requests" : "My schedule");
-                    if (!item.admin) tab(item.kind === "award" ? "Upcoming" : "Requests");
+                    if (!item.admin) tab(item.kind === "award" || item.kind === "assignmentChanged" ? "Upcoming" : "Requests");
                     group(item.admin ? "Pending" : "All");
                     focusRequest(item.ticket || "");
                     if (item.ticket) requestAnimationFrame(() => document.querySelector('[aria-label="Request filter"]')?.scrollIntoView({block:"center"}));

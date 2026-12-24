@@ -15,14 +15,15 @@ import {
 import {
   departmentId,
   loadStore,
+  recordShiftAlerts,
   planWrites,
   revisionId,
   snapshot,
   type Snapshot,
 } from "../../scheduling/store";
 import { requestEvents } from "../../scheduling/request-events";
-import { queueRequestAlerts, queueShiftEvents } from "../../scheduling/request-delivery";
-import { inbox, shiftEvents } from "../../scheduling/shift-events";
+import { queueRequestAlerts } from "../../scheduling/request-delivery";
+import { inbox } from "../../scheduling/shift-events";
 import { scheduleRequestAlerts } from "../../scheduling/request-worker";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -176,19 +177,15 @@ async function handle(request: Request) {
     },
     ...view.log,
   ].slice(0, 100);
-  const notifications = shiftEvents(view.board, board, now, version);
-  if (notifications.length) {
-    board.shiftEvents = [...notifications, ...(board.shiftEvents || [])]
-      .filter(event => board.seats.some(s => s.id === event.seat && s.date >= now.slice(0, 10)));
-  }
+  const notification = recordShiftAlerts(db, view.board, board, now, version);
   const next = { board, version, log, nonce: body.nonce };
   const writes = planWrites(db, view, next, viewer.id || email, cmd.action);
   const at = Date.now();
   const events = requestEvents(view.board, board, at);
   if (events.length) writes.push(queueRequestAlerts(db, events, version, at));
-  if (notifications.length) writes.push(queueShiftEvents(db, notifications, version, at));
+  if (notification) writes.push(notification);
   await db.batch(writes);
-  if (events.length || notifications.length) scheduleRequestAlerts();
+  if (events.length || notification) scheduleRequestAlerts();
   const updated = await loadStore(db);
   if (updated.version !== version)
     return json({

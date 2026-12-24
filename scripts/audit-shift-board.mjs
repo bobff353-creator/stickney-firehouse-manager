@@ -255,7 +255,10 @@ try {
       await btn("Save changes").click();
       await page.getByRole("dialog").waitFor({state:"hidden"});
       assert.ok(!await immediate("Trade invitation").isChecked());
-      assert.ok(await immediate("Trade decision").isChecked());
+      assert.ok(await immediate("Trade approved").isChecked());
+      assert.ok(await immediate("Trade denied").isChecked());
+      assert.ok(await immediate("Giveaway accepted · awaiting approval").isChecked());
+      assert.ok(await immediate("Awarded to someone else").isChecked());
       await alerts.click();
       assert.equal(await giveaway.count(), 0);
       await btn("Done").click();

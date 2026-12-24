@@ -1583,6 +1583,7 @@ dialog.wideEditor {
 }
 .offerSetting button {
   min-width: 64px;
+  min-height: 44px;
 }
 .offerMoves {
   display: grid;

@@ -2,9 +2,9 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { PostgresD1Adapter as Db } from "../../db/postgres-adapter";
 import { departmentId } from "./push-policy";
-import { loadStore } from "./store";
+import { loadStore, requestQueue } from "./store";
 import { textOptIn, todayTime } from "./lib/board";
-import { enabledFor, type ShiftEvent } from "./lib/immediate";
+import { enabledFor } from "./lib/immediate";
 import { visibleEvent } from "./shift-events";
 import { messageFor, type Activity } from "./request-events";
 import {
@@ -17,7 +17,7 @@ import { deliverSchedulerPush, webPushPublicConfig } from "../cad-push";
 
 const prefix = "request-alerts:" + departmentId + ":";
 const pref = prefix + "prefs:",
-  queue = prefix + "queue:",
+  queue = requestQueue,
   report = prefix + "last:";
 type Saved = {
   version: string;
@@ -190,14 +190,6 @@ export function queueRequestAlerts(
     .bind(key, now, JSON.stringify([...groups.values()]), pref + "%");
 }
 
-// Only persist event references. The worker derives recipients from verified
-// personnel links, current permissions, and the event audience at save time.
-export function queueShiftEvents(db: Db, events: ShiftEvent[], version: number, at: number) {
-  return db.prepare("insert into system_meta(key,value) values(?,?)")
-    .bind(queue + String(version).padStart(12, "0") + ":immediate",
-      JSON.stringify({ at, ids: events.map(e => e.id) })).expectChanges(1);
-}
-
 type Providers = {
   push: typeof deliverSchedulerPush;
   text: typeof sendText;
@@ -214,18 +206,27 @@ const providers: Providers = {
 type Subscription = { endpoint: string; p256dh: string; auth: string };
 type Job = { key: string; value: string };
 async function deliverShiftEvents(db: Db, job: Job, sender: Providers) {
-  const data = JSON.parse(job.value) as { at: number; ids: string[] };
-  const claim = async () => (await db.prepare("delete from system_meta where key=? and value=?")
-    .bind(job.key, job.value).run()).meta.changes === 1;
-  if (!sender.configured().push || Date.now() - data.at >= 1800000) {
-    await claim();
+  const data = JSON.parse(job.value) as {
+    at: number; ids: string[]; attempts?: number; retryAt?: number; failed?: string[];
+  };
+  const remove = (value: string) => db.prepare("delete from system_meta where key=? and value=?")
+    .bind(job.key, value).run();
+  const replace = (prior: string, next: string) => db.prepare(
+    "update system_meta set value=?,updated_at=CURRENT_TIMESTAMP where key=? and value=?"
+  ).bind(next, job.key, prior).run();
+  if (Date.now() - data.at >= 1800000 || (data.attempts || 0) >= 5) {
+    await remove(job.value);
+    return;
+  }
+  if (!sender.configured().push) {
+    await replace(job.value, JSON.stringify({ ...data, retryAt: Date.now() + 60000 }));
     return;
   }
   const { board } = await loadStore(db);
   const ids = new Set(data.ids);
   const events = board.shiftEvents?.filter(e => ids.has(e.id) && enabledFor(board.immediate,e.kind));
   if (!events?.length) {
-    await claim();
+    await remove(job.value);
     return;
   }
   const devices = await db.prepare(`with accounts as (
@@ -233,17 +234,23 @@ async function deliverShiftEvents(db: Db, job: Job, sender: Providers) {
     from jsonb_array_elements(employee_account_setup()->'accounts') a
     where (a->>'verified')::boolean and (a->>'activated')::boolean
   )
-  select s.endpoint,s.p256dh,s.auth,accounts.member,
+  select s.endpoint,s.p256dh,s.auth,s.user_id as uid,accounts.member,
     scheduler_push_permission(s.user_id,'scheduling.manage') as admin
   from push_subscriptions s join accounts on accounts.uid=s.user_id
   where s.active=1 and s.department_id=?
     and (scheduler_push_permission(s.user_id,'scheduling.view')
       or scheduler_push_permission(s.user_id,'scheduling.manage'))`)
-    .bind(departmentId).all<Subscription & {member:string;admin:boolean}>();
+    .bind(departmentId).all<Subscription & {uid:string;member:string;admin:boolean}>();
   const now = todayTime();
-  // Claim once per saved revision, even when two workers see the same job.
-  if (!await claim()) return;
-  const results = await Promise.allSettled(devices.results.map(async device => {
+  // Compare and swap the exact job before sending. A stopped worker's lease
+  // expires. A stable receipt ID lets the service worker suppress redelivery.
+  const attempts = (data.attempts || 0) + 1;
+  const lease = JSON.stringify({ ...data, attempts, retryAt: Date.now() + 90000 });
+  if (!(await replace(job.value, lease)).meta.changes) return;
+  const failed: string[] = [];
+  await Promise.all(devices.results.map(async device => {
+    const key = hash(JSON.stringify([device.uid, device.member, device.endpoint]));
+    if (data.failed && !data.failed.includes(key)) return;
     const person = board.people.find(p => p.id === device.member);
     if ((!person?.active && !(device.admin && !device.member)) ||
         (!board.requirePush && !person?.push)) return;
@@ -253,18 +260,33 @@ async function deliverShiftEvents(db: Db, job: Job, sender: Providers) {
     });
     if (!alerts.length) return;
     const first = alerts[0];
-    const eventId = randomUUID();
+    const receipt = hash(job.key + ":" + key);
+    const eventId = [receipt.slice(0,8), receipt.slice(8,12), receipt.slice(12,16),
+      receipt.slice(16,20), receipt.slice(20,32)].join("-");
     const { endpoint, p256dh, auth } = device;
-    await sender.push({ endpoint, p256dh, auth }, {
-      eventId, kind: "scheduler", tag: "shift-" + first.id,
-      title: alerts.length > 1 ? alerts.length + " schedule updates" : first.title,
-      body: first.detail + (alerts.length > 1 ? " and more" : "") + ". Open Schedule for details.",
-      url: "/?display=portal&page=scheduling&adminTask=" +
-        (first.admin ? "requests" : first.kind === "award" ? "myAwards" : "myRequests") +
-        (first.ticket ? "&shiftRequest=" + encodeURIComponent(first.ticket) : ""),
-    }, 900);
+    try {
+      await sender.push({ endpoint, p256dh, auth }, {
+        eventId, kind: "scheduler", tag: "shift-" + first.id,
+        title: alerts.length > 1 ? alerts.length + " schedule updates" : first.title,
+        body: first.detail + (alerts.length > 1 ? " and more" : "") + ". Open Schedule for details.",
+        url: "/?display=portal&page=scheduling&adminTask=" +
+          (first.admin ? "requests" : first.kind === "award" || first.kind === "assignmentChanged" ? "myAwards" : "myRequests") +
+          (first.ticket ? "&shiftRequest=" + encodeURIComponent(first.ticket) : ""),
+      }, 900);
+    } catch (error) {
+      const status = (error as {statusCode?: number} | null)?.statusCode;
+      if (status !== 404 && status !== 410) failed.push(key);
+    }
   }));
-  if (results.some(r => r.status === "rejected")) throw Error("Some push deliveries were not confirmed");
+  if (!failed.length || attempts >= 5) {
+    await remove(lease);
+    if (failed.length) throw Error("Shift push retries exhausted");
+  } else {
+    // Retry only failed subscriptions. Resolve permission, active status,
+    // current ticket state and department rules again on every attempt.
+    await replace(lease, JSON.stringify({ at: data.at, ids: data.ids, attempts, failed,
+      retryAt: Date.now() + 60000 * attempts }));
+  }
 }
 
 async function deliver(db: Db, job: Job, sender: Providers) {
@@ -386,9 +408,11 @@ export async function drainRequestAlerts(
 ) {
   const jobs = await db
     .prepare(
-      "select key,value from system_meta where key like ? order by key limit 12",
+      `select key,value from system_meta where case when key like ?
+       then coalesce((value::jsonb->>'retryAt')::bigint,0) <= ?::bigint else false end
+       order by key limit 12`,
     )
-    .bind(queue + "%")
+    .bind(queue + "%", Date.now())
     .all<Job>();
   const results = await Promise.allSettled(
     jobs.results.map((job) => deliver(db, job, sender)),

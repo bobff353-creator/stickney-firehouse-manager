@@ -13,6 +13,7 @@ import {
   plus,
 } from "./lib/board.ts";
 import { daysBetween } from "./lib/station-scheduler-logic.ts";
+import { shiftEvents } from "./shift-events.ts";
 import { departmentId, pushPolicyKey } from "./push-policy.ts";
 export { departmentId };
 type Db = Awaited<ReturnType<typeof ensureDatabase>>;
@@ -489,8 +490,21 @@ function revisionWrites(
   return writes;
 }
 
-// Run before the profile writes so the revision guard checks the original roster.
-// The payroll transaction opens native slots itself and audits each one.
+export const requestQueue = "request-alerts:" + departmentId + ":queue:";
+
+// Include the inbox and its push job in the same transaction as the schedule.
+export function recordShiftAlerts(db: Db, before: Board, board: Board, now: string, version: number) {
+  const notifications = shiftEvents(before, board, now, version);
+  if (!notifications.length) return;
+  const existing = new Set(board.seats.filter(s => s.date >= now.slice(0, 10)).map(s => s.id));
+  board.shiftEvents = [...notifications, ...(board.shiftEvents || [])]
+    .filter(e => e.expires ? e.expires > now : existing.has(e.seat));
+  return db.prepare("insert into system_meta(key,value) values(?,?)")
+    .bind(requestQueue + String(version).padStart(12, "0") + ":immediate",
+      JSON.stringify({ at: Date.now(), ids: notifications.map(e => e.id) })).expectChanges(1);
+}
+
+// Run before profile writes to guard the original roster. Payroll opens and audits the native slots.
 export async function employeeEndWrites(db: Db, id: string, end: string, actor: string) {
   const current = await db.prepare("select value from system_meta where key=?").bind(key).first();
   if (!current) return [];
@@ -506,7 +520,10 @@ export async function employeeEndWrites(db: Db, id: string, end: string, actor: 
   const version = view.version + 1;
   const summary = "Last working day · " + person.name + " · " + end;
   const log = [{ version, saved: now, summary }, ...view.log].slice(0, 100);
-  return revisionWrites(db, view, { board, version, log, nonce: crypto.randomUUID() }, actor, summary);
+  const notification = recordShiftAlerts(db, view.board, board, now, version);
+  const writes = revisionWrites(db, view, { board, version, log, nonce: crypto.randomUUID() }, actor, summary);
+  if (notification) writes.push(notification);
+  return writes;
 }
 
 export function planWrites(

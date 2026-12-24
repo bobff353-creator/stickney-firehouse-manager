@@ -670,8 +670,25 @@ test("real portal SQL and route with isolated PostgreSQL protect historical shif
     assert.equal((await get("a")).inbox[0].kind,"giveawayInvite");
     assert.deepEqual((await get("c")).inbox,[]);
     assert.equal((await get()).board.shiftEvents,undefined);
-    await Promise.all([drain(),drain()]);
+    await pg.query("insert into push_subscriptions values ($1,$2,'retry',1,'','',''),($1,$2,'expired',1,'','','')", [uid,department.id]);
+    const attempts = [];
+    const flaky = { ...sender, push: async (device,payload) => {
+      if (device.endpoint === "owned") return sender.push(device,payload);
+      attempts.push([device.endpoint,payload.eventId]);
+      if (device.endpoint === "expired") throw { statusCode: 410 };
+      if (attempts.filter(([id])=>id==="retry").length === 1) throw { statusCode: 503 };
+    }};
+    const worker = () => delivery.drainRequestAlerts(db,flaky);
+    await Promise.all([worker(),worker()]);
     assert.deepEqual(capture,[["owned","scheduler"]]);
+    assert.equal(attempts.length,2);
+    assert.equal(await worker(),0);
+    assert.equal((await pg.query("update system_meta set value=jsonb_set(value::jsonb,'{retryAt}','0')::text where key like '%:immediate'")).affectedRows,1);
+    await Promise.all([worker(),worker()]);
+    assert.deepEqual(capture,[["owned","scheduler"]]);
+    assert.deepEqual(attempts.filter(([id])=>id==="expired").length,1);
+    assert.equal(attempts.length,3);
+    assert.deepEqual(attempts[2],attempts.find(([id])=>id==="retry"));
     assert.equal(await drain(),0);
     department.id = "unrelated";
     assert.equal((await settings()).status, 403);
@@ -1190,21 +1207,34 @@ test("trade invitations, returns, independent review, approval and denial have s
   const b = {...routed,seats:[overnight,{...otherSeat,date:plus(day,3)}]};
   const sent = audience(b,invite(b,"Trade"),"tradeInvite",["b"]);
   const yes = answer(sent);
-  assert.deepEqual(shiftEvents(sent,yes,now,1),[]);
+  audience(sent,yes,"tradeInterested",["a"]);
   const proposed = audience(yes,answer(yes,"Accept","b","ambulance"),"tradeReturn",["a"]);
-  const pending = audience(proposed,answer(proposed,"Accept","a"),"tradeReview",[],true);
-  assert.equal(inbox(pending,"a",true,now).length,0);
+  const pending = answer(proposed,"Accept","a");
+  pending.shiftEvents = shiftEvents(proposed,pending,now,2);
+  assert.deepEqual(pending.shiftEvents.map(e=>e.kind),["tradePending","tradeReview"]);
+  assert.deepEqual(inbox(pending,"a",true,now).map(e=>e.kind),["tradePending"]);
+  assert.deepEqual(inbox(pending,"b",false,now).map(e=>e.kind),["tradePending"]);
   assert.equal(inbox(pending,"c",true,now).length,1);
   assert.equal(inbox(pending,"c",false,now).length,0);
   for (const action of ["Approve","Deny"]) {
-    const decision = audience(pending,answer(pending,action,"admin"),"tradeDecision",["a","b"]);
+    const decision = audience(pending,answer(pending,action,"admin"),action==="Approve" ? "tradeApproved" : "tradeDenied",["a","b"]);
     assert.equal(inbox(decision,"c",true,now).length,0);
+    decision.shiftEvents.push(...pending.shiftEvents);
     assert.equal(inbox(decision,"a",false,now).length,1);
+    if (action === "Approve") {
+      assert.match(inbox(decision,"a",false,now)[0].detail,/Ambulance Driver/);
+      assert.match(inbox(decision,"b",false,now)[0].detail,/Engine Driver/);
+    }
   }
 });
 test("public giveaway denial leaves the offer for other eligible people only, then closes", () => {
   const sent = audience(routed,invite(routed,"Giveaway",""),"giveawayInvite",["b","c"]);
-  const accepted = audience(sent,answer(sent),"giveawayReview",[],true);
+  const accepted = answer(sent);
+  accepted.shiftEvents = shiftEvents(sent,accepted,now,2);
+  assert.deepEqual(accepted.shiftEvents.map(e=>[e.kind,e.members,e.admin]),[
+    ["giveawayPending",["a","b"],false],["giveawayReview",[],true]]);
+  assert.equal(inbox(accepted,"c",false,now).length,0);
+  assert.deepEqual(inbox(accepted,"c",true,now).map(e=>e.kind),["giveawayReview"]);
   const again = audience(accepted,answer(accepted,"Deny","admin"),"giveawayDenied",["b"]);
   assert.equal(again.tickets[0].state,"Denied");
   assert.equal(again.tickets[1].state,"Offered");
@@ -1247,4 +1277,51 @@ test("alert switches require setup permission and do not replay or notify on a d
   const off = {...routed,immediate:{enabled:true,reopen:false}};
   const denied = answer(answer(invite(off,"Giveaway","")),"Deny","admin");
   assert.equal(denied.tickets.length,1);
+});
+
+test("declines, withdrawals and cancellations reach the other party without broadcasting", () => {
+  const direct = invite(routed);
+  audience(direct,answer(direct,"Pass"),"giveawayDeclined",["a"]);
+  const waiting = answer(direct);
+  audience(waiting,answer(waiting,"Withdraw","a"),"giveawayWithdrawn",["b"]);
+  const trade = invite({...routed,seats:[overnight,{...otherSeat,date:plus(day,3)}]},"Trade");
+  audience(trade,answer(trade,"Pass"),"tradeDeclined",["a"]);
+  const proposal = answer(answer(trade),"Accept","b","ambulance");
+  audience(proposal,answer(proposal,"Pass","a"),"tradeDeclined",["b"]);
+  audience(proposal,answer(proposal,"Withdraw","a"),"tradeWithdrawn",["b"]);
+  const cancelled = {...waiting,seats:[],tickets:waiting.tickets.map(t=>({...t,state:"Cancelled"}))};
+  cancelled.shiftEvents = shiftEvents(waiting,cancelled,now,1);
+  assert.deepEqual(inbox(cancelled,"b",false,now).map(e=>e.kind),["giveawayCancelled"]);
+  assert.equal(inbox(cancelled,"c",false,now).length,0);
+  assert.equal(inbox(cancelled,"b",false,day+"T18:00").length,0);
+});
+test("automatic giveaway approval, personal messages, independent switches and smart assignments", () => {
+  const sent = invite({...routed,approvals:roster.approvals});
+  const done = audience(sent,answer(sent),"giveawayApproved",["a","b"]);
+  assert.match(inbox(done,"a",false,now)[0].title,/B covers your shift/);
+  assert.match(inbox(done,"b",false,now)[0].detail,/You now work/);
+  const waiting = answer(invite(routed));
+  assert.deepEqual(shiftEvents(invite(routed),{...waiting,immediate:{enabled:true,giveawayPending:false}},now,3).map(e=>e.kind),["giveawayReview"]);
+  const smart = answer(invite({...smartCrew(),immediate:routed.immediate},"Giveaway",""));
+  const moved = answer(smart,"Approve","admin");
+  moved.shiftEvents = shiftEvents(smart,moved,now,5);
+  assert.match(inbox(moved,"b",false,now)[0].detail,/Attendant/);
+  assert.deepEqual(inbox(moved,"driver",false,now).map(e=>e.kind),["assignmentChanged"]);
+  const changed = {...done,seats:[{...overnight,member:"c"}]};
+  assert.deepEqual(inbox(changed,"b",false,now),[]);
+  assert.deepEqual(inbox(changed,"a",false,now),[]);
+});
+test("competing pickups, denial, edited opening, new published position and reassignment", () => {
+  const open = {...routed,seats:[{...overnight,member:""}]};
+  const ask = (b,id)=>evaluate(b,{action:"request",kind:"Pickup",member:id,seat:"engine",partner:"",other:"",dates:[],type:"Pickup",note:""},{...viewer,id},now).board;
+  const one = ask(open,"b");
+  const denied = answer(one,"Deny","admin");
+  assert.deepEqual(shiftEvents(one,denied,now,1).map(e=>[e.kind,e.members]),[["pickupDenied",["b"]]]);
+  const two = ask(one,"c");
+  const filled = answer(two,"Approve","admin");
+  assert.deepEqual(shiftEvents(two,filled,now,2).map(e=>[e.kind,e.members]),[["pickupLost",["b"]],["award",["c"]]]);
+  const changed = {...one,seats:[],tickets:one.tickets.map(t=>({...t,state:"Cancelled"}))};
+  assert.deepEqual(shiftEvents(one,changed,now,3).map(e=>e.kind),["pickupCancelled"]);
+  assert.deepEqual(shiftEvents({...routed,seats:[]},routed,now,4).map(e=>e.kind),["award"]);
+  assert.deepEqual(shiftEvents(routed,filled,now,5).filter(e=>e.kind==="assignmentChanged").map(e=>e.members),[["c"],["a"]]);
 });

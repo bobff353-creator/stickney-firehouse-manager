@@ -69,7 +69,7 @@ export function AlertCenter({
     <>
       <section className="panel pad stack">
         <div className="row between">
-          <h3>Reminders & alerts</h3>
+          <h3>Scheduled reminders</h3>
           <button className="primary" onClick={() => edit("")}>
             <Plus />
             Custom reminder
