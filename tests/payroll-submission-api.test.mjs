@@ -24,7 +24,14 @@ test('Dec 22 cutoff to Dec 23 start carries only approved differences once, leav
     assert.match((await f.post(next)).body.blockers.join(),/Save the fixed copy/);
     const initial=(await f.post(first)).body;
     assert.deepEqual(initial.document.entries.map(e=>e.id),['paid']);
+    assert.equal((await f.get(period)).body.reminder,null,'an unsaved preview cannot set a cutoff');
     assert.equal((await f.post({...first,action:'submit',confirm:true,fingerprint:initial.fingerprint})).status,200);
+    assert.deepEqual((await f.get(period)).body.reminder,{period:sourcePeriod,through:'2026-12-22',deferred:false,suggestedStart:'2026-12-23'});
+    const defaults=(await f.post({action:'preview',period})).body;
+    assert.equal(defaults.document.extrasFrom,period,'the reminder does not opt into carry-forward');
+    assert.equal(defaults.document.extrasThrough,'2027-01-10');
+    assert.equal(defaults.carryReview,undefined);
+    assert.equal((await f.get('2027-01-11')).body.reminder.suggestedStart,null,'do not jump across a missing period');
     await f.pg.exec("INSERT INTO firehouse.time_entries VALUES('other','a','2026-12-11','2026-12-23','shift',6)");
     const p=(await f.post(next)).body;
     assert.deepEqual(p.document.entries.map(e=>e.id),['included']);
@@ -44,6 +51,7 @@ test('Dec 22 cutoff to Dec 23 start carries only approved differences once, leav
     assert.deepEqual(full.body.candidates[0].changes.map(x=>x.category),['shift']);
     assert.equal((await f.post({...next,action:'submit',confirm:true,fingerprint:fresh.fingerprint})).status,200);
     assert.equal((await f.get(period)).body.submission.document.extrasFrom,'2026-12-23');
+    assert.deepEqual((await f.get('2027-01-11')).body.reminder,{period,through:'2027-01-05',deferred:false,suggestedStart:'2027-01-06'});
   }finally{await f.pg.close();}
 });
 

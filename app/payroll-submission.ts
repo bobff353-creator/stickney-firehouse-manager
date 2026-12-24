@@ -83,6 +83,24 @@ export function previousPayPeriod(period: string) {
   payPeriodEnd(period);
   return period.endsWith("-26") ? period.slice(0, 8) + "11" : addPayDays(period, -11).slice(0, 8) + "26";
 }
+export type ExtrasReminder = {
+  period: string;
+  through: string;
+  deferred: boolean;
+  suggestedStart: string | null;
+};
+export function extrasReminder(period: string, saved: SavedSubmission): ExtrasReminder | null {
+  const doc = saved.document;
+  if (!doc || doc.period !== saved.period || !validDate(saved.period) || !/-(11|26)$/.test(saved.period) || saved.period >= period) return null;
+  const through = doc.extrasThrough;
+  if (!validDate(through) || through < previousPayPeriod(saved.period) || through > payPeriodEnd(saved.period)) return null;
+  const deferred = through < (doc.extrasFrom ?? saved.period);
+  if (deferred && through !== addPayDays(saved.period, -1)) return null;
+  const next = addPayDays(through, 1);
+  // A skipped period or a cutoff too old for the range picker requires manual review.
+  const suggestedStart = saved.period === previousPayPeriod(period) && next >= saved.period ? next : null;
+  return { period: saved.period, through, deferred, suggestedStart };
+}
 export function extrasWindow(period: string, start = "", finish = "") {
   const earliest = previousPayPeriod(period), end = payPeriodEnd(period);
   const from = start || period, through = finish || end;

@@ -1,6 +1,6 @@
 import { ensureDatabase } from "../../../db/bootstrap";
 import { permissionsForEmail } from "../../server-permissions";
-import { buildSubmission, reconcileSubmission, payPeriodEnd, previousPayPeriod, extrasLabel, extrasWindow, type PayAdjustment } from "../../payroll-submission";
+import { buildSubmission, reconcileSubmission, payPeriodEnd, previousPayPeriod, extrasLabel, extrasReminder, extrasWindow, type PayAdjustment } from "../../payroll-submission";
 import { loadPayrollSources, loadSubmission, loadAdjustments, payrollFingerprint, payrollVersionGuard, sourceVersion, encodePayrollDocument, decodePayrollDocument } from "../../payroll-submission-server";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -26,7 +26,13 @@ export async function GET(request: Request) {
       loadSubmission(db, period), loadAdjustments(db, period, "incoming"),
       db.prepare("SELECT period_start AS period FROM payroll_submissions WHERE period_start<? ORDER BY period_start DESC").bind(period).all<{ period: string }>(),
     ]);
-    return json({ submission, incoming, priorPeriods: prior.results.map(r => r.period) });
+    const priorPeriods = prior.results.map(r => r.period);
+    // Only the cutoff goes to the form. A missing historical document must
+    // never prevent access to the selected period or its export.
+    const last = !submission && priorPeriods.length
+      ? await loadSubmission(db, priorPeriods[0]).catch(() => null)
+      : null;
+    return json({ submission, incoming, priorPeriods, reminder: last ? extrasReminder(period, last) : null });
   } catch (error) { return failure(error); }
 }
 async function comparePeriod(db: Awaited<ReturnType<typeof ensureDatabase>>, sourcePeriod: string, period: string, range?: ReturnType<typeof extrasWindow>) {

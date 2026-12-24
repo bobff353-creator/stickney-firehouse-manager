@@ -1,11 +1,12 @@
 "use client";
 import TableViewport from "./table-viewport";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { addPayDays, extrasLabel, payDates, previousPayPeriod, type SavedSubmission, type PayAdjustment, type SubmissionDocument } from "./payroll-submission";
+import { addPayDays, extrasLabel, payDates, previousPayPeriod, type ExtrasReminder, type SavedSubmission, type PayAdjustment, type SubmissionDocument } from "./payroll-submission";
 import { payrollCsv, submittedExportRows } from "./payroll-submission-export";
 import "./payroll-submissions.css";
 
-export type SubmissionState = { submission: SavedSubmission | null; incoming: PayAdjustment[]; priorPeriods: string[] };
+export type SubmissionState = { submission: SavedSubmission | null; incoming: PayAdjustment[]; priorPeriods: string[]; reminder?: ExtrasReminder | null };
+const cutoffDate = (date: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", dateStyle: "medium" }).format(new Date(date + "T12:00:00Z"));
 type Preview = { document: SubmissionDocument; blockers: string[]; fingerprint: string; carryReview?: Reconciliation & { sourcePeriod: string } };
 type Reconciliation = { candidates: PayAdjustment[]; blockers: string[] };
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
@@ -48,6 +49,8 @@ export default function PayrollSubmissions({ period, end, disabled, finalized, o
   const deferred = extrasThrough === "defer";
   const reversed = !deferred && from > (extrasThrough || end);
   const previous = previousPayPeriod(period);
+  const reminder = state?.reminder;
+  const suggested = reminder?.suggestedStart;
   const dates = [...payDates(previous), ...payDates(period)];
   function clearPreview() {
     setPreview(null);
@@ -120,6 +123,19 @@ export default function PayrollSubmissions({ period, end, disabled, finalized, o
           {payDates(period).map(d => <option key={d} value={d}>{d}</option>)}
         </select>
       </label>
+      {reminder ? <div className="submission-cutoff">
+        <div>
+          <strong>{reminder.deferred
+            ? `The copy starting ${cutoffDate(reminder.period)} deferred all callbacks and work details.`
+            : `Your last saved cutoff for callbacks and work details was ${cutoffDate(reminder.through)}.`}</strong>
+          <div role="status">{!suggested ? "Review prior-period adjustments below before choosing a start date."
+            : deferred ? "You’ve chosen to defer callbacks and work details for this period."
+            : from === suggested ? `Start date set to ${cutoffDate(suggested)}.`
+            : "Pick up the next day or keep your selected dates."}</div>
+        </div>
+        {suggested && !deferred && from !== suggested && <button type="button" disabled={busy}
+          onClick={() => { setExtrasFrom(suggested); clearPreview(); }}>Start on {cutoffDate(suggested)}</button>}
+      </div> : state.priorPeriods.length > 0 && <p className="submission-warning">The last saved cutoff couldn’t be verified. Reload saved records or check the previous fixed copy.</p>}
       <div className="submission-fields">
         <label>Callbacks / work details from
           <select value={extrasFrom} disabled={busy || deferred} onChange={e => { setExtrasFrom(e.target.value); clearPreview(); }}>

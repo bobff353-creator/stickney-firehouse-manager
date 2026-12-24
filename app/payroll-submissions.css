@@ -8,6 +8,10 @@
 .payroll-submission-card button:disabled{background:#e4ebef;color:#536676;border-color:#aebfc9;cursor:not-allowed}
 .payroll-submission-card input,.payroll-submission-card select{display:block;min-height:44px;max-width:100%;width:100%;background:#fff;color:#153549;border:1px solid #718f9f;border-radius:6px;padding:9px;font:inherit}
 .submission-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.submission-cutoff{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 14px;margin:16px 0;border:1px solid #718f9f;border-radius:8px}
+.submission-cutoff>div{flex:1 1 22rem;min-width:0}
+.payroll-submission-card .submission-cutoff button{margin:0}
+@media(max-width:600px){.submission-cutoff button{width:100%}}
 .payroll-submission-card label{display:block;font-weight:700;margin:12px 0}
 .payroll-submission-card .submission-fields label{min-width:0;margin:0}
 .payroll-submission-card label select{margin-top:5px}

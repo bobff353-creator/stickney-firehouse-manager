@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSubmission, reconcileSubmission, recordedEntries, employeeGrossCents, payDates, payPeriodEnd, previousPayPeriod, extrasWindow } from '../app/payroll-submission.ts';
+import { buildSubmission, reconcileSubmission, recordedEntries, employeeGrossCents, payDates, payPeriodEnd, previousPayPeriod, extrasWindow, extrasReminder } from '../app/payroll-submission.ts';
 import { adjustmentExportRows, submittedExportRows, payrollCsv } from '../app/payroll-submission-export.ts';
 
 const employee = { id:'fixture-a', name:'Fictional Member A', rank:'Firefighter', regularRate:20, overtimeRate:30, holidayRate:30, isDpw:0, payScaleId:'ff' };
@@ -12,6 +12,19 @@ export function fictionalSources() {
   return {version:1,period,status:'draft',employees:[employee,other],settings:{overtimeThreshold:106,dpwMultiplier:1.5,actingOfficerPremium:1},entries:[entry('recorded','fixture-a','2026-09-23','shift',6),entry('cb','fixture-a','2026-09-24','callback',2)],schedule:[assignment('slot24','fixture-a','2026-09-24'),assignment('slot25','fixture-a','2026-09-25')],logs:payDates(period).map(logDate=>({logDate,updatedBy:'Test reviewer'})),staffing:[],approvals:payDates(period).flatMap(logDate=>['morning','afternoon','overnight'].map(shiftKey=>({logDate,shiftKey,signOutAt:'2026-09-27T00:00:00Z'})))};
 }
 const saved = document=>({id:'snapshot',period:document.period,document,createdBy:'test@example.test',createdAt:'2026-09-24T17:00:00Z'});
+test('cutoff reminders distinguish legacy, full, deferred, and unverified copies',()=>{
+  const source=fictionalSources(), period='2026-09-26';
+  const doc=buildSubmission(source,'2026-09-23','2026-09-22').document;
+  delete doc.extrasFrom;
+  assert.equal(extrasReminder(period,saved(doc)).suggestedStart,'2026-09-23');
+  assert.equal(extrasReminder(period,saved(buildSubmission(source).document)).suggestedStart,period);
+  assert.deepEqual(extrasReminder(period,saved(buildSubmission(source,'','defer').document)),{
+    period:source.period,through:'2026-09-10',deferred:true,suggestedStart:source.period
+  });
+  assert.equal(extrasReminder(period,saved({...doc,extrasThrough:'2026-09-26'})),null);
+  assert.equal(extrasReminder(period,saved({...doc,extrasThrough:'invalid'})),null);
+  assert.equal(extrasReminder(period,saved({...doc,extrasFrom:'2026-08-30',extrasThrough:'2026-09-05'})).suggestedStart,null);
+});
 test('full-period defaults, inclusive bounds, deferral and legacy exports',()=>{
   const s=fictionalSources();
   s.entries.push(entry('first',employee.id,s.period,'workDetail',1),entry('last',employee.id,'2026-09-25','callback',3),entry('d',employee.id,s.period,'drill',2));
