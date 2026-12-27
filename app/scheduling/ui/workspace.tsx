@@ -36,7 +36,7 @@ import { Dashboard, MemberHome, DraftReview, Receipts } from "./front";
 import { LeaveOptions } from "./leave-options";
 import { PatternWorkers } from "./pattern-workers";
 import { defaultPlan, planText } from "../lib/planning";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import {
   CalendarDays,
   ChevronLeft,
@@ -134,6 +134,7 @@ function requestTitle(b: Board) {
     ? "Time off, trade or giveaway"
     : "Trade or giveaway";
 }
+const MEMBER_DRAG_TYPE = "application/x-stickney-schedule-member";
 const pages = [
   "Home",
   "Shift board",
@@ -750,6 +751,13 @@ function Workspace({ initial }: { initial: State }) {
   const [byRig, rigView] = useState(false);
   const openingActions = openingChoices(b);
   function card(s: Seat, personal = false) {
+    const acceptsMemberDrag = (e: DragEvent<HTMLButtonElement>) =>
+      admin && !personal && e.dataTransfer.types.includes(MEMBER_DRAG_TYPE);
+    const acceptMemberDrag = (e: DragEvent<HTMLButtonElement>) => {
+      if (!acceptsMemberDrag(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+    };
     const name = label(b, s.member),
       openSeat = !s.member,
       deadline = openSeat ? requestDeadline(b, s) : "",
@@ -779,11 +787,13 @@ function Workspace({ initial }: { initial: State }) {
           (openSeat ? "vacant" : "")
         }
         key={s.id}
-        onDragOver={(e) => e.preventDefault()}
+        onDragEnter={acceptMemberDrag}
+        onDragOver={acceptMemberDrag}
         onDrop={(e) => {
+          if (!acceptsMemberDrag(e)) return;
           e.preventDefault();
-          const id = e.dataTransfer.getData("text/plain");
-          if (!personal && people.some((p) => p.id === id)) slot(s, id);
+          const id = e.dataTransfer.getData(MEMBER_DRAG_TYPE);
+          if (people.some((p) => p.id === id)) slot(s, id);
         }}
         onClick={() =>
           personal
@@ -2458,9 +2468,11 @@ function Workspace({ initial }: { initial: State }) {
                         <details key={p.id}>
                           <summary
                             draggable
-                            onDragStart={(e) =>
-                              e.dataTransfer.setData("text/plain", p.id)
-                            }
+                            onDragStart={(e) => {
+                              e.dataTransfer.effectAllowed = "move";
+                              e.dataTransfer.setData(MEMBER_DRAG_TYPE, p.id);
+                              e.dataTransfer.setData("text/plain", p.id);
+                            }}
                           >
                             <GripVertical />
                             <Avatar name={p.name} />
