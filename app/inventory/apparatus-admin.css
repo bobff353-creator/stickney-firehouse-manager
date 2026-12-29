@@ -216,6 +216,38 @@
     border-top: var(--setup-divider);
     box-shadow: none;
   }
+  /* Pair the VIN form surfaces with the crew theme used by setup labels and controls. */
+  & .setup-vin .vin-profile {
+    color-scheme: light dark;
+    background: var(--crew-canvas);
+    color: var(--crew-ink);
+    border-color: var(--crew-line);
+    border-radius: 12px;
+    grid-template-columns: minmax(0,1fr);
+    overflow-wrap: anywhere;
+
+    & > header span { color: var(--crew-icon); font-size: 12px; }
+    & > header b { background: var(--crew-soft); color: var(--crew-ink); font-size: 12px; }
+    & .vin-truth-note strong { color: inherit; }
+    @media (prefers-color-scheme: dark) {
+      & .vin-truth-note { background: var(--crew-soft) !important; color: var(--crew-warning) !important; }
+    }
+    & :is(.vin-results, .service-profile-form fieldset) {
+      background: var(--crew-card);
+      border-color: var(--crew-line);
+      border-radius: 8px;
+      min-width: 0;
+    }
+    & .vin-results dl { background: var(--crew-line); }
+    & .vin-results dl div { background: var(--crew-soft); }
+    & .vin-results a { color: var(--crew-icon); text-decoration: underline; }
+    & .vin-decode-message { background: var(--crew-soft); color: var(--crew-ink) !important; }
+    & .service-profile-form legend { font-size: 16px; }
+    & .service-save-row span { color: var(--crew-muted); }
+    & :is(input:not([type=checkbox]), textarea, button.secondary) { border-color: var(--crew-muted); }
+    & :is(input, textarea, button, a):focus-visible { outline-color: var(--crew-icon); }
+    & button:disabled { background: var(--crew-soft); color: var(--crew-muted); box-shadow: none; opacity: 1; }
+  }
   & .builder-section > details > summary, & .setup-location-options summary {
     color: var(--crew-icon);
     font-size: 16px;

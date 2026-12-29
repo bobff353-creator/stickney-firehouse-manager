@@ -182,7 +182,7 @@
  .inventory-app-shell .capture-head :is(span,b,small){font-size:12px;line-height:1.4}
  .inventory-app-shell .builder-section-nav small{font-size:12px;overflow-wrap:anywhere}
  .inventory-app-shell .builder-section :is(.eyebrow,.builder-error,.configured-chips span,.photo-review-grid small){font-size:12px;line-height:1.5}
- .inventory-app-shell .vin-profile{padding:12px;min-width:0;color-scheme:light}
+ .inventory-app-shell .vin-profile{padding:12px;min-width:0}
  .inventory-app-shell .vin-profile :is(.vin-truth-note,.vin-decode-message){font-size:14px!important;line-height:1.5}
  .inventory-app-shell .vin-profile :is(.vin-entry-row small,.vin-results header small,.service-save-row span,.vin-error){font-size:13px;line-height:1.5}
  .inventory-app-shell .vin-results{padding:10px;min-width:0}
