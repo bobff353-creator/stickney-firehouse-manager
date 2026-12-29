@@ -9,8 +9,9 @@ import { boardLinksHarness, compile, store as linkStore } from '../tests/helpers
 import { tvHarness } from '../tests/helpers/tv-harness.mjs';
 const links = await boardLinksHarness();
 const tvApi=tvHarness(links.db);
+await links.pg.exec("CREATE TABLE employees(id text PRIMARY KEY,name text,active int); CREATE TABLE employee_profiles(employee_id text PRIMARY KEY,date_of_birth text,start_date text,end_date text,photo_updated_at text); INSERT INTO employees VALUES ('test0','Member, Fixture',1),('test1','Other, Example',1); INSERT INTO employee_profiles VALUES ('test0','2000-11-19','2020-01-02',NULL,'fixture'),('test1',NULL,'2021-01-10',NULL,NULL)");
 const configModel = compile('app/board-configuration.ts', {});
-const configStore = compile('app/board-configuration-store.ts', { './board-configuration': configModel });
+const configStore = compile('app/board-configuration-store.ts', { './board-configuration': configModel, './employment-status': compile('app/employment-status.ts',{}) });
 const configApi = compile('app/api/board-configuration/route.ts', {
  '../../../db/bootstrap': { ensureDatabase: async () => links.db },
  '../../server-permissions': { hasPermission: async request => request.headers.get('x-fixture-role') === 'admin' },
@@ -49,7 +50,7 @@ const server=await createServer({configFile:false,root:process.cwd(),plugins:[re
  if(url.pathname==='/api/board-configuration') {
   let raw='';for await(const chunk of req) raw+=chunk;
   const handler=configApi[req.method]; if(!handler){res.statusCode=405;return res.end();}
-  const response=await handler(new Request('http://localhost/api/board-configuration',{method:req.method,headers:{'x-fixture-role':String(req.headers['x-fixture-role']||'admin'),'oai-authenticated-user-email':'fixture@example.invalid'},...(raw?{body:raw}:{})}));
+  const response=await handler(new Request('http://localhost/api/board-configuration'+url.search,{method:req.method,headers:{'x-fixture-role':String(req.headers['x-fixture-role']||'admin'),'oai-authenticated-user-email':'fixture@example.invalid'},...(raw?{body:raw}:{})}));
   res.statusCode=response.status;response.headers.forEach((value,key)=>res.setHeader(key,value));return res.end(await response.text());
  }
  if(url.pathname==='/__configuration-state') {res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({saved:await configStore.readBoardConfiguration(links.db),confirmed:true,canEdit:true}));}

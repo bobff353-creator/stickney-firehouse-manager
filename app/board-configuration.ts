@@ -14,13 +14,58 @@ export type Recognition = {
   day: string;
   interval: number;
   approved: boolean;
+  employeeId?: string;
+  photoVersion?: string;
+  timing?: 'date' | 'month' | 'range';
+  before?: number;
+  after?: number;
 };
+
+function validRange({before,after}: Recognition) {
+  return typeof before === 'number' && typeof after === 'number' && Number.isInteger(before) && Number.isInteger(after)
+    && before >= 0 && after >= 0 && before + after <= 364;
+}
+
+// Use calendar arithmetic on the supplied Chicago day, independent of DST.
+function greetingWindow(entry: Recognition, year: number) {
+  const date = year + '-' + entry.day.slice(-5);
+  const time = Date.parse(date);
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0,10) !== date) return;
+  const years = year - Number(entry.day.slice(0,4));
+  if (entry.kind === 'service' && (years < 1 || years % entry.interval)) return;
+  const shift = (days: number) => new Date(time + days * 86400000).toISOString().slice(0,10);
+  const whole = entry.timing === 'month';
+  const range = entry.timing === 'range';
+  const start = whole ? date.slice(0,8) + '01' : shift(range ? -(entry.before ?? 0) : 0);
+  const end = whole ? new Date(Date.UTC(year, Number(date.slice(5,7)), 0)).toISOString().slice(0,10) : shift(range ? entry.after ?? 0 : 0);
+  return { start, end, date, years };
+}
+const dayLabel = new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+export function greetingDates(entry: Recognition, today: string) {
+  if (!/^\d\d-\d\d$/.test(entry.day.slice(-5)) || (entry.kind === 'service' && entry.day.length !== 10)) return '';
+  if (entry.timing === 'range' && !validRange(entry)) return 'Use whole days totaling 364 or fewer before and after.';
+  const year = Number(today.slice(0,4));
+  // Include the previous anniversary for ranges that run into January.
+  for (let y = year-1; y <= year+200; y++) {
+    const span = greetingWindow(entry,y);
+    if (!span || span.end < today) continue;
+    const format = (date: string) => dayLabel.format(new Date(date)) + ', ' + date.slice(0,4);
+    return format(span.start) + (span.end === span.start ? '' : ' – ' + format(span.end));
+  }
+  return '';
+}
+
 export function recognitionText(entry: Recognition, today: string) {
-  if (!entry.approved || today.slice(5) !== entry.day.slice(-5)) return '';
-  if (entry.kind === 'birthday') return 'Happy birthday, ' + entry.name + '!';
-  const years = Number(today.slice(0,4)) - Number(entry.day.slice(0,4));
-  if (years < 1 || years % entry.interval) return '';
-  return entry.name + ' · ' + years + (years === 1 ? ' year' : ' years') + ' of service';
+  if (!entry.approved) return '';
+  const year = Number(today.slice(0,4));
+  for (const y of [year,year-1,year+1]) {
+    const span = greetingWindow(entry,y);
+    if (!span || today < span.start || today > span.end) continue;
+    const suffix = span.date === today ? '' : ' · ' + dayLabel.format(new Date(span.date));
+    if (entry.kind === 'birthday') return 'Happy birthday, ' + entry.name + '!' + suffix;
+    return entry.name + ' · ' + span.years + (span.years === 1 ? ' year' : ' years') + ' of service' + suffix;
+  }
+  return '';
 }
 function validateRecognition(items: Recognition[]) {
   if (!Array.isArray(items) || items.length > 48) throw Error('Keep up to 48 recognition entries.');
@@ -28,18 +73,56 @@ function validateRecognition(items: Recognition[]) {
     if (!entry || !['birthday','service'].includes(entry.kind) || typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 40 || typeof entry.day !== 'string') throw Error('Enter a display name and date for each greeting.');
     if (entry.approved !== true) throw Error('Confirm that each greeting is approved for the station.');
     const day = entry.kind === 'birthday' ? '2000-' + entry.day : entry.day;
-    if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0,10) !== day) throw Error('Check the greeting date. Use MM-DD for birthdays.');
+    if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0,10) !== day) throw Error('Check the greeting date. Choose a month and day for birthdays.');
     if (![1,2,3,5,10,15,20,25].includes(entry.interval)) throw Error('Choose a milestone interval.');
-    return { kind: entry.kind, name: entry.name.trim(), day: entry.day, interval: entry.interval, approved: true };
+    if (entry.timing !== undefined && !['date','month','range'].includes(entry.timing)) throw Error('Choose when to show the greeting.');
+    if (entry.timing === 'range' && !validRange(entry)) throw Error('Use whole days totaling 364 or fewer before and after.');
+    if (entry.employeeId !== undefined && (typeof entry.employeeId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(entry.employeeId))) throw Error('Choose an employee from the list.');
+    if (entry.photoVersion !== undefined && (!entry.employeeId || typeof entry.photoVersion !== 'string' || !entry.photoVersion || entry.photoVersion.length > 64)) throw Error('Select an employee photo.');
+    return { kind: entry.kind, name: entry.name.trim(), day: entry.day, interval: entry.interval, approved: true,
+      ...(entry.employeeId ? {employeeId:entry.employeeId} : {}),
+      ...(entry.photoVersion ? {photoVersion:entry.photoVersion} : {}),
+      ...(entry.timing === 'month' ? {timing:entry.timing} : {}),
+      ...(entry.timing === 'range' ? {timing:entry.timing,before:entry.before,after:entry.after} : {}),
+    };
   });
 }
 export type BoardConfiguration = {
   recognition?: Recognition[];
+  automatic?: {birthday:boolean;service:boolean;photos:boolean;approved:boolean};
   template?: "standard" | "readiness";
   slides: Array<{ id: BoardSlideId; enabled: boolean; seconds: number }>;
   closeCalls: 'auto' | '3';
   announcement: { title: string; body: string; startsAt: string; endsAt: string; enabled: boolean };
 };
+export type GreetingEmployee = { id:string; name:string; birthday:string|null; startDate:string|null; photoVersion:string|null };
+export function greetingName(name:string) {
+  const [last,...first] = name.split(',');
+  return first.length ? first.join(' ').trim() + ' ' + last.trim() : name.trim();
+}
+
+export function displayGreetings(config:BoardConfiguration, people:GreetingEmployee[], today:string) {
+  const manual = (config.recognition ?? []).filter(entry => !entry.employeeId || people.some(p=>p.id===entry.employeeId));
+  const entries = manual.map(entry=>{
+    if (!entry.photoVersion || people.some(p=>p.id===entry.employeeId && p.photoVersion===entry.photoVersion)) return entry;
+    return {...entry,photoVersion:undefined};
+  });
+  const auto = config.automatic;
+  if (auto?.approved) for (const person of people) {
+    const name = greetingName(person.name);
+    for (const kind of ['birthday','service'] as const) {
+      const day = kind === 'birthday' ? person.birthday : person.startDate;
+      if (!auto[kind] || !day || !name) continue;
+      // Custom entries take priority, including a shorter window or milestone-only service.
+      if (manual.some(row=>row.kind===kind && (row.employeeId===person.id ||
+        (!row.employeeId && greetingName(row.name).toLowerCase()===name.toLowerCase() && row.day===day)))) continue;
+      entries.push({kind,name,day,approved:true,interval:1,timing:'range',before:10,after:10,
+        ...(auto.photos && person.photoVersion ? {employeeId:person.id,photoVersion:person.photoVersion} : {})});
+    }
+  }
+  return entries.filter(entry=>recognitionText(entry,today));
+}
+
 export type SavedBoardConfiguration = { revision: string; updatedAt: string; configuration: BoardConfiguration; previous: BoardConfiguration | null };
 export type BoardConfigurationSignal = { saved?: SavedBoardConfiguration; confirmed: boolean; canEdit: boolean; denied?: boolean };
 export function defaultBoardConfiguration(): BoardConfiguration {
@@ -67,7 +150,11 @@ export function validateBoardConfiguration(input: unknown): BoardConfiguration {
   for (const date of [a.startsAt, a.endsAt]) if (typeof date !== 'string' || (date && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(date) || !Number.isFinite(Date.parse(date))))) throw Error('Choose valid announcement dates.');
   if (a.enabled && (!a.title.trim() || !a.body.trim() || !a.endsAt)) throw Error('An enabled announcement needs a headline, message, and end time.');
   if (a.startsAt && a.endsAt && Date.parse(a.endsAt) <= Date.parse(a.startsAt)) throw Error('The announcement must end after it starts.');
-  return { ...(value.recognition !== undefined ? { recognition: validateRecognition(value.recognition) } : {}), ...(value.template ? { template: value.template } : {}), slides, closeCalls: value.closeCalls, announcement: { title: a.title.trim(), body: a.body.trim(), startsAt: a.startsAt, endsAt: a.endsAt, enabled: a.enabled } };
+  const auto = value.automatic;
+  if (auto !== undefined && (!auto || auto.approved !== true || typeof auto.birthday !== 'boolean' ||
+      typeof auto.service !== 'boolean' || typeof auto.photos !== 'boolean' || (!auto.birthday && !auto.service)))
+    throw Error('Approve automatic greetings for the station before previewing.');
+  return { ...(auto ? {automatic:{birthday:auto.birthday,service:auto.service,photos:auto.photos,approved:true}} : {}), ...(value.recognition !== undefined ? { recognition: validateRecognition(value.recognition) } : {}), ...(value.template ? { template: value.template } : {}), slides, closeCalls: value.closeCalls, announcement: { title: a.title.trim(), body: a.body.trim(), startsAt: a.startsAt, endsAt: a.endsAt, enabled: a.enabled } };
 }
 export function boardSlideAt(now: number, config: BoardConfiguration): BoardSlideId {
   const enabled = config.slides.filter(slide => slide.enabled);

@@ -92,12 +92,13 @@ export default function StationBoard(p:Props){
   const road=roads[Math.floor(now/10000)%Math.max(1,roads.length)];
   const rigPages=chunks(units,6);
   const crewLayout=crew.length>6?'st-roster-grid':crew.length>4?'st-roster-compact':'';
-  const notices=(show('notes')?bulletins?.items||[]:[]).filter(i=>i.itemType==='note'&&(!i.expiresAt||Date.parse(i.expiresAt)>now))
-    .flatMap(n=>messagePages(n.body).map(body=>({title:n.title,body,author:n.officerName||'Chief’s message',photo:n.attachments?.find(file=>file.contentType.startsWith('image/'))?.url})));
+  const notices:Array<{title:string;body:string;author:string;photo?:string;placement?:'footer'|'full';seconds?:number}>=(show('notes')?bulletins?.items||[]:[]).filter(i=>i.itemType==='note'&&(!i.expiresAt||Date.parse(i.expiresAt)>now))
+    .flatMap(n=>messagePages(n.body).map(body=>({title:n.title,body,placement:n.placement,seconds:n.seconds??10,author:n.officerName||'Chief’s message',photo:n.attachments?.find(file=>file.contentType.startsWith('image/'))?.url})));
   if (announcementIsActive(config,now)) notices.unshift(...messagePages(config.announcement.body).map(body=>({title:config.announcement.title,body,author:'Department announcement',photo:undefined})));
   for(const entry of show('recognition')?config.recognition||[]:[]){
     const title=recognitionText(entry,today);
-    if(title) notices.unshift({title,body:entry.kind==='birthday'?'Best wishes from the crew!':'Thank you for your service!',author:entry.kind==='birthday'?'Birthday':'Service anniversary',photo:undefined});
+    if(title) notices.unshift({title,body:entry.kind==='birthday'?'Best wishes from the crew!':'Thank you for your service!',author:entry.kind==='birthday'?'Birthday':'Service anniversary',
+      photo:entry.employeeId && entry.photoVersion ? '/api/employee-photo/'+encodeURIComponent(entry.employeeId)+'?v='+encodeURIComponent(entry.photoVersion) : undefined});
   }
   const newMembers=show('members')?data?.newMembers||[]:[];
   const events=(bulletins?.items||[]).filter(i=>i.itemType==='event'&&(!i.endsAt||Date.parse(i.endsAt)>now))
@@ -130,10 +131,13 @@ export default function StationBoard(p:Props){
     radar:show('radar')?1:0,gaps:show('gaps')?Math.max(gaps.length,1):0,messages:memos.length,briefing:show('briefing')?1:0,
     fatalities:reports.length,news:articles.length,equipment:repairs.length+(config.template==='readiness'?1:0),
     romeoville:training.romeoville.length,nipsta:training.nipsta.length,ifsi:training.ifsi.length,
-  },screen?.seconds);
+  },screen?.seconds,notices.map(n=>n.seconds));
   const index=manual&&(p.paused||manual.until>now)?manual.index%slides.length:currentStationPage(slides,indexTime);
   const {id,page,pages}=slides[index];
   const go=(i:number)=>{const at=(i+slides.length)%slides.length;setManual({index:at,until:now+slides[at].duration});};
+  const activeNote=id==='notices'?notices[page]:undefined;
+  const fullNotice=activeNote?.placement==='full' && !calls.length && !alert && !p.delayed && !p.paused &&
+    !p.detailsOpen && bulletins?.confirmed && !p.deviceWarning && !late ? activeNote : null;
   const river=bulletins?.river;
   const nextShift=shiftPages[page];
   const weather=p.weather?.days?.find(d=>d.date===today);
@@ -246,7 +250,17 @@ export default function StationBoard(p:Props){
       <div><small>NATIONAL WEATHER SERVICE · CHICAGO</small><strong>{alert?.title||'Chicago radar'}</strong>
         <p>{radar?'KLOT · Updated '+time(new Date(radar.at))+' CT':'Radar unavailable · Check NWS'}</p>
         <Scan href="https://radar.weather.gov/station/KLOT/standard" label="Open radar"/></div>
-    </div>:spotlight?<TvMessage item={spotlight} full/>:<>
+    </div>:spotlight?<TvMessage item={spotlight} full/>:fullNotice && !shiftBrief ? (
+      <section className="st-message st-full st-notice-full" aria-label="Station notice">
+        {fullNotice.photo&&<img key={fullNotice.photo} src={fullNotice.photo} alt="Notice attachment" onError={e=>{e.currentTarget.hidden=true;}}/>}
+        <div>
+          <small>{fullNotice.author}</small>
+          <strong>{fullNotice.title}</strong>
+          <p>{fullNotice.body}</p>
+          <button type="button" onClick={()=>go(slides.findIndex(slide=>slide.id!=='notices'))}>Back to board</button>
+        </div>
+      </section>
+    ):<>
     {shiftBrief&&<div className="st-warning"><ClipboardCheck/>Shift briefing · {data?.officerInCharge||'Officer unconfirmed'} · {checksConfirmed?due.length+' outstanding checks':'Checks unconfirmed'} · {notices[0]?.title||'Review today’s duties'}</div>}
     <div className={'st-columns lead-'+(screen?.priority||'crew')+(show('events')?'':' st-two')+(crew.length>6?' st-wide-crew':'')}>
       <Panel icon={<UsersRound/>} title={data?.staffingSource==='department_schedule'?'Scheduled crew':'On duty'} extra={data?countOf(crew.length,'member')+' · Target '+data.staffing.required:'Pending'}>

@@ -9,13 +9,22 @@ import { webcrypto } from 'node:crypto';
 function fixture() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(`CREATE TABLE employees(id TEXT PRIMARY KEY,name TEXT,active INTEGER,pay_scale_id TEXT);
+    CREATE TABLE system_meta(key TEXT PRIMARY KEY,value TEXT,updated_at TEXT);
     CREATE TABLE pay_scales(id TEXT,label TEXT);
     CREATE TABLE employee_profiles(employee_id TEXT,acting_officer_eligible INTEGER,email TEXT,is_admin INTEGER);
     INSERT INTO pay_scales VALUES('lt','Lieutenant'),('ff','Firefighter');
     INSERT INTO employees VALUES('officer','Preview Officer',1,'lt'),('member','Preview Member',1,'ff'),('inactive','Former Officer',0,'lt');
     CREATE TABLE chief_board_items(id TEXT PRIMARY KEY,item_type TEXT,title TEXT,body TEXT,event_date TEXT,starts_at TEXT,ends_at TEXT,expires_at TEXT,invite_status TEXT,active INTEGER,created_by TEXT,created_at TEXT,updated_at TEXT,officer_employee_id TEXT REFERENCES employees(id),officer_name TEXT DEFAULT '');
     CREATE TABLE chief_board_attachments(id TEXT,item_id TEXT,filename TEXT,content_type TEXT,size_bytes INTEGER,created_at TEXT);`);
-  const db = { prepare(sql) { let args=[]; return { bind(...values){args=values;return this;}, async all(){return {results:sqlite.prepare(sql).all(...args)};},async first(){return sqlite.prepare(sql).get(...args)??null;}, async run(){return sqlite.prepare(sql).run(...args);} }; }, async batch(statements){ for(const statement of statements) await statement.run(); } };
+  const db = { prepare(sql) { let args=[]; return { bind(...values){args=values;return this;}, async all(){return {results:sqlite.prepare(sql).all(...args)};},async first(){return sqlite.prepare(sql).get(...args)??null;}, async run(){return sqlite.prepare(sql).run(...args);} }; }, async batch(statements){
+    sqlite.exec('BEGIN');
+    try{
+      const results=[];
+      for(const statement of statements)results.push({meta:await statement.run()});
+      sqlite.exec('COMMIT');
+      return results;
+    }catch(error){sqlite.exec('ROLLBACK');throw error;}
+  } };
   function compile(path, require) {
     const context={exports:{},require,Error,Response,Request,URL,FormData,File,Date,TextEncoder,crypto:webcrypto,process:{env:{}},btoa};
     vm.runInNewContext(ts.transpileModule(readFileSync(new URL(path,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
@@ -43,6 +52,28 @@ test('officer note persists through POST, fresh GET and PATCH without impersonat
     result=await (await route.GET(request('GET'))).json();
     assert.equal(result.items[0].title,'Updated');assert.equal(result.items[0].officerId,'officer');
   } finally {sqlite.close();}
+});
+test('each note saves its own display mode and duration atomically, with legacy edits preserved',async()=>{
+  const {sqlite,route,request,note}=fixture();
+  try{
+    const create=note();
+    create.set('placement','full');create.set('seconds','15');
+    assert.equal((await route.POST(request('POST',create))).status,200);
+    const read=async()=>(await (await route.GET(request('GET'))).json()).items[0];
+    const first=await read();
+    assert.equal(first.placement,'full');assert.equal(first.seconds,15);
+    const patch={id:first.id,title:'Updated',body:'Test',officerId:'officer'};
+    for(const invalid of [{seconds:0},{seconds:61},{seconds:7.5},{placement:'invalid'}])
+      assert.equal((await route.PATCH(request('PATCH',{...patch,...invalid}))).status,400);
+    assert.equal((await route.PATCH(request('PATCH',patch))).status,200);
+    assert.equal((await read()).seconds,15);
+    assert.equal((await route.PATCH(request('PATCH',{...patch,placement:'footer',seconds:10}))).status,200);
+    assert.equal((await read()).placement,'footer');assert.equal((await read()).seconds,10);
+    sqlite.exec("CREATE TRIGGER fail_display BEFORE UPDATE ON system_meta BEGIN SELECT RAISE(ABORT,'fixture'); END;");
+    assert.notEqual((await route.PATCH(request('PATCH',{...patch,title:'Do not persist',placement:'full',seconds:20}))).status,200);
+    assert.equal((await read()).title,'Updated');
+    assert.equal((await read()).placement,'footer');
+  }finally{sqlite.close();}
 });
 test('notes reject absent, non-officer and inactive selections and unauthorized saves',async()=>{
   const {sqlite,route,request,note}=fixture();

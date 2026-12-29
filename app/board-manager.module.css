@@ -11,6 +11,12 @@
 .previewBar{position:fixed;inset:0 0 auto;z-index:1500;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff4cc;color:#183448;padding:10px 16px;min-height:52px;box-sizing:border-box}.previewBar span{font-size:12px}.previewBar button{background:#163f5b;color:white;padding:10px;border:0;border-radius:6px}
 @media(max-width:600px){.manager header,.body,.manager footer{padding:14px}.manager nav{padding:10px}.slides li{grid-template-columns:1fr 100px;gap:6px}.slides li>label:first-child{grid-column:1/-1}.previewBar span{display:none}.previewBar{font-size:12px}}
 
+.greetingFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;margin:8px 0 16px}
+.manager .greetingFields label{display:grid;gap:6px;font-weight:650;margin:0;grid-template-columns:minmax(0,1fr)}
+.manager .greetingFields :is(input,select){width:100%;min-width:0;min-height:44px;font-weight:400}
+.greetingPreview{display:flex;align-items:center;gap:12px;background:#e5f1f5;color:#16364a;padding:12px;border-radius:8px;overflow-wrap:anywhere}
+.greetingPreview img{width:56px;height:56px;border-radius:50%;object-fit:cover;flex:none}
+.greetingPreview img[hidden]{display:none}
 .greeting{padding:12px 16px;border:1px solid #c8d7e0;background:white;border-radius:10px;margin:10px 0}.greeting label{min-width:0}.greeting p{overflow-wrap:anywhere}
 @media(max-width:600px){.manager footer{position:static}.greeting .tools{gap:0}}
 

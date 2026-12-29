@@ -168,6 +168,17 @@ dialog.station-takeover>.respond-page.monitor-view{position:relative!important;i
 .st-live .st-full strong,.st-live .st-radar strong{font-size:2.75em;letter-spacing:-.03em}
 .st-live .st-full p,.st-live .st-radar p{font-size:1.65em}
 .st-live .st-full img{width:22%;height:13em}
+.st-live .st-notice-full{min-height:18em;gap:2em;padding:1.4em 2em}
+.st-live .st-notice-full img{width:40%;height:clamp(12em,39vh,26em);object-fit:contain}
+.st-live .st-notice-full img[hidden]{display:none}
+.st-live .st-notice-full :is(small,strong,p){color:white;overflow-wrap:anywhere}
+.st-live .st-notice-full strong{font-size:clamp(1.55em,3.2cqw,2.5em)}
+.st-live .st-notice-full p{font-size:clamp(1.15em,2cqw,1.6em);line-height:1.35;margin:.6em 0}
+.st-live .st-notice-full button{color:#132e50;background:white;padding:.5em 1em;min-height:44px}
+@container stationlayout (max-width:650px){
+  .st-live .st-notice-full{flex-direction:column;padding:1em;gap:1em;align-items:stretch}
+  .st-live .st-notice-full img{width:100%;height:12em}
+}
 .st-live .st-full .st-qr svg,.st-live .st-radar .st-qr svg{width:9em;height:9em}
 .st-live .st-radar{padding:1em}
 .st-live .st-radar>img{width:60%;height:16em;object-fit:contain}

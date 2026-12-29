@@ -16,6 +16,8 @@ type Attachment = { id: string; filename: string; contentType: string; sizeBytes
 export type ChiefItem = {
   id: string;
   itemType: "note" | "event";
+  placement?: "footer" | "full";
+  seconds?: number;
   title: string;
   body: string;
   eventDate: string;
@@ -34,7 +36,7 @@ export type RiverGauge = {
   actionStage: number | null; minorStage: number | null; moderateStage: number | null; majorStage: number | null;
   inService: boolean; serviceMessage: string; sourceUrl: string; hydrographUrl: string; retrievedAt: string;
 };
-const emptyDraft = { id: "", itemType: "note" as "note" | "event", officerId: "", officerName: "", title: "", body: "", startsAt: "", endsAt: "", expiresAt: "" };
+const emptyDraft = { id: "", placement: "footer" as "footer" | "full", seconds: "10", itemType: "note" as "note" | "event", officerId: "", officerName: "", title: "", body: "", startsAt: "", endsAt: "", expiresAt: "" };
 
 function dateTime(value: string) {
   return value ? new Date(value).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "";
@@ -169,7 +171,7 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
 
   function editMemo(memo: ChiefItem) {
     setWelcome(false);
-    setDraft({ id: memo.id, itemType: "note", officerId: memo.officerId ?? "", officerName: memo.officerName ?? "", title: memo.title, body: memo.body, startsAt: "", endsAt: "", expiresAt: localDateTimeInput(memo.expiresAt) });
+    setDraft({ id: memo.id, placement:memo.placement??'footer', seconds:String(memo.seconds??10), itemType: "note", officerId: memo.officerId ?? "", officerName: memo.officerName ?? "", title: memo.title, body: memo.body, startsAt: "", endsAt: "", expiresAt: localDateTimeInput(memo.expiresAt) });
     setSelectedFiles([]);
   }
 
@@ -183,7 +185,7 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
         const response = await fetch("/api/chief-board", {
           method: "PATCH",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: draft.id, officerId: draft.officerId, title: draft.title, body: draft.body, expiresAt: draft.expiresAt ? new Date(draft.expiresAt).toISOString() : "" }),
+          body: JSON.stringify({ id: draft.id, placement:draft.placement, seconds:Number(draft.seconds), officerId: draft.officerId, title: draft.title, body: draft.body, expiresAt: draft.expiresAt ? new Date(draft.expiresAt).toISOString() : "" }),
         });
         const result = await response.json() as { error?: string };
         if (!response.ok) return setMessage(result.error || "Unable to update the Chief memo.");
@@ -199,7 +201,11 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
     }
     const form = new FormData();
     form.set("itemType", draft.itemType);
-    if (draft.itemType === "note") form.set("officerId", draft.officerId);
+    if (draft.itemType === "note") {
+      form.set("officerId", draft.officerId);
+      form.set("placement", draft.placement);
+      form.set("seconds", draft.seconds);
+    }
     form.set("title", draft.title);
     form.set("body", draft.body);
     if (draft.itemType === "event") {
@@ -284,6 +290,15 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
           <label><span>Event starts</span><input required type="datetime-local" value={draft.startsAt} onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })}/></label>
           <label><span>Event ends</span><input required type="datetime-local" min={draft.startsAt} value={draft.endsAt} onChange={(event) => setDraft({ ...draft, endsAt: event.target.value })}/></label>
         </div> : <label><span>Show note until (optional)</span><input type="datetime-local" value={draft.expiresAt} onChange={(event) => setDraft({ ...draft, expiresAt: event.target.value })}/><small>Leave blank to keep the note on the board.</small></label>}
+        {draft.itemType==="note" && <>
+          <div className="chief-date-grid">
+            <label><span>Live Ops display</span><select value={draft.placement} onChange={e=>setDraft({...draft,placement:e.target.value==='full'?'full':'footer'})}>
+              <option value="footer">Footer banner</option><option value="full">Full screen</option>
+            </select></label>
+            <label><span>Seconds per page</span><input required type="number" min="5" max="60" step="1" value={draft.seconds} onChange={e=>setDraft({...draft,seconds:e.target.value})}/></label>
+          </div>
+          <small>Each page rotates for 5–60 seconds. Use 10 for a short notice. Calls and urgent alerts take priority.</small>
+        </>}
         <label><span>Title</span><input required maxLength={80} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder={draft.itemType === "event" ? "Example: Department training" : "Example: Message from the officer"}/></label>
         <label><span>Message</span><textarea required rows={6} maxLength={700} value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })}/></label>
         {welcome ? null : !draft.id ? <label><span>Attachments and photos (up to 5)</span><input ref={fileInput} type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,.pdf,.txt,.doc,.docx,.xls,.xlsx" onChange={(event) => setSelectedFiles(Array.from(event.target.files ?? []).slice(0, 5))}/><small>Each file can be up to 10 MB.</small></label> : <p className={styles.attachmentNotice}>Existing memo attachments stay connected when you save these changes.</p>}

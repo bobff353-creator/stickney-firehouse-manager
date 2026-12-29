@@ -3,6 +3,14 @@ import test from 'node:test';
 import { eventDay, scheduledRig, classPages, currentStationPage, messagePages, stationSlides } from '../app/station-pages.ts';
 import { defaultBoardConfiguration, recognitionText, validateBoardConfiguration } from '../app/board-configuration.ts';
 
+test('each notice gets its own seconds without retiming other pages',()=>{
+  const rotation=stationSlides(defaultBoardConfiguration(),{notices:3},12,[10,25,undefined]);
+  assert.deepEqual(rotation.slice(0,3).map(row=>row.duration),[10000,25000,12000]);
+  assert.equal(currentStationPage(rotation,9999),0);
+  assert.equal(currentStationPage(rotation,10000),1);
+  assert.equal(currentStationPage(rotation,35000),2);
+});
+
 test('classes drop at Chicago date rollover, refill from later listings and stay in pairs',()=>{
   const courses=Array.from({length:9},(_,i)=>({startDate:'2027-01-0'+(9-i),endDate:'2027-02-01'}));
   const pages=classPages(courses,'2027-01-02');

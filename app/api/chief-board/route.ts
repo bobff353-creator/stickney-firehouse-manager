@@ -5,7 +5,18 @@ import { getPortalStorage } from "../../portal-storage";
 import { boardOfficerQuery, selectBoardOfficer, type BoardOfficer } from "../../board-officers";
 import { readBoardLinks } from '../../board-links-store';
 import { boardLinksSignal } from '../../board-links';
-import { readBoardConfiguration } from '../../board-configuration-store';
+import { displayBoardConfiguration } from '../../board-configuration-store';
+
+function noticeDisplay(mode: unknown, seconds: unknown) {
+  const placement = mode ?? 'footer';
+  const duration = Number(seconds ?? 10);
+  if ((placement !== 'footer' && placement !== 'full') || !Number.isInteger(duration) || duration < 5 || duration > 60) return null;
+  return {placement,seconds:duration};
+}
+function saveNoticeDisplay(db: Awaited<ReturnType<typeof ensureDatabase>>, id: string, display: NonNullable<ReturnType<typeof noticeDisplay>>) {
+  return db.prepare("INSERT INTO system_meta(key,value,updated_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP")
+    .bind('chief-notice:'+id,display.placement+':'+display.seconds);
+}
 
 const allowedTypes = new Set([
   "image/jpeg", "image/png", "image/webp", "image/gif",
@@ -170,8 +181,8 @@ export async function GET(request: Request) {
     // failures must not prevent Chief Notes, weather or calls from loading.
     const boardLinks = includeLinks ? await readBoardLinks(db).then(settings => boardLinksSignal(settings, new URL(request.url).searchParams.get('links-revision'), canEdit, checkedAt)).catch(() => ({ canEdit: false, confirmed: false, checkedAt })) : undefined;
     const officers = canEdit ? (await db.prepare(boardOfficerQuery).all<BoardOfficer>()).results : [];
-    const boardConfiguration = includeLinks ? await readBoardConfiguration(db).then(saved => ({
-      ...(saved.revision === new URL(request.url).searchParams.get('configuration-revision') ? {} : { saved: { ...saved, previous: null } }),
+    const boardConfiguration = includeLinks ? await displayBoardConfiguration(db,new URL(request.url).searchParams.get('configuration-revision')).then(saved => ({
+      ...(saved ? { saved } : {}),
       confirmed: true, canEdit,
     })).catch(() => ({ confirmed: false, canEdit: false })) : undefined;
     // A recurring calendar series can have 52 occurrences. Keep the next
@@ -181,6 +192,16 @@ export async function GET(request: Request) {
       db.prepare("SELECT "+columns+" FROM chief_board_items WHERE active = 1 AND item_type = 'event' AND (expires_at = '' OR datetime(expires_at) > datetime('now')) AND (ends_at = '' OR datetime(ends_at) > datetime('now')) ORDER BY CASE WHEN starts_at = '' THEN event_date ELSE starts_at END, created_at DESC LIMIT 20").all<{ id: string }>(),
       db.prepare("SELECT "+columns+" FROM chief_board_items WHERE active = 1 AND item_type <> 'event' AND (expires_at = '' OR datetime(expires_at) > datetime('now')) ORDER BY created_at DESC LIMIT 20").all<{ id: string }>(),
     ]);
+    const settings = new Map<string,ReturnType<typeof noticeDisplay>>();
+    if (notes.results.length) {
+      const keys=notes.results.map(row=>'chief-notice:'+row.id);
+      const stored=await db.prepare("SELECT key,value FROM system_meta WHERE key IN ("+keys.map(()=>"?").join(",")+")")
+        .bind(...keys).all<{key:string;value:string}>();
+      for (const {key,value} of stored.results) {
+        const [mode,seconds]=value.split(':');
+        settings.set(key,noticeDisplay(mode,seconds));
+      }
+    }
     const rows = {results: [...events.results, ...notes.results]};
     const attachments = rows.results.length
       ? await db.prepare(`SELECT id, item_id AS itemId, filename, content_type AS contentType, size_bytes AS sizeBytes FROM chief_board_attachments WHERE item_id IN (${rows.results.map(() => "?").join(",")}) ORDER BY created_at`).bind(...rows.results.map((row) => row.id)).all<{ id: string; itemId: string; filename: string; contentType: string; sizeBytes: number }>()
@@ -190,6 +211,7 @@ export async function GET(request: Request) {
     return Response.json({
       items: rows.results.map((row) => ({
         ...row,
+        ...(settings.get('chief-notice:'+row.id) ?? {}),
         attachments: (grouped.get(row.id) ?? []).map((attachment) => ({ ...attachment, url: `/api/chief-board/attachments/${attachment.id}` })),
       })),
       canEdit,
@@ -209,6 +231,8 @@ export async function POST(request: Request) {
     if (!await isAdmin(request, db)) return Response.json({ error: "Administrator privileges are required." }, { status: 403 });
     const form = await request.formData();
     const itemType = form.get("itemType") === "event" ? "event" : "note";
+    const display = itemType === "note" ? noticeDisplay(form.get("placement"),form.get("seconds")) : null;
+    if (itemType === "note" && !display) return Response.json({error:"Choose a banner and 5 to 60 whole seconds."},{status:400});
     const title = String(form.get("title") ?? "").trim();
     const detail = String(form.get("body") ?? "").trim();
     if (!title || !detail) return Response.json({ error: "A title and message are required." }, { status: 400 });
@@ -256,6 +280,7 @@ export async function POST(request: Request) {
 
     const statements = [
       db.prepare("INSERT INTO chief_board_items (id, item_type, title, body, event_date, starts_at, ends_at, expires_at, invite_status, active, created_by, created_at, updated_at, officer_employee_id, officer_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', 1, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?)").bind(id, itemType, title, detail, startsAt ? startsAt.slice(0, 10) : "", startsAt, endsAt, expiresAt, actor, officer?.id ?? null, officer?.name ?? ""),
+      ...(display && (form.has('placement') || form.has('seconds')) ? [saveNoticeDisplay(db,id,display)] : []),
       ...attachmentRows.map(({ id: attachmentId, key, file }) =>
         db.prepare("INSERT INTO chief_board_attachments (id, item_id, object_key, filename, content_type, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)").bind(attachmentId, id, key, cleanFilename(file.name), file.type, file.size)
       ),
@@ -288,7 +313,9 @@ export async function PATCH(request: Request) {
   try {
     const db = await ensureDatabase();
     if (!await isAdmin(request, db)) return Response.json({ error: "Administrator privileges are required." }, { status: 403 });
-    const payload = await request.json() as { id?: string; title?: string; body?: string; expiresAt?: string; officerId?: string };
+    const payload = await request.json() as { id?: string; title?: string; body?: string; expiresAt?: string; officerId?: string; placement?: string; seconds?: number };
+    const display = noticeDisplay(payload.placement,payload.seconds);
+    if (!display) return Response.json({error:"Choose a banner and 5 to 60 whole seconds."},{status:400});
     const id = String(payload.id ?? "").trim();
     const title = String(payload.title ?? "").trim();
     const detail = String(payload.body ?? "").trim();
@@ -303,7 +330,12 @@ export async function PATCH(request: Request) {
       : selectBoardOfficer((await db.prepare(boardOfficerQuery).all<BoardOfficer>()).results, officerId || "");
     const expiresAt = optionalDate(payload.expiresAt ?? "");
     if (expiresAt && Date.parse(expiresAt) <= Date.now()) return Response.json({ error: "The note end must be in the future." }, { status: 400 });
-    await db.prepare("UPDATE chief_board_items SET title = ?, body = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP, officer_employee_id = ?, officer_name = ? WHERE id = ? AND item_type = 'note' AND active = 1").bind(title, detail, expiresAt, officer.id, officer.name, id).run();
+    const update = db.prepare("UPDATE chief_board_items SET title = ?, body = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP, officer_employee_id = ?, officer_name = ? WHERE id = ? AND item_type = 'note' AND active = 1").bind(title, detail, expiresAt, officer.id, officer.name, id);
+    if (payload.placement === undefined && payload.seconds === undefined) await update.run();
+    else {
+      const [changed] = await db.batch([update,saveNoticeDisplay(db,id,display)]);
+      if (!changed.meta.changes) return Response.json({error:"This memo is no longer active. Refresh the board."},{status:409});
+    }
     return Response.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to update the Chief memo";

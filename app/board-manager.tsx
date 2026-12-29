@@ -3,7 +3,9 @@ import TvStudio, { StationSetupLink } from './tv-studio';
 import type { Program } from './tv-model';
 import Link from "next/link";
 import { useEffect, useRef, useState } from 'react';
-import { boardSlides, validateBoardConfiguration, type Recognition, type BoardConfiguration, type SavedBoardConfiguration } from './board-configuration';
+/* eslint-disable @next/next/no-img-element -- private profile photos use the verified browser session. */
+import { departmentToday } from './employment-status';
+import { boardSlides, greetingName, greetingDates, displayGreetings, type GreetingEmployee, validateBoardConfiguration, type Recognition, type BoardConfiguration, type SavedBoardConfiguration } from './board-configuration';
 import styles from './board-manager.module.css';
 
 function localInput(value: string) {
@@ -23,6 +25,25 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
   const [saved, setSaved] = useState<SavedBoardConfiguration | null>(null);
   const [draft, setDraft] = useState<BoardConfiguration | null>(null);
   const [tab, setTab] = useState('layout');
+  const [people,setPeople] = useState<GreetingEmployee[]|null>(null);
+  const [rosterMessage,setRosterMessage] = useState('Loading employees…');
+  const [refresh,refreshRoster] = useState(0);
+  const today = departmentToday();
+  useEffect(()=>{
+    if (tab!=='recognition') return;
+    const controller=new AbortController();
+    void fetch('/api/board-configuration?employees=1',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])})
+      .then(async response=>{
+        const result=await response.json();
+        if (!response.ok || !Array.isArray(result.employees)) throw Error(result.error||'Employee list unavailable.');
+        if (!controller.signal.aborted) setPeople(result.employees);
+      }).catch(error=>{if(!controller.signal.aborted){setPeople(null);setRosterMessage(error.message+' Refresh to retry.');}});
+    return ()=>controller.abort();
+  },[tab,refresh]);
+  function forDisplay(value:BoardConfiguration) {
+    if (!people) return value;
+    return {...value,recognition:displayGreetings(value,people,today)};
+  }
   const [message, setMessage] = useState('Loading saved settings…');
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -57,7 +78,7 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Reload failed. Your draft is kept.'); } finally { setBusy(false); }
   }
   function preview() {
-    try { const valid = validateBoardConfiguration(draft); setReviewed(true); onPreview(valid); }
+    try { const valid = validateBoardConfiguration(draft); setReviewed(true); onPreview(forDisplay(valid)); }
     catch (error) { setMessage((error as Error).message); }
   }
   async function publish() {
@@ -68,7 +89,7 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
       const response = await fetch('/api/board-configuration', { method: 'PUT', signal: AbortSignal.timeout(15000), headers: { 'content-type': 'application/json' }, body: JSON.stringify({ revision: saved.revision, configuration }) });
       const result = await response.json();
       if (!response.ok) { setConflict(response.status === 409 || response.status === 403); throw Error(result.error); }
-      setSaved(result.saved); setDraft(result.saved.configuration); onPublished(result.saved);
+      setSaved(result.saved); setDraft(result.saved.configuration); onPublished({...result.saved,configuration:forDisplay(result.saved.configuration)});
       window.dispatchEvent(new Event('firehouse:board-links-changed'));
       try { const channel = new BroadcastChannel('stickney-board-links'); channel.postMessage('changed'); channel.close(); } catch { /* Existing change feed and reconciliation remain available. */ }
       setMessage('Published. Connected boards receive the change; disconnected boards catch up when they reconnect.');
@@ -110,22 +131,76 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
           </section>}
           {stationBoard && tab === 'recognition' && <section>
             <h2>Birthdays & service anniversaries</h2>
-            <p>Greetings rotate in Notices on the matching Chicago calendar day each year. Only use details approved for all station screens. No birth year is needed.</p>
-            {greetings.map((row,i) => <article key={i} className={styles.greeting}>
-              <div className={styles.tools}>
-                <label>Greeting<select value={row.kind} onChange={e => updateGreeting(i,{kind:e.target.value as Recognition['kind'], day:'', interval:1})}><option value="birthday">Birthday</option><option value="service">Service anniversary</option></select></label>
-                <label>Display name<input maxLength={40} value={row.name} onChange={e => updateGreeting(i,{name:e.target.value})}/></label>
-              </div>
-              {row.kind === 'birthday' ? <label>Month and day<input value={row.day} maxLength={5} placeholder="MM-DD" onChange={e => updateGreeting(i,{day:e.target.value})}/></label> :
-                <div className={styles.tools}>
-                  <label>Service start<input type="date" value={row.day} onChange={e => updateGreeting(i,{day:e.target.value})}/></label>
-                  <label>Show<select value={row.interval} onChange={e => updateGreeting(i,{interval:Number(e.target.value)})}>{[1,2,3,5,10,15,20,25].map(n=><option key={n} value={n}>{n===1?'Every year':'Every '+n+' years'}</option>)}</select></label>
-                </div>}
-              <p>{row.kind === 'service' ? 'The post includes the exact years of service.' : 'Happy birthday, '+(row.name || '…')+'!'}</p>
-              <label><input type="checkbox" checked={row.approved} onChange={e => updateGreeting(i,{approved:e.target.checked})}/> Approved for station display</label>
-              <button onClick={()=>change({...draft,recognition:greetings.filter((_,j)=>i!==j)})}>Remove greeting</button>
-            </article>)}
-            <button disabled={greetings.length>=48} onClick={()=>change({...draft,recognition:[...greetings,{kind:'birthday',name:'',day:'',interval:1,approved:false}]})}>+ Add greeting</button>
+            <p>Greetings rotate in Notices on Chicago dates. Birth years are never shown.</p>
+            <div className={styles.greeting}>
+              <h3>Automatic greetings</h3>
+              <p>Use current employee files. Show each greeting from 10 days before through 10 days after the date. Skip missing dates.</p>
+              {people ? <p>{people.length} current employees · {people.filter(p=>p.birthday).length} birthdays · {people.filter(p=>p.startDate).length} service start dates</p> : <p role="status">{rosterMessage}</p>}
+              <button type="button" onClick={()=>refreshRoster(n=>n+1)}>Refresh employee list</button>
+              {(['birthday','service','photos','approved'] as const).map(key=>{
+                if ((key==='photos'||key==='approved') && !draft.automatic) return null;
+                const labels={birthday:'Employee birthdays',service:'Service anniversaries every year',photos:'Include current profile photos when available',approved:'Approved for station display, including new employees'};
+                return <label key={key}><input type="checkbox" disabled={!people && !draft.automatic?.[key]} checked={draft.automatic?.[key]??false} onChange={e=>{
+                  const next={birthday:false,service:false,photos:false,...draft.automatic,approved:false,[key]:e.target.checked};
+                  change({...draft,automatic:next.birthday||next.service?next:undefined});
+                }}/>{labels[key]}</label>;
+              })}
+              {draft.automatic && people && <p>{displayGreetings({...draft,automatic:{...draft.automatic,approved:true},recognition:[]},people,today).length} automatic greetings in the current window before individual overrides.</p>}
+            </div>
+            <h3>Individual greetings</h3>
+            <p>Pick an employee to customize their dates or photo. This replaces their automatic greeting of the same type. You can also enter a name manually.</p>
+            {greetings.map((row,i) => {
+              const selected = people?.find(person=>person.id===row.employeeId);
+              const [month='',day='']=row.day.split('-');
+              const days = (m:string)=>m ? new Date(Date.UTC(2000,Number(m),0)).getUTCDate() : 31;
+              const dates=greetingDates(row,today);
+              return <article key={i} className={styles.greeting}>
+                <div className={styles.greetingFields}>
+                  <label>Greeting<select value={row.kind} onChange={e=>{
+                    const kind=e.target.value as Recognition['kind'];
+                    updateGreeting(i,{kind,day:(kind==='birthday'?selected?.birthday:selected?.startDate)||'',interval:1});
+                  }}><option value="birthday">Birthday</option><option value="service">Service anniversary</option></select></label>
+                  <label>Employee<select value={row.employeeId??''} onChange={e=>{
+                    const person=people?.find(p=>p.id===e.target.value);
+                    updateGreeting(i,person?{employeeId:person.id,photoVersion:undefined,name:greetingName(person.name),
+                      day:(row.kind==='birthday'?person.birthday:person.startDate)||'',timing:'range',before:10,after:10}
+                      :{employeeId:undefined,photoVersion:undefined});
+                  }}>
+                    <option value="">Enter name manually</option>
+                    {row.employeeId&&!selected&&<option value={row.employeeId}>{row.name} · Verify employee</option>}
+                    {people?.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}
+                  </select></label>
+                  <label>Display name<input maxLength={40} value={row.name} onChange={e=>updateGreeting(i,{name:e.target.value})}/></label>
+                  {row.kind==='birthday'?<>
+                    <label>Month<select value={month} onChange={e=>{
+                      const m=e.target.value;
+                      updateGreeting(i,{day:m+'-'+(Number(day)<=days(m)?day:'')});
+                    }}><option value="">Choose month</option>
+                      {Array.from({length:12},(_,n)=><option value={String(n+1).padStart(2,'0')} key={n}>{new Date(2000,n,1).toLocaleString('en-US',{month:'long'})}</option>)}
+                    </select></label>
+                    <label>Day<select value={day} onChange={e=>updateGreeting(i,{day:month+'-'+e.target.value})}>
+                      <option value="">Choose day</option>{Array.from({length:days(month)},(_,n)=><option key={n} value={String(n+1).padStart(2,'0')}>{n+1}</option>)}
+                    </select></label>
+                  </>:<>
+                    <label>Service start<input type="date" value={row.day} onChange={e=>updateGreeting(i,{day:e.target.value})}/></label>
+                    <label>Milestone<select value={row.interval} onChange={e=>updateGreeting(i,{interval:Number(e.target.value)})}>{[1,2,3,5,10,15,20,25].map(n=><option key={n} value={n}>{n===1?'Every year':'Every '+n+' years'}</option>)}</select></label>
+                  </>}
+                  <label>Show greeting<select value={row.timing??'date'} onChange={e=>updateGreeting(i,{timing:e.target.value as Recognition['timing'],before:row.before??10,after:row.after??10})}>
+                    <option value="date">Date only</option><option value="month">Entire month</option><option value="range">Days before and after</option>
+                  </select></label>
+                  {row.timing==='range'&&(['before','after'] as const).map(key=><label key={key}>Days {key}<input type="number" min={0} max={364} value={row[key]??''} onChange={e=>updateGreeting(i,{[key]:e.target.value===''?undefined:Number(e.target.value)})}/></label>)}
+                </div>
+                {row.employeeId && (selected?.photoVersion || row.photoVersion ? <label><input type="checkbox" checked={Boolean(row.photoVersion)} onChange={e=>updateGreeting(i,{photoVersion:e.target.checked?selected?.photoVersion??undefined:undefined})}/>Use employee profile photo</label> : <p>No profile photo available.</p>)}
+                <div className={styles.greetingPreview}>
+                  {row.photoVersion&&selected?.photoVersion===row.photoVersion&&<img key={selected.id+row.photoVersion} src={'/api/employee-photo/'+encodeURIComponent(selected.id)+'?v='+encodeURIComponent(row.photoVersion)} alt="Employee profile" onError={e=>{e.currentTarget.hidden=true;}}/>}
+                  <div><strong>{row.kind==='service'?'Service anniversary · '+(row.name||'…'):'Happy birthday, '+(row.name||'…')+'!'}</strong>
+                  <div>{dates||'Choose a valid date to see when this greeting runs.'}</div></div>
+                </div>
+                <label><input type="checkbox" checked={row.approved} onChange={e=>updateGreeting(i,{approved:e.target.checked})}/> Approved for station display</label>
+                <button onClick={()=>change({...draft,recognition:greetings.filter((_,j)=>i!==j)})}>Remove greeting</button>
+              </article>;
+            })}
+            <button disabled={greetings.length>=48} onClick={()=>change({...draft,recognition:[...greetings,{kind:'birthday',name:'',day:'',interval:1,approved:false,timing:'range',before:10,after:10}]})}>+ Add greeting</button>
           </section>}
           {tab === 'content' && <section><h2>Posts, classes & feeds</h2><p>{stationBoard && 'For a welcome photo, open Officer notes & events and choose New member. Romeoville, NIPSTA and IFSI refresh at 8 AM. Close Calls updates at 6 AM, 11:45 AM and 5:45 PM. USFA checks run at 6 AM, noon and 6 PM. All times are Chicago time. '}These open the existing editors. Each has its own save action; they are separate from the layout draft.</p><div className={styles.tools}>{(['notes','classes','links'] as const).map(kind => <button key={kind} onClick={() => { if (!dirty || window.confirm('Leave setup and discard unpublished layout changes?')) { onPreview(null); onContent(kind); } }}>{kind === 'notes' ? 'Officer notes & events' : kind === 'classes' ? 'Manage training classes' : 'News & training links'}</button>)}</div>
             <h2>Set up each TV or apparatus browser</h2>{stationBoard&&<StationSetupLink/>}{canManageRespondDevices ? <><p>Open <strong>Respond Device Modes</strong> on that device. Choose its name and apparatus filter there. Then open Live Operations and select TV full screen. Call sound must be enabled on each TV.</p><Link href="/?page=respond-device-modes&display=portal" onClick={event => { if (dirty && !window.confirm('Leave setup and discard unpublished layout changes?')) event.preventDefault(); }}>Set up this browser →</Link></> : <p>Ask an administrator with device settings access to configure this browser.</p>}<p>{stationBoard?'For a dedicated TV, use Screens to pair, view check-ins, request a reload or revoke access.':'Remote health is unavailable.'}</p>

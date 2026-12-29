@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { boardLinksHarness, compile } from './helpers/board-links-harness.mjs';
 const model = compile('app/board-configuration.ts', {});
-const store = compile('app/board-configuration-store.ts', { './board-configuration': model });
+const store = compile('app/board-configuration-store.ts', { './board-configuration': model, './employment-status': compile('app/employment-status.ts',{}) });
 const draft = () => { const c = model.defaultBoardConfiguration(); c.slides[0].seconds = 20; return c; };
 async function harness() {
   const h = await boardLinksHarness();
@@ -14,6 +14,63 @@ async function harness() {
   });
   return { ...h, request(method, payload, role = 'admin') { return api[method](new Request('http://localhost/api/board-configuration', { method, headers: { 'content-type': 'application/json', 'x-fixture-role': role, 'oai-authenticated-user-email': 'test@example.invalid' }, ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) })); } };
 }
+test('greeting windows use inclusive Chicago dates across years, month lengths and service milestones',()=>{
+  const row={kind:'birthday',name:'Fixture',day:'01-02',interval:1,approved:true,timing:'range',before:10,after:10};
+  const show=(date,changes={})=>model.recognitionText({...row,...changes},date);
+  for(const date of ['2026-12-23','2027-01-02','2027-01-12']) assert.ok(show(date));
+  for(const date of ['2026-12-22','2027-01-13']) assert.equal(show(date),'');
+  assert.equal(show('2026-12-24',{approved:false}),'');
+  assert.match(show('2026-12-28',{kind:'service',day:'2022-01-02',interval:5}),/5 years of service · Jan 2/);
+  assert.equal(show('2027-12-28',{kind:'service',day:'2022-01-02',interval:5}),'');
+  assert.ok(show('2028-02-29',{timing:'month',day:'02-01'}));
+  assert.equal(show('2028-03-01',{timing:'month',day:'02-01'}),'');
+  assert.ok(show('2026-12-01',{timing:'month',day:'12-15'}));
+  assert.ok(show('2026-12-31',{timing:'month',day:'12-15'}));
+  assert.match(model.greetingDates(row,'2026-12-29'),/Dec 23, 2026.*Jan 12, 2027/);
+  for(const patch of [{after:-1},{before:1.5},{before:365},{timing:'forever'},{photoVersion:'v1'},{employeeId:'../outside'}])
+    assert.throws(()=>model.validateBoardConfiguration({...draft(),recognition:[{...row,...patch}]}));
+});
+
+test('automatic greetings follow current employees, skip missing dates, and respect per-person overrides',()=>{
+  const automatic={birthday:true,service:true,photos:false,approved:true};
+  const people=[{id:'a',name:'One, Sample',startDate:'2020-01-02',birthday:'01-02',photoVersion:'v1'},
+    {id:'b',name:'No dates',startDate:null,birthday:null,photoVersion:null}];
+  const active=(config={})=>model.displayGreetings({automatic,...config},people,'2026-12-29');
+  assert.throws(()=>model.validateBoardConfiguration({...draft(),automatic:{...automatic,approved:false}}));
+  assert.deepEqual(active().map(r=>r.kind),['birthday','service']);
+  assert.doesNotMatch(JSON.stringify(active()),/photoVersion|No dates/);
+  const birthday=active({automatic:{...automatic,photos:true}})[0];
+  assert.equal(birthday.photoVersion,'v1');
+  const recognition=[{...birthday,timing:'date'}];
+  assert.deepEqual(active({recognition}).map(r=>r.kind),['service']);
+  people[0].photoVersion='v2';
+  assert.equal(model.displayGreetings({automatic,recognition},people,'2027-01-02')[0].photoVersion,undefined);
+  assert.deepEqual(model.displayGreetings({automatic,recognition},[],'2027-01-02'),[]);
+});
+
+test('admin can save automatic settings without copying the roster, and linked photos require a current match',async()=>{
+  const h=await harness();try{
+    await h.pg.exec("CREATE TABLE employees(id text,name text,active int); CREATE TABLE employee_profiles(employee_id text,date_of_birth text,start_date text,end_date text,photo_updated_at text); INSERT INTO employees VALUES ('a','Member, Test',1),('b','Ended',1),('c','Inactive',0); INSERT INTO employee_profiles VALUES('a','1982-11-19','2020-01-02',NULL,'v1'),('b','1980-11-11','2020-02-01','2021-01-01',NULL)");
+    const roster=await store.greetingRoster(h.db);
+    assert.deepEqual(roster,[{id:'a',name:'Member, Test',birthday:'11-19',startDate:'2020-01-02',photoVersion:'v1'}]);
+    const automatic={birthday:true,service:true,photos:false,approved:true};
+    const configuration={...draft(),automatic};
+    const first=await h.request('PUT',{revision:'',configuration}).then(r=>r.json());
+    assert.deepEqual(first.saved.configuration.automatic,automatic);
+    assert.doesNotMatch(JSON.stringify(first.saved),/1982|Member|11-19/);
+    const revision=first.saved.revision;
+    const entry={kind:'birthday',name:'Test',day:'11-19',interval:1,approved:true,employeeId:'a',photoVersion:'v1'};
+    const put=patch=>h.request('PUT',{revision,configuration:{...configuration,recognition:[{...entry,...patch}]}});
+    assert.equal((await put({employeeId:'b'})).status,400);
+    assert.equal((await put({photoVersion:'v2'})).status,400);
+    assert.equal((await put({})).status,200);
+    assert.equal((await store.readBoardConfiguration(h.db)).configuration.recognition[0].photoVersion,'v1');
+    const display=await store.displayBoardConfiguration(h.db,revision);
+    assert.equal(display.previous,null);
+    assert.doesNotMatch(JSON.stringify(display),/1982|Ended|Inactive/);
+  }finally{await h.close();}
+});
+
 test('configuration validates every slide, timing and announcement; protected operational content is not configurable', () => {
   assert.deepEqual(model.validateBoardConfiguration(draft()), draft());
   for (const invalid of [null, {}, { ...draft(), slides: [] }, { ...draft(), closeCalls: '99' }]) assert.throws(() => model.validateBoardConfiguration(invalid));

@@ -3,13 +3,17 @@ import type { BoardConfiguration, BoardSlideId } from './board-configuration';
 
 export type StationSlide = { id: BoardSlideId | 'notices' | 'schedule' | 'messages' | 'radar' | 'gaps' | 'briefing'; page: number; pages: number; duration: number };
 
-export function stationSlides(config: BoardConfiguration, counts: Partial<Record<StationSlide['id'], number>>, seconds=12) {
+export function stationSlides(config: BoardConfiguration, counts: Partial<Record<StationSlide['id'], number>>, seconds=12, noticeSeconds:Array<number|undefined>=[]) {
   const result: StationSlide[] = [];
   function add(id:StationSlide['id'], pages:number, seconds:number) {
     for (let page=0; page<pages; page++) result.push({id,page,pages,duration:seconds*1000});
   }
   add('messages',counts.messages??0,seconds);
-  add('notices', counts.notices ?? 0, seconds);
+  const notices=counts.notices??0;
+  for(let page=0;page<notices;page++){
+    const duration=noticeSeconds[page]??seconds;
+    result.push({id:'notices',page,pages:notices,duration:duration*1000});
+  }
   add('briefing', counts.briefing??0, seconds);
   add('gaps',counts.gaps??0,seconds);
   add('radar',counts.radar??0,seconds);

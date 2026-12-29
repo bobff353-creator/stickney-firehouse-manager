@@ -1,5 +1,6 @@
 import type { ensureDatabase } from '../db/bootstrap';
-import { emptyBoardConfiguration, validateBoardConfiguration, type SavedBoardConfiguration } from './board-configuration';
+import { currentEmploymentSql, departmentToday } from './employment-status';
+import { displayGreetings, type GreetingEmployee, emptyBoardConfiguration, validateBoardConfiguration, type SavedBoardConfiguration } from './board-configuration';
 type Database = Awaited<ReturnType<typeof ensureDatabase>>;
 export const boardConfigurationKey = 'board-configuration:stickney:v1';
 export class BoardConfigurationConflict extends Error {}
@@ -11,6 +12,27 @@ async function readRow(db: Database) {
   return { value: row.value, saved: { revision: raw.revision, updatedAt: raw.updatedAt, configuration: validateBoardConfiguration(raw.configuration), previous: raw.previous ? validateBoardConfiguration(raw.previous) : null } };
 }
 export async function readBoardConfiguration(db: Database) { return (await readRow(db)).saved; }
+export async function greetingRoster(db: Database) {
+  const today = departmentToday();
+  const { results } = await db.prepare(`SELECT e.id,e.name,substr(ep.date_of_birth,6,5) AS birthday,
+    ep.start_date AS startDate,ep.photo_updated_at AS photoVersion FROM employees e
+    LEFT JOIN employee_profiles ep ON ep.employee_id=e.id WHERE ${currentEmploymentSql} ORDER BY e.name`)
+    .bind(today,today).all<GreetingEmployee>();
+  return results;
+}
+
+// Resolve the current roster on refresh. Only greetings in their display window
+// go to station clients. Employee files and generated greetings stay out of saved settings.
+export async function displayBoardConfiguration(db: Database, revision: string|null) {
+  const saved = await readBoardConfiguration(db);
+  const config = saved.configuration;
+  if (!config.automatic && !config.recognition?.length) return saved.revision === revision ? undefined : {...saved,previous:null};
+  const needsRoster = config.automatic || config.recognition?.some(row=>row.employeeId);
+  const roster = needsRoster ? await greetingRoster(db) : [];
+  const recognition = displayGreetings(config,roster,departmentToday());
+  return {...saved,previous:null,configuration:{...config,recognition}};
+}
+
 export async function saveBoardConfiguration(db: Database, input: unknown, revision: string, actor: string) {
   const configuration = validateBoardConfiguration(input);
   const current = await readRow(db);
