@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { rigQueue, otherRigChecks, rigReportsSavedToday } from "../app/inventory-rig-queue.ts";
-import { incompleteRequiredFleetChecks, pendingDailyFleetChecks } from "../app/lib/fleet-projections.ts";
+import { incompleteRequiredFleetChecks, pendingDailyFleetChecks, weeklyDutyCheckMap } from "../app/lib/fleet-projections.ts";
 
 const now = new Date("2026-11-21T15:00:00Z");
 const rig = { id: "engine", name: "Engine", status: "in_service" };
@@ -68,6 +68,41 @@ test("same completion and service exemptions as officer sign-out and Live Operat
   assert.deepEqual(queue.due.map(job => [job.activeId, job.total, job.pending]), [["daily", 2, 1]]);
   assert.deepEqual(queue.unfinished.map(job => job.activeId), ["count"]);
   assert.deepEqual(rigQueue(records, reserve.id, now).exempt, ["daily"]);
+});
+
+test("board duty links respect the board switch and out-of-service exemptions independently of Daily Duties", async()=>{
+  const data={...records,checks:[],inspectionSchedules:[
+    {...schedule(rig.id,"weekly"),feeds_daily_duties:true,feeds_operations_board:false},
+    schedule(reserve.id,"daily"),schedule(reserve.id,"weekly"),schedule(reserve.id,"drug")
+  ]};
+  const args=[mockSupabase(data),"test",[{id:"today",dayOfWeek:6}],"2026-11-21"];
+  const links=await weeklyDutyCheckMap(...args,"feeds_operations_board");
+  assert.deepEqual(links.get("today").map(c=>[c.checkType,c.status]),[["daily","not_needed"],["weekly","not_needed"],["drug","pending"]]);
+  assert.deepEqual((await pendingDailyFleetChecks(args[0],"test",args[3])).map(c=>c.checkType),["drug"]);
+  assert.deepEqual((await weeklyDutyCheckMap(...args)).get("today").map(c=>c.unit),["Engine"]);
+});
+
+test("Live Ops follows the first-out meter across engine swaps without changing open inspections", async()=>{
+  for(const [first,second] of [["1201","1203"],["1203","1201"]]){
+    const apparatus=[first,second,"1204"].map(name=>({id:"rig-"+name,name,status:"in_service"}));
+    const [lead,other,truck]=apparatus.map(a=>a.id);
+    const assigned=apparatus_id=>({apparatus_id,check_type:"weekly",check_id:null,result:"due"});
+    const pending={...assigned(other),check_id:"old",result:"pending"};
+    const data={apparatus,inspectionSchedules:apparatus.map(a=>schedule(a.id,"weekly")),
+      checks:[{apparatus_id:other,check_type:"weekly",id:"old",status:"in_progress"}],
+      meters:[assigned(lead),assigned(truck),pending]};
+    const rows=async(source="live-operations")=>Object.fromEntries((await pendingDailyFleetChecks(mockSupabase(data),"test","2026-11-21",source)).map(c=>[c.unit,c.meterStatus]));
+    assert.deepEqual(await rows(),{[first]:"MSA + Sensit due",[second]:undefined,"1204":"MSA + Sensit due"});
+    assert.equal((await rows("check"))[second],"MSA + Sensit not done");
+    pending.result="failed";
+    assert.equal((await rows())[second],"MSA + Sensit issue");
+    apparatus[1].status="out_of_service";
+    assert.equal(Object.hasOwn(await rows(),second),false);
+    data.checks.push({apparatus_id:lead,check_type:"weekly",id:"started-as-reserve",status:"in_progress"});
+    assert.equal((await rows())[first],"MSA + Sensit · verify assignment");
+    data.meters.push({...assigned(lead),check_id:"started-as-reserve",result:"pending"});
+    assert.equal((await rows())[first],"MSA + Sensit not done");
+  }
 });
 
 test("a scheduled sign-out requirement without a template stays visible", () => {

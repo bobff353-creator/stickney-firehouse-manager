@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- private station photos require the current browser session. */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { UsersRound, ClipboardCheck, CalendarDays, Truck, Radio, TrafficCone, Wrench, GraduationCap, Megaphone, Shield, Clock3, ChevronRight, ChevronLeft, Play, Pause, Maximize, Settings2, CloudSun, CircleDashed, Siren } from 'lucide-react';
+import { UsersRound, ClipboardCheck, CalendarDays, Truck, TriangleAlert, Radio, TrafficCone, Wrench, GraduationCap, Megaphone, Shield, Clock3, ChevronRight, ChevronLeft, Play, Pause, Maximize, Settings2, CloudSun, CircleDashed, Siren } from 'lucide-react';
 import type { BoardData, CloseCallReport, CurrentDuty, DailyFleetCheck, TrainingProvider, WeatherData } from './operations-board';
 import type { StationBulletins } from './chief-board-panel';
 import type { SchedulePayload } from './staffing-rotation';
@@ -205,7 +205,20 @@ export default function StationBoard(p:Props){
         <div className="st-clock"><strong>{stationTime} <em>CT</em></strong><span>{clock.toLocaleDateString('en-US',{timeZone:tz,weekday:'long',month:'short',day:'numeric'})}</span></div>
       </div>
       <div className="st-rigs">
-        {(rigPages[tick%rigPages.length]||[]).map((unit,i)=><div key={i}><Truck/><div><b>{unit.unit}</b><span className={unit.status==='Available'?'st-available':unit.status==='Committed to call'?'st-out':''}>{p.delayed?'Last · ':''}{unit.status||'Unknown'}</span></div></div>)}
+        {(rigPages[tick%rigPages.length]||[]).map((unit,i)=>{
+          const out = unit.outOfService || unit.status === 'Out of service';
+          const committed = unit.status === 'Committed to call';
+          return <div key={i} className={out?'st-rig-oos':undefined}>
+            {out?<TriangleAlert aria-hidden="true"/>:<Truck aria-hidden="true"/>}
+            <div>
+              <b>{unit.unit}</b>
+              <span className={unit.status==='Available'?'st-available':committed?'st-out':''}>
+                {p.delayed?'Last · ':''}{out?'Out of service':unit.status||'Unknown'}
+                {out && committed && ' · Committed to call'}
+              </span>
+            </div>
+          </div>;
+        })}
         {!units.length&&<span>{data?.fleetConfirmed?'No fleet units listed':'Fleet status unconfirmed'}</span>}
         {rigPages.length>1&&<span>{tick%rigPages.length+1}/{rigPages.length}</span>}
       </div>

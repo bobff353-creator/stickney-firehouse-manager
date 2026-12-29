@@ -55,6 +55,12 @@
 .st-live .st-rigs svg{color:#bfcee0;font-size:1.19em}
 .st-live .st-rigs .st-available{color:#6de1c1}
 .st-live .st-rigs .st-out{color:#ffab9d}
+.st-live .st-rigs>div.st-rig-oos{
+  background:#a72e22;color:white;border-left:0;border-radius:.5em;box-shadow:inset 0 0 0 1px #ffab9d;
+  margin-block:-.32em;padding-block:.32em
+}
+.st-live .st-rigs .st-rig-oos :is(svg,b,span){color:white}
+.st-live .st-rigs .st-rig-oos span{font-weight:750}
 .st-live .st-conditions,.st-live .st-controls{justify-content:space-between;font-size:.9em;color:var(--quiet);padding:0 .6em}
 .st-live .st-danger{color:var(--warn);font-weight:750}
 .st-live .st-conditions :first-child svg{color:var(--ok)}

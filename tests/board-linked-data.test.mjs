@@ -43,6 +43,39 @@ test('TV duty, daily checks and weekly checks share the Daily Log date through 0
   }finally{await f.pg.close();}
 });
 
+test('Live Ops shows scheduled inspections instead of old reminders and keeps real chores and original records',async()=>{
+  const cases=[
+    ['Weekly checks on 1203. Bump MSA Altair x5, Operate Sensit and Log in Aladtec.', ''],
+    ['Weekly checks on 1204. Bump MSA Altair x5, Operate Sensit and Log in Aladtec.', ''],
+    ['Weekly checks on 1208, 1209, 1211.', ''],
+    ['Weekly checks on 1205. Complete disinfection of all equipment and vehicle.', '1205 · Complete disinfection of all equipment and vehicle.'],
+    ['Clean board. Weekly check on 1210.', 'Clean board.'],
+    ['Weekly checks on station alarms. Log results.', 'Weekly checks on station alarms. Log results.'],
+    ['Service cascade system.', 'Service cascade system.']
+  ];
+  const row={id:'tue',dayOfWeek:2,shiftKey:'morning',duty:''};
+  const feeds=[];
+  const api=trainingModules({
+    [resolve('db/bootstrap.ts')]:{ensureDatabase:async()=>({prepare:()=>({all:async()=>({results:[row]})})})},
+    [resolve('app/server-permissions.ts')]:{hasAnyPermission:async()=>true,hasPermission:async()=>false},
+    [resolve('app/operational-day.ts')]:{chicagoOperationalContext:()=>({operationalDate:'2026-12-29',minutes:480})},
+    [resolve('app/lib/supabase-server.ts')]:{createInventorySupabaseClient:async()=>({})},
+    [resolve('app/lib/fleet-projections.ts')]:{
+      pendingDailyFleetChecks:async()=>[{unit:'1201',checkType:'weekly',meterStatus:'MSA + Sensit due'}],
+      weeklyDutyCheckMap:async(_client,_dept,_rows,_date,feed)=>{feeds.push(feed);return new Map();}
+    }
+  })('app/api/daily-duties/route.ts');
+  const get=async scope=>(await api.GET(new Request('https://fixture.invalid/api/daily-duties'+scope,{headers:{'x-department-id':'fixture'}}))).json();
+  for(const [original,expected] of cases){
+    row.duty=original;
+    const board=await get('?scope=live-operations');
+    assert.equal(board.currentDuty.duty,expected);
+    assert.deepEqual(board.dailyFleetChecks,[{unit:'1201',checkType:'weekly',meterStatus:'MSA + Sensit due'}]);
+    assert.equal((await get('')).currentDuty.duty,original);
+    assert.deepEqual(feeds.splice(0),['feeds_operations_board','feeds_daily_duties']);
+  }
+});
+
 test('a long Daily Log series cannot crowd out an active Chief note or its photo',async()=>{
   const f=await fixture();
   try{

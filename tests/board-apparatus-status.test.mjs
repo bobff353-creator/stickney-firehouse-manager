@@ -17,6 +17,15 @@ test('a deployed light trailer is labeled Deployed and never projected as Availa
  const html=renderApparatusRow({apparatus:result});assert.match(html,/Deployed/);assert.doesNotMatch(html,/class="available"/);
 });
 
+test('station out-of-service warning survives dispatch and clears with a return to service', () => {
+  const statuses = projectFleet(fleet, [call('1204')]);
+  assert.deepEqual(statuses.map(unit => unit.outOfService), [false, false, true]);
+  assert.equal(statuses[2].status, 'Committed to call');
+  const [back] = projectFleet([{ ...fleet[2], status: 'in_service' }], []);
+  assert.equal(back.outOfService, false);
+  assert.equal(back.status, 'Available');
+});
+
 test('bottom apparatus row shows active units in red while preserving Fleet statuses', () => {
   const before = structuredClone(fleet);
   const apparatus = projectFleet(fleet, [call('1203, 1205')]);

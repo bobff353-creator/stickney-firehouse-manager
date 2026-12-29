@@ -7,6 +7,26 @@ import { createInventorySupabaseClient } from "../../lib/supabase-server";
 
 const shifts = ["morning", "afternoon", "night"] as const;
 
+// Older duty sheets mixed recurring check reminders with real station chores.
+// Only Live Ops replaces those reminders with the scheduled inspection rows.
+function boardHouseDuty(text: string) {
+  const chores: string[] = [];
+  let units = "";
+  for (const sentence of text.trim().split(/(?<=[.!?])\s+/)) {
+    const weekly = /^weekly checks? on (\d+(?:,\s*\d+)*)\.?$/i.exec(sentence);
+    if (weekly) {
+      units = weekly[1];
+      continue;
+    }
+    if (/^bump MSA Altair x5, operate Sensit and log (?:in|on) Aladtec\.?$/i.test(sentence)) continue;
+    // The disinfection instruction refers to the vehicle named in the removed sentence.
+    chores.push(units && /^complete disinfection of all equipment and vehicle\.?$/i.test(sentence)
+      ? `${units} · ${sentence}` : sentence);
+    units = "";
+  }
+  return chores.join(" ");
+}
+
 async function isAdmin(request: Request, db: Awaited<ReturnType<typeof ensureDatabase>>) {
   return hasPermission(request, db, "policies.manage");
 }
@@ -30,8 +50,8 @@ export async function GET(request: Request) {
       try {
         const supabase = await createInventorySupabaseClient();
         const [weeklyResult, dailyResult] = await Promise.allSettled([
-          weeklyDutyCheckMap(supabase, departmentId, dutyRows, operationalDate),
-          pendingDailyFleetChecks(supabase, departmentId, operationalDate),
+          weeklyDutyCheckMap(supabase, departmentId, dutyRows, operationalDate, liveBoard ? "feeds_operations_board" : "feeds_daily_duties"),
+          pendingDailyFleetChecks(supabase, departmentId, operationalDate, liveBoard ? "live-operations" : "check"),
         ]);
         weeklyConfirmed = weeklyResult.status === "fulfilled";
         dailyConfirmed = dailyResult.status === "fulfilled";
@@ -49,7 +69,7 @@ export async function GET(request: Request) {
     }));
     const currentDuty = items.find((row) => Number(row.dayOfWeek) === day && row.shiftKey === shift) ?? null;
     if (liveBoard) return Response.json({
-      currentDuty: currentDuty && {dayOfWeek: currentDuty.dayOfWeek, shiftKey: currentDuty.shiftKey, duty: currentDuty.duty, fleetChecks: currentDuty.fleetChecks},
+      currentDuty: currentDuty && {dayOfWeek: currentDuty.dayOfWeek, shiftKey: currentDuty.shiftKey, duty: boardHouseDuty(currentDuty.duty), fleetChecks: currentDuty.fleetChecks},
       dailyFleetChecks, dailyConfirmed, weeklyConfirmed, operationalDate },
       { headers: { "Cache-Control": "private, no-store" } });
     return Response.json({ items, currentDuty, dailyFleetChecks, canEdit });

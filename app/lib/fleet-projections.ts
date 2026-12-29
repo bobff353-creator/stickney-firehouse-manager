@@ -105,6 +105,7 @@ export async function weeklyDutyCheckMap(
   departmentId: string,
   duties: Array<{ id?: unknown; dayOfWeek?: unknown }>,
   date = chicagoCalendarDate(new Date()),
+  feed: "feeds_daily_duties" | "feeds_operations_board" = "feeds_daily_duties",
 ) {
   const result = new Map<string, FleetDutyCheck[]>();
   if (!departmentId) return result;
@@ -115,7 +116,7 @@ export async function weeklyDutyCheckMap(
       .select("apparatus_id,check_type,day_of_week,start_time,end_time")
       .eq("department_id", departmentId)
       .eq("active", true)
-      .eq("feeds_daily_duties", true),
+      .eq(feed, true),
     supabase
       .from("inventory_apparatus_profiles")
       .select("id,name")
@@ -181,11 +182,18 @@ async function meterLookup(supabase: SupabaseClient, departmentId: string) {
   const { data, error } = await supabase.from("inventory_meter_status")
     .select("apparatus_id,check_type,check_id,result").eq("department_id", departmentId);
   if (error || !data) throw error || new Error("Meter checks unavailable");
-  return (rig: string, type: string, activeId?: string) => {
+  return (rig: string, type: string, activeId?: string, otherEngineId?: string) => {
     const item = data.find(row => row.apparatus_id === rig && row.check_type === type
       && row.check_id === (activeId ?? null));
-    if (!item) return undefined;
     const label = type === "weekly" ? "MSA + Sensit" : "5-gas meter";
+    if (activeId && otherEngineId && (type === "daily" || type === "weekly")) {
+      // Only the board follows the current engine order across already-open checks.
+      // A null check ID represents the current assignment, not a saved observation.
+      const assigned = (id: string) => data.some(row => row.apparatus_id === id && row.check_type === type && row.check_id === null);
+      if (!assigned(rig) && assigned(otherEngineId) && item?.result === "pending") return undefined;
+      if (assigned(rig) && !item) return label + " · verify assignment";
+    }
+    if (!item) return undefined;
     switch (item.result) {
       case "due": return label + " due";
       case "pending": return label + " not done";
@@ -201,6 +209,7 @@ export async function pendingDailyFleetChecks(
   supabase: SupabaseClient,
   departmentId: string,
   date = chicagoCalendarDate(new Date()),
+  source: "live-operations" | "check" = "check",
 ): Promise<FleetDailyCheck[]> {
   if (!departmentId) return [];
   const dueDay = new Date(`${date}T12:00:00Z`).getUTCDay();
@@ -241,13 +250,15 @@ export async function pendingDailyFleetChecks(
     const vehicleChecks = (checks || []).filter((check) => check.apparatus_id === vehicle.id && check.check_type === checkType);
     if (vehicleChecks.some((check) => scheduledCheckCompleted(check, checkType, date))) return [];
     const inProgress = vehicleChecks.find((check) => check.status === "in_progress");
+    const partner = vehicle.name === "1201" ? "1203" : vehicle.name === "1203" ? "1201" : null;
+    const otherEngineId = source === "live-operations" && partner ? apparatus?.find(row => row.name === partner)?.id : undefined;
     return [{
       apparatusId,
       unit: String(vehicle.name || "Apparatus"),
       checkType,
       startTime: String(schedule.start_time).slice(0, 5),
       endTime: String(schedule.end_time).slice(0, 5),
-      meterStatus: meterStatus(vehicle.id, checkType, inProgress?.id),
+      meterStatus: meterStatus(vehicle.id, checkType, inProgress?.id, otherEngineId),
       status: inProgress ? "in_progress" as const : "pending" as const,
       startedAt: inProgress?.started_at ? String(inProgress.started_at) : null,
     }];
