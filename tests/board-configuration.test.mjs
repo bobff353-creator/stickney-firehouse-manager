@@ -168,3 +168,21 @@ test('recognition pages persist with the board and can be reverted to the legacy
     assert.deepEqual(saved.configuration,draft());
   } finally {await h.close();}
 });
+
+test('fixed timing is optional, validated and saved without changing photos or group size',async()=>{
+  const h=await harness();
+  try {
+    await h.pg.exec('CREATE TABLE employees(id text,name text,active int); CREATE TABLE employee_profiles(employee_id text,date_of_birth text,start_date text,end_date text,photo_updated_at text)');
+    const base={...draft(),recognitionPerPage:3,automatic:{approved:true,photos:true,birthday:true,service:true}};
+    const put=(recognitionTiming,revision='',config=base)=>h.request('PUT',{revision,configuration:{...config,recognitionTiming}});
+    for(const invalid of [null,{}, {seconds:12,minutes:0},{seconds:0,minutes:5},{seconds:12,minutes:'5'},{seconds:45,minutes:1}])
+      assert.equal((await put(invalid)).status,400);
+    assert.equal((await put(model.defaultRecognitionTiming,'',draft())).status,400);
+    assert.equal(h.stats.writes,0);
+    assert.equal((await put(model.defaultRecognitionTiming)).status,200);
+    const saved=await store.readBoardConfiguration(h.db);
+    assert.deepEqual(saved.configuration,{...base,recognitionTiming:{seconds:12,minutes:5}});
+    assert.equal((await put(undefined,saved.revision)).status,200);
+    assert.deepEqual((await store.readBoardConfiguration(h.db)).configuration,base);
+  } finally {await h.close();}
+});

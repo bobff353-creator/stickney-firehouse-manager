@@ -13,7 +13,7 @@ import { operationalStatusLabel } from './workflow-status';
 import { formatEmployeeName } from './employee-names';
 import { groupStaffingAssignments } from './staffing-display';
 import { formatMilitaryTime } from './military-time';
-import { classPages, eventDay, scheduledRig, chunks, currentStationPage, messagePages, stationSlides, type StationSlide } from './station-pages';
+import { classPages, eventDay, scheduledRig, chunks, stationPageAt, messagePages, stationSlides, type StationSlide } from './station-pages';
 import { briefingTime, featured, night, tvConfig, type Program, type Topic } from './tv-model';
 import { Scan, TvMessage, useStationUpdates } from './tv-content';
 import './station-board.css';
@@ -141,12 +141,9 @@ export default function StationBoard(p:Props){
   // Begin a Recognition preview at its first page, leaving live screen clocks untouched.
   const previewStart=p.recognitionPreviewStart;
   const firstGreeting=slides.findIndex(slide=>slide.id==='recognition');
-  const rotationTime=previewStart!==undefined && firstGreeting>=0
-    ? Math.max(0,indexTime-previewStart)+slides.slice(0,firstGreeting).reduce((sum,s)=>sum+s.duration,0)
-    : indexTime;
   const previewConfig=p.preview?p.config:undefined;
   const index=manual&&manual.previewConfig===previewConfig&&(p.paused||manual.until>now)
-    ? manual.index%slides.length:currentStationPage(slides,rotationTime);
+    ? manual.index%slides.length:stationPageAt(slides,indexTime,config.recognitionTiming?.minutes,previewStart);
   const {id,page,pages}=slides[index];
   const go=(i:number)=>{const at=(i+slides.length)%slides.length;setManual({index:at,until:now+slides[at].duration,previewConfig});};
   const activeNote=id==='notices'?notices[page]:undefined;

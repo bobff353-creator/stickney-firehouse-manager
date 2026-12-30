@@ -92,7 +92,12 @@ function validateRecognition(items: Recognition[]) {
     };
   });
 }
+export const recognitionSeconds = [5, 8, 10, 12, 15, 20, 25, 30];
+export const recognitionMinutes = [1, 2, 3, 5, 10, 15, 20, 30, 60];
+export const defaultRecognitionTiming = {seconds: 12, minutes: 5};
+
 export type BoardConfiguration = {
+  recognitionTiming?: {seconds: number; minutes: number};
   recognition?: Recognition[];
   recognitionPerPage?: 2 | 3; // Omitted for the original footer rotation.
   automatic?: {birthday:boolean;service:boolean;photos:boolean;approved:boolean};
@@ -159,11 +164,16 @@ export function validateBoardConfiguration(input: unknown): BoardConfiguration {
   const { recognitionPerPage } = value;
   if (recognitionPerPage !== undefined && recognitionPerPage !== 2 && recognitionPerPage !== 3)
     throw Error('Choose two or three greetings per full page.');
+  const timing = value.recognitionTiming;
+  if (timing !== undefined && (!recognitionPerPage || !timing ||
+      !recognitionSeconds.includes(timing.seconds) || !recognitionMinutes.includes(timing.minutes)))
+    throw Error('Choose a valid full-page display time and repeat interval.');
   const auto = value.automatic;
   if (auto !== undefined && (!auto || auto.approved !== true || typeof auto.birthday !== 'boolean' ||
       typeof auto.service !== 'boolean' || typeof auto.photos !== 'boolean' || (!auto.birthday && !auto.service)))
     throw Error('Approve automatic greetings for the station before previewing.');
   return { ...(recognitionPerPage ? {recognitionPerPage} : {}),
+    ...(timing ? {recognitionTiming:{seconds:timing.seconds,minutes:timing.minutes}} : {}),
     ...(auto ? {automatic:{birthday:auto.birthday,service:auto.service,photos:auto.photos,approved:true}} : {}), ...(value.recognition !== undefined ? { recognition: validateRecognition(value.recognition) } : {}), ...(value.template ? { template: value.template } : {}), slides, closeCalls: value.closeCalls, announcement: { title: a.title.trim(), body: a.body.trim(), startsAt: a.startsAt, endsAt: a.endsAt, enabled: a.enabled } };
 }
 export function boardSlideAt(now: number, config: BoardConfiguration): BoardSlideId {

@@ -14,7 +14,7 @@ export function stationSlides(config: BoardConfiguration, counts: Partial<Record
     const duration=noticeSeconds[page]??seconds;
     result.push({id:'notices',page,pages:notices,duration:duration*1000});
   }
-  add('recognition',counts.recognition??0,seconds);
+  add('recognition',counts.recognition??0,config.recognitionTiming?.seconds ?? seconds);
   add('briefing', counts.briefing??0, seconds);
   add('gaps',counts.gaps??0,seconds);
   add('radar',counts.radar??0,seconds);
@@ -26,6 +26,28 @@ export function stationSlides(config: BoardConfiguration, counts: Partial<Record
   add('schedule',counts.schedule ?? 0,seconds);
   if(result.every(slide=>slide.id==='recognition'))add('notices',1,seconds);
   return result;
+}
+
+// Fixed Recognition slots use the same clock on all boards. Pause the ordinary
+// rotation during each slot so even long notices keep their allotted screen time.
+export function stationPageAt(slides:StationSlide[], now:number, minutes?:number, previewStart?:number) {
+  const first = slides.findIndex(s=>s.id==='recognition');
+  if (first < 0) return currentStationPage(slides,now);
+  const elapsed = previewStart === undefined ? undefined : Math.max(0,now-previewStart);
+  if (!minutes) {
+    const offset = slides.slice(0,first).reduce((sum,s)=>sum+s.duration,0);
+    return currentStationPage(slides,elapsed === undefined ? now : offset+elapsed);
+  }
+  const {duration,pages} = slides[first];
+  const interval = minutes*60_000;
+  // Start halfway through the minute, clear of the shift brief at :00.
+  const clock = elapsed ?? now-30_000;
+  const slot = Math.floor(clock/interval);
+  const phase = clock-slot*interval;
+  if (phase < duration) return first+((slot%pages)+pages)%pages;
+  const ordinary = slides.filter(s=>s.id!=='recognition');
+  const at = currentStationPage(ordinary,slot*(interval-duration)+phase-duration);
+  return at < first ? at : at+pages;
 }
 
 export function currentStationPage(slides:StationSlide[], now:number) {

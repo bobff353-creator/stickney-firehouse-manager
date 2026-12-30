@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chunks, eventDay, scheduledRig, classPages, currentStationPage, messagePages, stationSlides } from '../app/station-pages.ts';
-import { defaultBoardConfiguration, recognitionDetails, recognitionText, validateBoardConfiguration } from '../app/board-configuration.ts';
+import { stationPageAt, chunks, eventDay, scheduledRig, classPages, currentStationPage, messagePages, stationSlides } from '../app/station-pages.ts';
+import { defaultRecognitionTiming, defaultBoardConfiguration, recognitionDetails, recognitionText, validateBoardConfiguration } from '../app/board-configuration.ts';
 
 test('each notice gets its own seconds without retiming other pages',()=>{
   const rotation=stationSlides(defaultBoardConfiguration(),{notices:3},12,[10,25,undefined]);
@@ -87,4 +87,40 @@ test('full pages honor approval, Chicago windows and service milestones without 
   assert.equal(recognitionDetails({...row,approved:false},'2027-01-02'),undefined);
   assert.equal(recognitionDetails(row,'2027-01-13'),undefined);
   assert.equal(recognitionDetails({...row,kind:'service',day:'2022-01-02'},'2026-12-28').milestone,'5 years of service');
+});
+
+test('fixed Recognition shows one group every five minutes for 12 seconds without drifting with board size',()=>{
+  const config={...defaultBoardConfiguration(),recognitionPerPage:3,recognitionTiming:defaultRecognitionTiming};
+  for(const [notices,seconds] of [[1,12],[7,45]]){
+    const slides=stationSlides(config,{recognition:3,notices,briefing:1},seconds,[19]);
+    const at=now=>slides[stationPageAt(slides,now,config.recognitionTiming.minutes)];
+    assert.notEqual(at(29999).id,'recognition');
+    for(let i=0;i<7;i++){
+      const start=i*300000+30000;
+      assert.deepEqual(at(start),{id:'recognition',page:i%3,pages:3,duration:12000});
+      assert.equal(at(start+11999),at(start));
+      assert.notEqual(at(start+12000).id,'recognition');
+      assert.notEqual(at(start+299999).id,'recognition');
+    }
+    assert.equal(at(42000).id,'notices');
+    assert.equal(at(60999).id,'notices');
+    assert.notEqual(at(61000),at(42000));
+  }
+});
+
+test('Recognition preview starts immediately, custom slots preserve other slides, absent greetings use normal timing',()=>{
+  const config={...defaultBoardConfiguration(),recognitionPerPage:2,recognitionTiming:{seconds:15,minutes:2}};
+  const slides=stationSlides(config,{notices:1,recognition:2,briefing:1},20);
+  const preview=offset=>slides[stationPageAt(slides,123456+offset,2,123456)];
+  assert.equal(preview(0).page,0);
+  assert.equal(preview(14999).id,'recognition');
+  assert.equal(preview(15000).id,'notices');
+  assert.equal(preview(35000).id,'briefing');
+  assert.equal(preview(120000).page,1);
+  assert.equal(preview(120000).id,'recognition');
+  const none=stationSlides(config,{notices:1},20);
+  for(const now of [30000,44444,66000,150000])assert.equal(stationPageAt(none,now,2),currentStationPage(none,now));
+  const legacy=stationSlides(defaultBoardConfiguration(),{notices:1,recognition:2},20);
+  assert.equal(stationPageAt(legacy,50000),2);
+  assert.equal(stationPageAt(legacy,50000,undefined,50000),1);
 });

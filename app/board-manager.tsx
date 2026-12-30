@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from 'react';
 /* eslint-disable @next/next/no-img-element -- private profile photos use the verified browser session. */
 import { departmentToday } from './employment-status';
-import { boardSlides, greetingName, greetingDates, displayGreetings, type GreetingEmployee, validateBoardConfiguration, type Recognition, type BoardConfiguration, type SavedBoardConfiguration } from './board-configuration';
+import { defaultRecognitionTiming, recognitionMinutes, recognitionSeconds, boardSlides, greetingName, greetingDates, displayGreetings, type GreetingEmployee, validateBoardConfiguration, type Recognition, type BoardConfiguration, type SavedBoardConfiguration } from './board-configuration';
 import styles from './board-manager.module.css';
 
 function localInput(value: string) {
@@ -96,6 +96,7 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
     } catch (error) { setMessage(error instanceof Error && !['TimeoutError', 'TypeError'].includes(error.name) ? error.message : 'Publishing could not be confirmed. Your draft is kept. Retry or reload saved settings.'); } finally { setBusy(false); }
   }
   const greetings = draft?.recognition ?? [];
+  const timing = draft?.recognitionTiming;
   function updateGreeting(index: number, changes: Partial<Recognition>) {
     if (draft) change({...draft, recognition: greetings.map((row,i) => i === index ? {...row,approved:false,...changes} : row)});
   }
@@ -110,7 +111,7 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
       <nav aria-label="Board setup">{stationBoard&&<button aria-pressed={tab==='screens'} disabled={dirty||busy} onClick={()=>setTab('screens')}>Screens</button>}<button disabled={editing} aria-pressed={tab === 'layout'} onClick={() => setTab('layout')}>1. Layout & rotation</button><button disabled={editing} aria-pressed={tab === 'announcement'} onClick={() => setTab('announcement')}>2. Announcement</button>{stationBoard && <button disabled={editing} aria-pressed={tab === 'recognition'} onClick={() => setTab('recognition')}>Recognition</button>}<button disabled={editing} aria-pressed={tab === 'content'} onClick={() => setTab('content')}>Content & device setup</button></nav>
       <div className={styles.body}>
         {tab==='screens'&&<TvStudio preview={p=>{onTvPreview(p);onPreview(saved?.configuration??draft);}} editing={setEditing} units={units} sources={sources}/>}
-        {tab!=='screens'&&<p className={styles.protected}>Always protected: active calls, staffing, officer in charge, apparatus status, road closures and delayed-data warnings. Shared boards open Respond for {alertSeconds} seconds. Paired TVs use their own timing.</p>}
+        {tab!=='screens'&&<p className={styles.protected}>Always protected: active calls, staffing, officer in charge, apparatus status, road closures and delayed-data warnings. Shared boards open Respond for {alertSeconds} seconds. Paired TVs use their own timing except for fixed Recognition intervals.</p>}
         {draft && <fieldset disabled={busy}>
           {tab === 'layout' && <section><label>Station display template<select value={draft.template || 'standard'} onChange={event => change({ ...draft, template: event.target.value as 'standard' | 'readiness' })}><option value='standard'>Station briefing</option><option value='readiness'>Operations readiness</option></select></label><p>Operations readiness replaces the equipment rotation with saved asset, work-order and stock attention counts. Active call alerts and required checks stay visible.</p>{stationBoard && <p>The station strip shows up to six upcoming classes per school, two per page. Crew, duties, notices and scheduled events stay on the board. Access requires the individual View Live Operations Board permission. Respond access is separate.</p>}<h2>What plays on the information panel?</h2><p><strong>Show for</strong> sets how long each page stays on screen. Changing slides uses saved data. Update times below are Chicago time.</p>
             <ol className={styles.slides}>{draft.slides.map((slide, index) => { const label = boardSlides.find(item => item.id === slide.id)!.label; return <li key={slide.id}>
@@ -136,14 +137,41 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
                 <label>Greeting display
                   <select value={draft.recognitionPerPage ?? 'footer'} onChange={event => {
                     const mode = event.target.value;
-                    change({...draft, recognitionPerPage: mode === '2' ? 2 : mode === '3' ? 3 : undefined});
+                    change({...draft, recognitionPerPage: mode === '2' ? 2 : mode === '3' ? 3 : undefined,
+                      recognitionTiming: mode === 'footer' ? undefined : draft.recognitionPerPage ? timing : defaultRecognitionTiming});
                   }}>
                     <option value="footer">Footer · one at a time</option>
                     <option value="2">Full page · 2 greetings</option>
                     <option value="3">Full page · 3 greetings</option>
                   </select>
                 </label>
+                {draft.recognitionPerPage && <>
+                  <label>How often
+                    <select value={timing?.minutes ?? 'rotation'} onChange={event => {
+                      const choice = event.target.value;
+                      change({...draft, recognitionTiming: choice === 'rotation' ? undefined :
+                        {...(timing ?? defaultRecognitionTiming), minutes: Number(choice)}});
+                    }}>
+                      <option value="rotation">Once per rotation</option>
+                      {recognitionMinutes.map(n=><option key={n} value={n}>Every {n} {n===1?'minute':'minutes'}</option>)}
+                    </select>
+                  </label>
+                  {timing && <label>Time on screen
+                    <select value={timing.seconds} onChange={event => change({...draft,
+                      recognitionTiming:{...timing, seconds:Number(event.target.value)}})}>
+                      {recognitionSeconds.map(n=><option key={n} value={n}>{n} seconds</option>)}
+                    </select>
+                  </label>}
+                </>}
               </div>
+              {draft.recognitionPerPage && <>
+                <p>{timing
+                  ? 'Each appearance shows one page. Additional groups take turns at the next interval. This timing applies to all boards with Recognition enabled.'
+                  : 'Each page appears once per rotation. The shared board uses 12 seconds per page. Paired TVs use their own page time.'}</p>
+                <button type="button" onClick={()=>change({...draft, recognitionTiming:defaultRecognitionTiming})}>
+                  Use defaults · {defaultRecognitionTiming.seconds} seconds every {defaultRecognitionTiming.minutes} minutes
+                </button>
+              </>}
               <p>{draft.recognitionPerPage
                 ? 'Automatic and individual greetings rotate together. Active calls and urgent alerts take priority.'
                 : 'Automatic and individual greetings rotate in Notices.'} Dates use Chicago time. Birth years are never shown.</p>
