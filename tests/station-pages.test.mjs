@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { eventDay, scheduledRig, classPages, currentStationPage, messagePages, stationSlides } from '../app/station-pages.ts';
-import { defaultBoardConfiguration, recognitionText, validateBoardConfiguration } from '../app/board-configuration.ts';
+import { chunks, eventDay, scheduledRig, classPages, currentStationPage, messagePages, stationSlides } from '../app/station-pages.ts';
+import { defaultBoardConfiguration, recognitionDetails, recognitionText, validateBoardConfiguration } from '../app/board-configuration.ts';
 
 test('each notice gets its own seconds without retiming other pages',()=>{
   const rotation=stationSlides(defaultBoardConfiguration(),{notices:3},12,[10,25,undefined]);
@@ -61,4 +61,30 @@ test('Chicago evening events, calendar-only dates and scheduled rig changes stay
   assert.equal(scheduledRig([a],'person','2026-12-17',360),'');
   assert.equal(scheduledRig([a],'other','2026-12-17',359),'');
   assert.equal(scheduledRig([a,{...a,unit:'B'}],'person','2026-12-17',359),'Review rig assignments');
+});
+
+test('five greetings rotate once each with room for a short final page and independent notice timing',()=>{
+  for(const size of [2,3]){
+    const config=validateBoardConfiguration({...defaultBoardConfiguration(),recognitionPerPage:size});
+    const groups=chunks([1,2,3,4,5],config.recognitionPerPage);
+    const slides=stationSlides(config,{notices:1,recognition:groups.length,briefing:1},14,[9]);
+    assert.deepEqual(groups.map(g=>g.length),size===2?[2,2,1]:[3,2]);
+    const at=t=>slides[currentStationPage(slides,t)];
+    assert.equal(at(8999).id,'notices');
+    assert.deepEqual(groups.flatMap((_,i)=>{
+      const slide=at(9000+i*14000);
+      assert.deepEqual(slide,{id:'recognition',page:i,pages:groups.length,duration:14000});
+      return groups[slide.page];
+    }),[1,2,3,4,5]);
+    assert.equal(at(9000+14000*groups.length).id,'briefing');
+    assert.ok(!stationSlides(config,{recognition:0}).some(s=>s.id==='recognition'));
+  }
+});
+
+test('full pages honor approval, Chicago windows and service milestones without showing birth years',()=>{
+  const row={name:'Sample',approved:true,interval:1,kind:'birthday',day:'01-02',timing:'range',before:10,after:10};
+  assert.deepEqual(recognitionDetails(row,'2026-12-28'),{title:'Happy birthday, Sample! · Jan 2',date:'Jan 2',milestone:'Happy birthday!'});
+  assert.equal(recognitionDetails({...row,approved:false},'2027-01-02'),undefined);
+  assert.equal(recognitionDetails(row,'2027-01-13'),undefined);
+  assert.equal(recognitionDetails({...row,kind:'service',day:'2022-01-02'},'2026-12-28').milestone,'5 years of service');
 });

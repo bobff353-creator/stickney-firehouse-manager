@@ -18,7 +18,7 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
   onTvPreview:(p:Program|null)=>void; units:string[]; sources:string[];
   alertSeconds: number; stationBoard: boolean;
   canManageRespondDevices?: boolean;
-  onClose: () => void; onPreview: (config: BoardConfiguration | null) => void; previewing: boolean;
+  onClose: () => void; onPreview: (config: BoardConfiguration | null, startWithRecognition?: boolean) => void; previewing: boolean;
   onPublished: (saved: SavedBoardConfiguration) => void; onContent: (kind: 'links' | 'classes' | 'notes') => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -78,7 +78,7 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Reload failed. Your draft is kept.'); } finally { setBusy(false); }
   }
   function preview() {
-    try { const valid = validateBoardConfiguration(draft); setReviewed(true); onPreview(forDisplay(valid)); }
+    try { const valid = validateBoardConfiguration(draft); setReviewed(true); onPreview(forDisplay(valid), tab === 'recognition' && !!valid.recognitionPerPage); }
     catch (error) { setMessage((error as Error).message); }
   }
   async function publish() {
@@ -131,7 +131,25 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
           </section>}
           {stationBoard && tab === 'recognition' && <section>
             <h2>Birthdays & service anniversaries</h2>
-            <p>Greetings rotate in Notices on Chicago dates. Birth years are never shown.</p>
+            <div className={styles.greeting}>
+              <div className={styles.greetingFields}>
+                <label>Greeting display
+                  <select value={draft.recognitionPerPage ?? 'footer'} onChange={event => {
+                    const mode = event.target.value;
+                    change({...draft, recognitionPerPage: mode === '2' ? 2 : mode === '3' ? 3 : undefined});
+                  }}>
+                    <option value="footer">Footer · one at a time</option>
+                    <option value="2">Full page · 2 greetings</option>
+                    <option value="3">Full page · 3 greetings</option>
+                  </select>
+                </label>
+              </div>
+              <p>{draft.recognitionPerPage
+                ? 'Automatic and individual greetings rotate together. Active calls and urgent alerts take priority.'
+                : 'Automatic and individual greetings rotate in Notices.'} Dates use Chicago time. Birth years are never shown.</p>
+              {draft.recognitionPerPage && people && !displayGreetings(draft,people,today).length &&
+                <p role="status">No greetings are scheduled for today. Pages appear when a greeting is due.</p>}
+            </div>
             <div className={styles.greeting}>
               <h3>Automatic greetings</h3>
               <p>Use current employee files. Show each greeting from 10 days before through 10 days after the date. Skip missing dates.</p>

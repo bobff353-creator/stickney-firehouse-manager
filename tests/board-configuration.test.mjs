@@ -149,3 +149,22 @@ test('board refresh returns changed configuration, omits unchanged payload and i
     assert.equal(corrupt.boardConfiguration.confirmed, false); assert.deepEqual(corrupt.items, []);
   } finally { await h.close(); }
 });
+
+test('recognition pages persist with the board and can be reverted to the legacy footer',async()=>{
+  const h=await harness();
+  try {
+    let saved=model.emptyBoardConfiguration();
+    const put=recognitionPerPage=>h.request('PUT',{revision:saved.revision,configuration:{...draft(),recognitionPerPage}});
+    for(const invalid of [0,1,4,'3',null,true])assert.equal((await put(invalid)).status,400);
+    assert.equal(h.stats.writes,0);
+    for(const size of [2,3,undefined]){
+      const response=await put(size);
+      assert.equal(response.status,200);
+      const next=await store.readBoardConfiguration(h.db);
+      assert.equal(next.configuration.recognitionPerPage,size);
+      assert.deepEqual(next.previous,saved.configuration);
+      saved=next;
+    }
+    assert.deepEqual(saved.configuration,draft());
+  } finally {await h.close();}
+});

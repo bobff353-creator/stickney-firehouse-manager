@@ -217,3 +217,31 @@ dialog.station-takeover>.respond-page.monitor-view{position:relative!important;i
 .st-live .st-details .board-panel {width:100%;height:auto!important;min-height:0!important;max-height:none!important}
 .st-live .st-details .rotation-content {height:auto;max-height:none;overflow:visible}
 .st-live .st-actions button[aria-expanded="true"] {box-shadow:inset 0 -3px var(--nav)}
+
+.st-live .st-honors{flex:1 0 auto;display:flex;flex-direction:column;gap:1em;background:#12253e;color:white;border-radius:.9em;padding:1.2em}
+.st-live .st-honors-bar,.st-live .st-honors-bar strong{display:flex;align-items:center;flex-wrap:wrap;gap:.6em}
+.st-live .st-honors-bar strong{font-size:1.4em;letter-spacing:-.02em;margin-right:auto}
+.st-live .st-honors-bar svg{color:#f9c979}
+.st-live .st-honors-bar button{border-color:#58718e;background:#203d5f;color:white}
+.st-live .st-honors-bar button:hover{background:#335475}
+.st-live .st-honors-grid{display:grid;flex:1;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:1em}
+.st-live .st-honoree{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.65em;text-align:center;background:#1c3758;border:1px solid #426181;border-radius:.75em;padding:1.25em .8em}
+.st-live .st-honoree small{color:#ffda93;font-size:.92em;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.st-live .st-honoree strong{font-size:2em;letter-spacing:-.025em;line-height:1.1;max-width:100%;text-wrap:balance}
+.st-live .st-honoree b{font-size:1.25em;color:#bfebff}
+.st-live .st-honoree span{color:#e0eaf6;font-size:1.1em}
+.st-live .st-portrait{display:grid;place-items:center;position:relative;width:2.45em;aspect-ratio:1;border:2px solid #f9c979;background:#10243c;border-radius:50%;font-size:2.65em;font-weight:700}
+.st-live .st-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
+.st-live .st-portrait img[hidden]{display:none}
+.st-live:not(.st-tv) .st-honors-bar button{min-height:44px}
+@container stationlayout (max-width:700px){
+  .st-live .st-honors{padding:.8em;gap:.7em}
+  .st-live.st-tv .st-honors{font-size:min(2.15em,15px)}
+  .st-live.st-tv .st-honors-bar button{min-height:3.3em}
+  .st-live .st-honors-grid{grid-auto-flow:row;gap:.65em}
+  .st-live .st-honors-bar strong{width:100%}
+  .st-live .st-honoree{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.3em .85em;align-content:center;text-align:left;padding:.9em}
+  .st-live .st-portrait{grid-row:1/5;grid-column:1;font-size:2em}
+  .st-live .st-honoree strong{font-size:1.5em}
+  .st-live .st-honoree b{font-size:1.1em}
+}

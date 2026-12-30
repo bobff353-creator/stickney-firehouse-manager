@@ -106,6 +106,7 @@ export default function OperationsBoard({ device, deviceWarning, onScreenHealth,
   const [managerOpen, setManagerOpen] = useState(false);
   const [configuration, setConfiguration] = useState(defaultBoardConfiguration);
   const [configurationConfirmed, setConfigurationConfirmed] = useState(false);
+  const [recognitionPreviewStart, setRecognitionPreviewStart] = useState<number>();
   const [previewConfiguration, setPreviewConfiguration] = useState<BoardConfiguration | null>(null);
   const [manageNotesRequest, setManageNotesRequest] = useState(0);
   const activeConfiguration = previewConfiguration ?? configuration;
@@ -484,7 +485,7 @@ export default function OperationsBoard({ device, deviceWarning, onScreenHealth,
       newsLabel={savedFeedLabel(informational.feeds.close_calls, informational.unconfirmed.bulletins)}
       clock={clock} today={today} next={next} delayed={feedDegraded} connected={liveConnected} lastRefresh={lastRefresh}
       retry={() => void load()} error={error} paused={rotationPaused} togglePause={() => setRotationPaused(value => !value)}
-      tv={tvMode} preview={!!previewConfiguration} detailsOpen={detailsVisible} detailsPanel={detailPanel}
+      tv={tvMode} preview={!!previewConfiguration} recognitionPreviewStart={recognitionPreviewStart} detailsOpen={detailsVisible} detailsPanel={detailPanel}
       onDetails={target => {
         detailsButton.current = target;
         if (detailsVisible) { closeDetails(); return; }
@@ -520,7 +521,11 @@ export default function OperationsBoard({ device, deviceWarning, onScreenHealth,
       'Station messages · '+(bulletins?.confirmed?'Connected':'Unconfirmed')
     ]} alertSeconds={stationBoard ? STICKNEY_BOARD_SECONDS : RESPOND_ALERT_DURATION_SECONDS} stationBoard={stationBoard} canManageRespondDevices={canManageRespondDevices}
       previewing={Boolean(previewConfiguration)}
-      onPreview={draft => { setPreviewConfiguration(draft); setRotationPaused(false); }}
+      onPreview={(draft, startWithRecognition) => {
+        setRecognitionPreviewStart(startWithRecognition ? clock.getTime() : undefined);
+        setPreviewConfiguration(draft);
+        setRotationPaused(false);
+      }}
       onClose={() => setManagerOpen(false)}
       onPublished={saved => { setConfiguration(saved.configuration); setConfigurationConfirmed(true); }}
       onContent={kind => {

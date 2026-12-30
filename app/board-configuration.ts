@@ -55,17 +55,22 @@ export function greetingDates(entry: Recognition, today: string) {
   return '';
 }
 
-export function recognitionText(entry: Recognition, today: string) {
-  if (!entry.approved) return '';
+export function recognitionDetails(entry: Recognition, today: string) {
+  if (!entry.approved) return;
   const year = Number(today.slice(0,4));
   for (const y of [year,year-1,year+1]) {
     const span = greetingWindow(entry,y);
     if (!span || today < span.start || today > span.end) continue;
-    const suffix = span.date === today ? '' : ' · ' + dayLabel.format(new Date(span.date));
-    if (entry.kind === 'birthday') return 'Happy birthday, ' + entry.name + '!' + suffix;
-    return entry.name + ' · ' + span.years + (span.years === 1 ? ' year' : ' years') + ' of service' + suffix;
+    const date = dayLabel.format(new Date(span.date));
+    const suffix = span.date === today ? '' : ' · ' + date;
+    const birthday = entry.kind === 'birthday';
+    const milestone = birthday ? 'Happy birthday!' : span.years + (span.years === 1 ? ' year' : ' years') + ' of service';
+    const title = (birthday ? 'Happy birthday, ' + entry.name + '!' : entry.name + ' · ' + milestone) + suffix;
+    return { title, date: span.date === today ? 'Today · ' + date : date, milestone };
   }
-  return '';
+}
+export function recognitionText(entry: Recognition, today: string) {
+  return recognitionDetails(entry,today)?.title ?? '';
 }
 function validateRecognition(items: Recognition[]) {
   if (!Array.isArray(items) || items.length > 48) throw Error('Keep up to 48 recognition entries.');
@@ -89,6 +94,7 @@ function validateRecognition(items: Recognition[]) {
 }
 export type BoardConfiguration = {
   recognition?: Recognition[];
+  recognitionPerPage?: 2 | 3; // Omitted for the original footer rotation.
   automatic?: {birthday:boolean;service:boolean;photos:boolean;approved:boolean};
   template?: "standard" | "readiness";
   slides: Array<{ id: BoardSlideId; enabled: boolean; seconds: number }>;
@@ -150,11 +156,15 @@ export function validateBoardConfiguration(input: unknown): BoardConfiguration {
   for (const date of [a.startsAt, a.endsAt]) if (typeof date !== 'string' || (date && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(date) || !Number.isFinite(Date.parse(date))))) throw Error('Choose valid announcement dates.');
   if (a.enabled && (!a.title.trim() || !a.body.trim() || !a.endsAt)) throw Error('An enabled announcement needs a headline, message, and end time.');
   if (a.startsAt && a.endsAt && Date.parse(a.endsAt) <= Date.parse(a.startsAt)) throw Error('The announcement must end after it starts.');
+  const { recognitionPerPage } = value;
+  if (recognitionPerPage !== undefined && recognitionPerPage !== 2 && recognitionPerPage !== 3)
+    throw Error('Choose two or three greetings per full page.');
   const auto = value.automatic;
   if (auto !== undefined && (!auto || auto.approved !== true || typeof auto.birthday !== 'boolean' ||
       typeof auto.service !== 'boolean' || typeof auto.photos !== 'boolean' || (!auto.birthday && !auto.service)))
     throw Error('Approve automatic greetings for the station before previewing.');
-  return { ...(auto ? {automatic:{birthday:auto.birthday,service:auto.service,photos:auto.photos,approved:true}} : {}), ...(value.recognition !== undefined ? { recognition: validateRecognition(value.recognition) } : {}), ...(value.template ? { template: value.template } : {}), slides, closeCalls: value.closeCalls, announcement: { title: a.title.trim(), body: a.body.trim(), startsAt: a.startsAt, endsAt: a.endsAt, enabled: a.enabled } };
+  return { ...(recognitionPerPage ? {recognitionPerPage} : {}),
+    ...(auto ? {automatic:{birthday:auto.birthday,service:auto.service,photos:auto.photos,approved:true}} : {}), ...(value.recognition !== undefined ? { recognition: validateRecognition(value.recognition) } : {}), ...(value.template ? { template: value.template } : {}), slides, closeCalls: value.closeCalls, announcement: { title: a.title.trim(), body: a.body.trim(), startsAt: a.startsAt, endsAt: a.endsAt, enabled: a.enabled } };
 }
 export function boardSlideAt(now: number, config: BoardConfiguration): BoardSlideId {
   const enabled = config.slides.filter(slide => slide.enabled);

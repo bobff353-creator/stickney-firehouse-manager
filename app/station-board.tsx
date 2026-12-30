@@ -8,7 +8,7 @@ import type { SchedulePayload } from './staffing-rotation';
 import type { UsfaData } from './board-fatalities';
 import { isMarkedUsfaTestRecord } from './lib/usfa-records';
 import type { OperationsReadiness } from './operations-readiness';
-import { recognitionText, announcementIsActive, type BoardConfiguration } from './board-configuration';
+import { recognitionDetails, announcementIsActive, type BoardConfiguration } from './board-configuration';
 import { operationalStatusLabel } from './workflow-status';
 import { formatEmployeeName } from './employee-names';
 import { groupStaffingAssignments } from './staffing-display';
@@ -27,7 +27,7 @@ type Props = {
   weather:WeatherData|null|undefined; news:CloseCallReport[]; providers:Record<School,TrainingProvider>;
   memorial:UsfaData|null|undefined; weatherLabel:string; memorialLabel:string; newsLabel:string;
   clock:Date; today:string; next:{label:string;remaining:string}; delayed:boolean; connected:boolean; lastRefresh:Date|null;
-  retry:()=>void; error:string; paused:boolean; togglePause:()=>void; tv:boolean; preview:boolean;
+  retry:()=>void; error:string; paused:boolean; togglePause:()=>void; tv:boolean; preview:boolean; recognitionPreviewStart?:number;
   detailsPanel:ReactNode; detailsOpen:boolean;
   onDetails:(target:HTMLButtonElement)=>void; enter:()=>void; manage?:(()=>void); sound:()=>void; alertEnabled:boolean;
 };
@@ -36,7 +36,7 @@ const time=(d:Date)=>d.toLocaleTimeString('en-US',{timeZone:tz,hour:'numeric',mi
 const date=(day:string)=>day && Number.isFinite(Date.parse(day)) ? new Date(day.slice(0,10)+'T12:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}):'Date unavailable';
 const clockLabel=(v:string)=>v?formatMilitaryTime(v.replace(/^(\d{1,2}:\d\d):\d\d$/, '$1')):'';
 const host={romeoville:'Romeoville Fire Academy',ifsi:'IFSI',nipsta:'NIPSTA'};
-const tabs={radar:'Radar',messages:'Messages',briefing:'Briefing',gaps:'Open seats',notices:'Notices',schedule:'Next crew',news:'Close Calls',equipment:'Equipment',duty:'Shift brief',fatalities:'In memory',romeoville:'Classes',nipsta:'Classes',ifsi:'Classes'};
+const tabs={radar:'Radar',messages:'Messages',briefing:'Briefing',gaps:'Open seats',notices:'Notices',recognition:'Recognition',schedule:'Next crew',news:'Close Calls',equipment:'Equipment',duty:'Shift brief',fatalities:'In memory',romeoville:'Classes',nipsta:'Classes',ifsi:'Classes'};
 const classKey=(id:StationSlide['id']):id is School=>id==='ifsi'||id==='nipsta'||id==='romeoville';
 function Panel({icon,title,extra,children}:{icon:ReactNode;title:string;extra:string;children:ReactNode}) {
   return <section className="st-panel"><div className="st-heading">{icon}<strong>{title}</strong><span>{extra}</span></div>{children}</section>;
@@ -78,7 +78,7 @@ export default function StationBoard(p:Props){
   const config=screen?tvConfig(p.config,screen):p.config;
   const ref=useStationFit(tv);
   const now=clock.getTime(),data=p.data;
-  const [manual,setManual]=useState<{index:number;until:number}|null>(null);
+  const [manual,setManual]=useState<{index:number;until:number;previewConfig?:BoardConfiguration}|null>(null);
   const [frozen,setFrozen]=useState<number|null>(null);
   const indexTime=p.paused&&frozen!==null?frozen:now;
   const tick=Math.floor(indexTime/((screen?.seconds??12)*1000));
@@ -95,11 +95,16 @@ export default function StationBoard(p:Props){
   const notices:Array<{title:string;body:string;author:string;photo?:string;placement?:'footer'|'full';seconds?:number}>=(show('notes')?bulletins?.items||[]:[]).filter(i=>i.itemType==='note'&&(!i.expiresAt||Date.parse(i.expiresAt)>now))
     .flatMap(n=>messagePages(n.body).map(body=>({title:n.title,body,placement:n.placement,seconds:n.seconds??10,author:n.officerName||'Chief’s message',photo:n.attachments?.find(file=>file.contentType.startsWith('image/'))?.url})));
   if (announcementIsActive(config,now)) notices.unshift(...messagePages(config.announcement.body).map(body=>({title:config.announcement.title,body,author:'Department announcement',photo:undefined})));
-  for(const entry of show('recognition')?config.recognition||[]:[]){
-    const title=recognitionText(entry,today);
-    if(title) notices.unshift({title,body:entry.kind==='birthday'?'Best wishes from the crew!':'Thank you for your service!',author:entry.kind==='birthday'?'Birthday':'Service anniversary',
-      photo:entry.employeeId && entry.photoVersion ? '/api/employee-photo/'+encodeURIComponent(entry.employeeId)+'?v='+encodeURIComponent(entry.photoVersion) : undefined});
-  }
+  const greetings=(show('recognition')?config.recognition||[]:[]).flatMap(entry=>{
+    const details=recognitionDetails(entry,today);
+    if(!details)return [];
+    const birthday=entry.kind==='birthday';
+    return [{...details,name:entry.name,body:birthday?'Best wishes from the crew!':'Thank you for your service!',
+      author:birthday?'Birthday':'Service anniversary',
+      photo:entry.employeeId && entry.photoVersion ? '/api/employee-photo/'+encodeURIComponent(entry.employeeId)+'?v='+encodeURIComponent(entry.photoVersion) : undefined}];
+  }).reverse();
+  const greetingPages=config.recognitionPerPage?chunks(greetings,config.recognitionPerPage):[];
+  if(!config.recognitionPerPage)notices.unshift(...greetings);
   const newMembers=show('members')?data?.newMembers||[]:[];
   const events=(bulletins?.items||[]).filter(i=>i.itemType==='event'&&(!i.endsAt||Date.parse(i.endsAt)>now))
     .map(i=>({stamp:i.startsAt||i.eventDate,title:i.title,link:i.body?.match(/https:\/\/[^\s]+/)?.[0],info:i.body?.replace(/https:\/\/[^\s]+/,'')}));
@@ -127,17 +132,27 @@ export default function StationBoard(p:Props){
   const articles=chunks(p.news,2);
   const repairs=chunks(issues.flatMap(i=>messagePages((i.detail||'')+(i.recheck?' · Recheck or send to Repairs':''),96).map(detail=>({...i,detail}))),2);
   const slides=stationSlides(config,{
+    recognition:greetingPages.length,
     notices:Math.max(notices.length,newMembers.length,show('notes')?1:0),schedule:show('schedule')?shiftPages.length:0,
     radar:show('radar')?1:0,gaps:show('gaps')?Math.max(gaps.length,1):0,messages:memos.length,briefing:show('briefing')?1:0,
     fatalities:reports.length,news:articles.length,equipment:repairs.length+(config.template==='readiness'?1:0),
     romeoville:training.romeoville.length,nipsta:training.nipsta.length,ifsi:training.ifsi.length,
   },screen?.seconds,notices.map(n=>n.seconds));
-  const index=manual&&(p.paused||manual.until>now)?manual.index%slides.length:currentStationPage(slides,indexTime);
+  // Begin a Recognition preview at its first page, leaving live screen clocks untouched.
+  const previewStart=p.recognitionPreviewStart;
+  const firstGreeting=slides.findIndex(slide=>slide.id==='recognition');
+  const rotationTime=previewStart!==undefined && firstGreeting>=0
+    ? Math.max(0,indexTime-previewStart)+slides.slice(0,firstGreeting).reduce((sum,s)=>sum+s.duration,0)
+    : indexTime;
+  const previewConfig=p.preview?p.config:undefined;
+  const index=manual&&manual.previewConfig===previewConfig&&(p.paused||manual.until>now)
+    ? manual.index%slides.length:currentStationPage(slides,rotationTime);
   const {id,page,pages}=slides[index];
-  const go=(i:number)=>{const at=(i+slides.length)%slides.length;setManual({index:at,until:now+slides[at].duration});};
+  const go=(i:number)=>{const at=(i+slides.length)%slides.length;setManual({index:at,until:now+slides[at].duration,previewConfig});};
   const activeNote=id==='notices'?notices[page]:undefined;
-  const fullNotice=activeNote?.placement==='full' && !calls.length && !alert && !p.delayed && !p.paused &&
-    !p.detailsOpen && bulletins?.confirmed && !p.deviceWarning && !late ? activeNote : null;
+  const allowFull=!calls.length && !alert && !p.delayed && !p.detailsOpen && bulletins?.confirmed && !p.deviceWarning && !late;
+  const fullNotice=activeNote?.placement==='full' && !p.paused && allowFull ? activeNote : null;
+  const group=id==='recognition'?greetingPages[page]:undefined;
   const river=bulletins?.river;
   const nextShift=shiftPages[page];
   const weather=p.weather?.days?.find(d=>d.date===today);
@@ -186,6 +201,8 @@ export default function StationBoard(p:Props){
     if(id==='duty')return <><div className="st-host"><Clock3/><div><strong>Shift brief</strong><span>Change in {p.next.remaining}</span></div></div>
       {card(data?.officerInCharge?formatEmployeeName(data.officerInCharge):'Sign-in unconfirmed',data?.staffing.complete?'Staffing complete':'Review staffing','Officer in charge')}
       {card(river&&!bulletins?.riverError?river.level+' '+river.unit+' · '+river.category.replaceAll('_',' '):'Reading unavailable',river?river.name+' · '+date(river.validTime)+' '+time(new Date(river.validTime)):'Check NOAA','River gauge',river?.sourceUrl)}</>;
+    if(group)return <><div className="st-host"><Shield/><strong>Recognition</strong></div>
+      {card(group.map(g=>g.name).join(' · '),'','Birthdays & service anniversaries')}</>;
     const note=notices[page%Math.max(1,notices.length)],person=newMembers[page%Math.max(1,newMembers.length)];
     return <><div className="st-host"><Megaphone/><div><strong>Station notices</strong><span>{bulletins?.confirmed?'Chief Board':'Update unconfirmed'}</span></div></div>
       {note?<div className="st-person">{note.photo&&<img key={note.photo} src={note.photo} alt="Board photo" onError={event=>{event.currentTarget.hidden=true;}}/>}{card(note.title,note.body,note.author)}</div>:card(bulletins?.confirmed?'No current notes':'Waiting for update','','Chief Board')}
@@ -258,6 +275,27 @@ export default function StationBoard(p:Props){
           <strong>{fullNotice.title}</strong>
           <p>{fullNotice.body}</p>
           <button type="button" onClick={()=>go(slides.findIndex(slide=>slide.id!=='notices'))}>Back to board</button>
+        </div>
+      </section>
+    ):group && allowFull && data && p.confirmed && !shiftBrief ? (
+      <section className="st-honors" aria-label="Crew recognition">
+        <div className="st-honors-bar">
+          <strong><Shield/>Crew recognition</strong>
+          {pages>1 && <span>Page {page+1} of {pages}</span>}
+          <button type="button" onClick={()=>go(slides.findIndex(slide=>slide.id!=='recognition'))}>Back to board</button>
+          {pages>1 && <button type="button" onClick={()=>go(firstGreeting+(page+1)%pages)}>Next page<ChevronRight/></button>}
+        </div>
+        <div className="st-honors-grid">
+          {group.map((g,i)=><article key={i} className="st-honoree">
+            <small>{g.author}</small>
+            <div className="st-portrait" aria-hidden="true">
+              {g.name.split(/[ ,]+/).slice(0,2).map(s=>s[0]).join('')}
+              {g.photo&&<img key={g.photo} src={g.photo} alt="" onError={e=>{e.currentTarget.hidden=true;}}/>}
+            </div>
+            <strong>{g.name}</strong>
+            <b>{g.milestone}</b>
+            <span>{g.date}</span>
+          </article>)}
         </div>
       </section>
     ):<>
