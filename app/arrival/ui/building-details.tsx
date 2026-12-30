@@ -22,6 +22,7 @@ import {
 import FootprintCapture from "./footprint";
 import type { Draft } from "./editor";
 import { request } from "../lib/client";
+import RoofField from "./roof-field";
 import { Choices, Field } from "./ui";
 import { downloadJson } from "../lib/device";
 const sections = [
@@ -315,13 +316,10 @@ export default function BuildingDetailEditor({
                     ))}
                   </select>
                 </Field>
-                <Field label="Roof construction / features">
-                  <input
-                    value={p.roof}
-                    onChange={(e) => change({ roof: e.target.value })}
-                    maxLength={150}
-                  />
-                </Field>
+                <RoofField
+                  value={p.roof}
+                  onChange={(roof) => change({ roof })}
+                />
               </div>
               <Choices
                 label="Basement"

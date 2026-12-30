@@ -26,6 +26,7 @@ import {
   answered,
 } from "../lib/preplan";
 import { LocationOutline, Sketch } from "./roof-sketch";
+import RoofField from "./roof-field";
 import { Choices, Field, Pill, StepHint } from "./ui";
 import { request } from "../lib/client";
 import { downloadJson } from "../lib/device";
@@ -608,18 +609,11 @@ export default function Editor({
                     update("basement", v as PlanData["basement"])
                   }
                 />
-                <Field
+                <RoofField
                   detail="Roof"
-                  label="Roof construction / features"
-                  help="Only record what you can verify."
-                >
-                  <input
-                    value={p.roof}
-                    onChange={(e) => update("roof", e.target.value)}
-                    maxLength={150}
-                    placeholder="Unknown"
-                  />
-                </Field>
+                  value={p.roof}
+                  onChange={(roof) => update("roof", roof)}
+                />
                 <Field
                   detail="Occupant / rescue considerations"
                   label="Occupant / rescue considerations"

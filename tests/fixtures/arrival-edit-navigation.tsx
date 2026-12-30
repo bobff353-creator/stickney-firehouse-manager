@@ -32,7 +32,7 @@ window.fetch=async(input,init)=>{
  return Response.json({plan:{id:submitted.id,status:'draft',revision:++revision,working:submitted.data}});
 };
 function Fixture(){
- const [draft,setDraft]=useState<Draft>({id:'fixture-preplan',revision:7,kind:contrastMode==='full'?'full':'quick',data:{...blankPlan(),name:'Fictional training building',address:'100 Example Street',addressConfirmed:true,scope:contrastMode==='full'?'full':'quick',step:contrastStep}});
+ const [draft,setDraft]=useState<Draft>({id:'fixture-preplan',revision:7,kind:contrastMode==='full'?'full':'quick',data:{...blankPlan(),roof:options.get('roof') ?? 'Unknown',name:'Fictional training building',address:'100 Example Street',addressConfirmed:true,scope:contrastMode==='full'?'full':'quick',step:contrastStep}});
  const [dark,setDark]=useState(options.get('theme')==='dark');
  const [outlineEditorOpen,setOutlineEditorOpen]=useState(true);
  const Component=draft.kind==='full'?Editor:QuickPreplan;

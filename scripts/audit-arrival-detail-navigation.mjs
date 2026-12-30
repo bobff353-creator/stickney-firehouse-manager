@@ -78,6 +78,7 @@ function mockGoogleMaps(satelliteLoads) {
   window.__stickneyGoogleMapsReady();
 }
 let browser;
+const editorsOnly = process.argv.includes("--editors-only");
 const readOnly = process.argv.includes("--read-only");
 try {
   await server.listen();
@@ -90,10 +91,24 @@ try {
     try {
       await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
       if (!readOnly) {
+      for (const kind of ["full", "details"]) {
+        await page.goto(fixture + "?contrast=" + kind + "&step=1&theme=" + theme + "&roof=Legacy%20description");
+        const details = page.getByRole("textbox", { name: "Roof details" });
+        assert.equal(await details.inputValue(), "Legacy description");
+        const list = page.getByRole("combobox", { name: "Roof construction / features" });
+        await list.selectOption("Wood truss");
+        assert.equal(await details.count(), 0);
+        await page.waitForFunction(() => JSON.parse(localStorage.getItem("fixture-preplan-edit-navigation"))?.data.roof === "Wood truss");
+        await list.selectOption("Unknown");
+        await list.selectOption({ label: "Other / add details" });
+        assert.equal(await details.inputValue(), "");
+        await details.pressSequentially("Unknown material");
+        assert.equal(await details.inputValue(), "Unknown material");
+      }
       await page.goto(fixture + "?outline-exit");
       if (theme === "dark") await page.getByRole("button", { name: "Toggle theme" }).click();
       await page.getByText("Device draft saved", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Trace new outline" }).click();
+      await page.getByRole("button", { name: "Trace roof corners" }).click();
       const outlineNotice = page.getByText("Choose what to do with your outline edits", { exact: true });
       await outlineNotice.waitFor();
       await checkContrast(outlineNotice, "Outline exit instructions");
@@ -119,7 +134,12 @@ try {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       }
       await openDetail("Roof", true);
-      const roof = page.getByLabel("Roof construction / features", { exact: false });
+      const picker = page.getByRole("combobox", { name: "Roof construction / features" });
+      assert.equal(await picker.inputValue(), "Unknown");
+      await picker.selectOption("Flat");
+      await picker.selectOption({ label: "Other / add details" });
+      const roof = page.getByRole("textbox", { name: "Roof details" });
+      assert.equal(await roof.inputValue(), "Flat");
       await roof.fill("Fictional verified roof");
       if (width === 390) await page.screenshot({ path: `${output}/${theme}-field.png` });
       const save = page.getByRole("button", { name: "Save draft & return to review" });
@@ -150,7 +170,9 @@ try {
       console.log(`${width} ${theme}: exact fields, photo slots, draft save retry, and attachment permissions`);
       }
 
+      if (editorsOnly) continue;
       await page.goto(`${origin}/tests/fixtures/preplan-usability.html?phone-overview&theme=${theme}`);
+      await page.getByRole("button", { name: "Map", exact: true }).click();
       const search = page.getByRole("searchbox", { name: "Search map and list" });
       await search.waitFor();
       assert.equal(await page.getByRole("region", { name: "Start, save and next step" }).count(), 0);
@@ -168,7 +190,7 @@ try {
       if (width === 390) assert.equal(await list.getAttribute("aria-pressed"), "true");
       else await list.click();
       await filters.selectOption("review");
-      await page.getByRole("button", { name: "Map", exact: true }).click();
+      await page.getByLabel("Overview view").getByRole("button", { name: "Map", exact: true }).click();
       assert.equal(await search.inputValue(), "Fictional review building");
       assert.equal(await filters.inputValue(), "review");
       await list.click();
@@ -227,7 +249,7 @@ try {
       await page.close();
     }
   }
-  for (const scenario of ["network error", "authorization failure", "manual backup", "imagery timeout"]) {
+  if (!editorsOnly) for (const scenario of ["network error", "authorization failure", "manual backup", "imagery timeout"]) {
     const page=await browser.newPage({viewport:{width:390,height:844}});
     try {
       let scriptLoads=0;
@@ -244,6 +266,7 @@ try {
       });
       if(scenario==="imagery timeout") await page.clock.install();
       await page.goto(`${origin}/tests/fixtures/preplan-usability.html?phone-overview&google-map`);
+      await page.getByRole("button", { name: "Map", exact: true }).click();
       if(scenario!=="network error") {
         const map=page.getByRole("region",{name:"Buildings and hydrants map"});
         await page.getByRole("button",{name:"Hydrant 101 · Out of service",exact:true}).waitFor();
