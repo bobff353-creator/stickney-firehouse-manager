@@ -137,8 +137,7 @@ test("hazards and incident closeout are validated, timestamped, and locked", asy
 });
 
 test("Command Board is under Field, permission gated, durable, and contains no copied demo identity", async () => {
-  const [app, page, styles, route, permissions, bootstrap, migration] = await Promise.all([
-    readFile(new URL("../app/payroll-app.tsx", import.meta.url), "utf8"),
+  const [page, styles, route, permissions, bootstrap, migration] = await Promise.all([
     readFile(new URL("../app/incident-command-board.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/incident-command-board.module.css", import.meta.url), "utf8"),
     readFile(new URL("../app/api/incident-command/route.ts", import.meta.url), "utf8"),
@@ -164,7 +163,7 @@ test("Command Board is under Field, permission gated, durable, and contains no c
   assert.match(page, /searchExpanded/);
   assert.match(styles, /252px minmax\(470px, 1fr\) 292px/);
   assert.match(styles, /\.searchPanel\.expanded/);
-  assert.match(page, /DRAG A UNIT TO A FLOOR OR OUTSIDE SIDE/);
+  assert.match(page, /Tap a floor, side or Rehab/);
   assert.match(page, /icb-command-assignees/);
   assert.match(page, /\+ ADD UNIT/);
   assert.match(page, /icb-add-unit-form/);

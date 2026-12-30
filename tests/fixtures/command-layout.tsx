@@ -1,13 +1,51 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import CommandBoard from '../../app/incident-command-board';
-import {emptyIncidentCommandState} from '../../app/incident-command-state';
+import {emptyIncidentCommandState, reduceIncidentCommandState, tacticalLevels} from '../../app/incident-command-state';
 import '../../app/globals.css';
 import '../../app/mobile-usability.css';
 import '../../app/portal-usability.css';
 import '../../app/remaining-bento.css';
-const now=new Date().toISOString(),state=emptyIncidentCommandState();
-state.building={...state.building,floorCount:3,basement:'unknown'};
-const data={departmentId:'fixture',draftScope:'fixture-layout',selectedIncident:'fixture-incident',incident:{incidentId:'fixture-incident',reportNumber:'FICTIONAL',callType:'Fictional training call',address:'100 Example Street',city:'Test City',dispatchedAt:now,source:'Local fixture',receivedAt:now},preplan:null,personnel:[],cadUnits:['Fixture Engine'],state,events:[],canManage:true,connection:{status:'stale',label:'Older stored incident · Upstream CAD connection not independently verified',stale:true,lastUpdatedAt:now},generatedAt:now};
-window.fetch=async(input,options)=>{if(options?.method&&options.method!=='GET')throw Error('Layout fixture blocks all writes');if(String(input).startsWith('/api/incident-command'))return Response.json(data);if(String(input).startsWith('/api/command-snapshots'))return Response.json({records:[],reports:[],currentCommandRevision:0,generatedAt:now});throw Error('Fixture blocks external requests');};
-createRoot(document.getElementById('root')!).render(<CommandBoard/>);
+import '../../app/portal-contrast.css';
+import '../../app/portal-layout.css';
+import '../../app/readability.css';
+
+const params = new URLSearchParams(location.search);
+const now = new Date().toISOString();
+const state = emptyIncidentCommandState();
+state.building = {...state.building, floorCount:params.has('tower') ? 20 : params.has('unknown') ? null : 3, basement:params.has('tower') ? 'present' : 'unknown'};
+const data = {
+  departmentId:'fixture', draftScope:'fixture-layout', selectedIncident:'fixture-incident',
+  incident:{incidentId:'fixture-incident',reportNumber:'FICTIONAL',callType:'Fictional training call',address:'100 Example Street',city:'Test City',dispatchedAt:now,source:'Local fixture',receivedAt:now},
+  preplan:null, personnel:[], cadUnits:params.has('touch') ? ['Engine A','Truck B','Medic C','Engine D'] : ['Fixture Engine'],
+  state, events:[], canManage:!params.has('reader'),
+  connection:{status:'stale',label:'Older stored incident · Upstream CAD connection not independently verified',stale:true,lastUpdatedAt:now}, generatedAt:now
+};
+let fail = params.has('retry');
+let requests = 0;
+const root = document.getElementById('root')!;
+window.fetch=async(input,options)=>{
+  if (String(input).startsWith('/api/incident-command')) {
+    if(!options?.method || options.method==='GET') return Response.json(data);
+    if(params.has('touch') && options.method==='POST' && data.canManage) {
+      const entry = JSON.parse(String(options.body));
+      root.dataset.requests = String(++requests);
+      if(fail) {
+        fail=false;
+        return Response.json({error:'Simulated failure'}, {status:503});
+      }
+      if(entry.expectedRevision !== data.state.revision || entry.incidentId !== data.incident.incidentId) return Response.json({error:'Stale update'},{status:409});
+      const result = reduceIncidentCommandState(data.state,entry.mutation,{
+        actor:'Test officer',now:new Date().toISOString(),validUnits:new Set([...data.cadUnits,...data.state.manualUnits]),
+        validLevels:new Set(tacticalLevels(data.state)),validPersonnel:new Set<string>()
+      });
+      data.state=result.state;
+      root.dataset.saved=JSON.stringify(result.state);
+      return Response.json({ok:true,incidentId:entry.incidentId,requestId:entry.requestId,savedRevision:data.state.revision,state:data.state});
+    }
+  }
+  if (String(input).startsWith('/api/command-snapshots') && (!options?.method || options.method==='GET')) return Response.json({records:[],reports:[],currentCommandRevision:0,generatedAt:now});
+  throw Error('Fixture blocks external requests');
+};
+if(params.has('touch')) window.addEventListener('fixture-update',()=>{data.state.revision++;});
+createRoot(root).render(params.has('touch') ? <section id="portal-workspace"><CommandBoard embedded/></section> : <CommandBoard/>);

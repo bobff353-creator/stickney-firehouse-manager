@@ -439,3 +439,213 @@
 @media print {
   .activeBoard:global(.icb-page.icb-reference) { position:static; height:auto; overflow:visible; display:block; }
 }
+
+/* Fit the floor controls to their actual touch height. Tall buildings can
+   scroll horizontally through the tabs or vertically through the diagram. */
+@media screen {
+  .activeBoard { container: tactical / inline-size; }
+  .activeBoard > :global(.icb-reference-header) {
+    display:flex;
+    flex-wrap:wrap;
+    min-width:0;
+    gap:8px;
+    padding-block:8px;
+    top:auto;
+  }
+  .activeBoard :global(.icb-address) { flex:1 1 260px; min-width:0; }
+  .activeBoard :global(.icb-radio) { flex:1 1 128px; min-width:0; max-width:210px; }
+  .activeBoard :global(.icb-header-action) { min-width:52px; }
+  .activeBoard :global(.icb-reference-header > button) { min-height:44px; height:auto; padding:6px; }
+  .activeBoard :global(.icb-building-panel) {
+    display:flex;
+    flex-direction:column;
+    height:auto;
+    min-height:480px;
+  }
+  .activeBoard :global(.icb-building-panel) > * { flex:none; }
+  .activeBoard :global(.icb-building-heading) {
+    flex-wrap:wrap;
+    height:auto !important;
+    gap:6px;
+    padding:8px;
+  }
+  .activeBoard :global(.icb-building-heading h2) { font-size:16px; }
+  .activeBoard :global(.icb-building-settings) { flex-wrap:wrap; }
+  .activeBoard :global(.icb-building-settings :is(select,button,.icb-basement)) {
+    min-height:44px;
+    font-size:13px;
+    align-items:center;
+  }
+  .activeBoard :global(.icb-building-settings .icb-basement input) { width:20px; height:20px; }
+  .activeBoard :global(.icb-floor-tabs) {
+    min-width:0;
+    overflow-x:auto;
+    overflow-y:hidden;
+    padding:6px 8px;
+    gap:6px;
+  }
+  .activeBoard :global(.icb-floor-tabs button) {
+    flex:none;
+    min-height:44px;
+    height:auto;
+    border-radius:5px;
+    font-size:13px;
+    color:#e2ebf5;
+  }
+  .activeBoard :global(.icb-floor-tabs button.active) { color:#19252d; }
+  .activeBoard .outsideOrientation { flex:1 0 300px; margin:2px 8px 6px; }
+  .activeBoard :global(.icb-building-stack) { justify-content:safe center; padding:5px; }
+  .activeBoard :global(.icb-building-floor) {
+    grid-template-columns:minmax(72px,auto) minmax(0,1fr);
+    gap:5px;
+    padding:4px 6px;
+    flex:1 0 auto;
+    min-height:56px;
+    max-height:none;
+    cursor:pointer;
+  }
+  .activeBoard :global(.icb-building-floor :is(.icb-floor-unit,.icb-hazard-chip)) {
+    display:inline-flex;
+    align-items:center;
+    min-height:44px;
+    min-width:44px;
+    font-size:12px;
+    overflow-wrap:anywhere;
+  }
+  .activeBoard :global(.icb-building-floor > span:first-child) { display:none; }
+  .activeBoard :global(.icb-building-floor > div) { flex-wrap:wrap; overflow:visible; }
+  .activeBoard :global(.icb-building-floor em) { color:#c3d2e0; font-size:11px; }
+  .activeBoard :global(.icb-building-instruction) { display:flex; gap:10px; align-items:center; padding:7px; }
+  .activeBoard :global(.icb-building-instruction span) { color:#bacadc; font-size:10px; }
+  .activeBoard :global(.icb-building-instruction strong) { font-size:15px; }
+  .placement {
+    display:grid;
+    grid-template-columns:minmax(100px,1fr) auto auto auto;
+    gap:6px;
+    padding:8px;
+    background:#192b42;
+  }
+  .placement small { grid-column:1 / -1; font-size:13px; color:#dce9fc; }
+  .activeBoard .placement select { min-width:0; width:100%; padding:4px; font-size:16px; }
+  .placement button,.placement select,.rehabAction {
+    border:1px solid #829ab5;
+    border-radius:5px;
+    color:#f3f6fb;
+    background:#23364e;
+    min-height:44px;
+    font-size:13px;
+    font-weight:700;
+    padding:6px 10px;
+    overflow-wrap:anywhere;
+  }
+  .placement button:disabled { color:#a5b6cb; background:#152236; }
+  .placement button:enabled:active,.rehabAction:enabled:active { background:#3e5977; }
+  .activeBoard :global(.icb-reference-left) { grid-template-rows:auto auto 1fr !important; align-content:start; }
+  .activeBoard :global(.icb-onscene) { grid-row:1; min-height:0; height:auto; }
+  .activeBoard :global(.icb-onscene:not(.collapsed)) { height:auto; min-height:0; }
+  .activeBoard :global(:is(.icb-onscene,.icb-assignment-panel,.icb-search-panel) > header) {
+    height:auto;
+    min-height:48px;
+    padding:3px 6px;
+    gap:4px;
+  }
+  .activeBoard :global(:is(.icb-panel-toggle,.icb-onscene-heading-actions button,.icb-assignment-list button,.icb-add-unit-form > *)),
+  .activeBoard .searchToggle,.activeBoard .outsideHazard,.activeBoard .outsideUnits button {
+    min-height:44px;
+    min-width:44px;
+  }
+  .activeBoard :global(.icb-onscene-heading-actions button) { font-size:11px; white-space:nowrap; }
+  .activeBoard :global(.icb-add-unit-form) { position:static; grid-template-columns:1fr 1fr; }
+  .activeBoard :global(.icb-add-unit-form input) { grid-column:1/-1; width:100%; font-size:16px; }
+  .activeBoard :global(.icb-add-unit-form button) { font-size:13px; }
+  .activeBoard :global(.icb-unit-cards) {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(94px,1fr));
+    max-height:200px;
+    overflow:auto;
+    padding:8px;
+    gap:6px;
+  }
+  .activeBoard :global(.icb-unit-cards button) { height:auto; min-height:52px; padding-right:18px; overflow-wrap:anywhere; }
+  .activeBoard :global(.icb-unit-cards button.selected) { outline:2px solid var(--cb-lime); background:#30432d; }
+  .activeBoard :global(.icb-unit-cards span) { color:#d1deee; font-size:12px; }
+  .activeBoard :global(.icb-stage-strip) { flex-wrap:wrap; white-space:normal; font-size:12px; color:#bacadc; }
+  .activeBoard :global(.icb-stage-strip button) { min-height:44px; font-size:12px; overflow-wrap:anywhere; }
+  .activeBoard :global(.icb-assignment-panel:not(.collapsed)) { min-height:150px; }
+  .activeBoard :global(.icb-assignment-list) { height:auto; max-height:320px; }
+  .activeBoard :global(.icb-assignment-list article) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 48px; overflow-wrap:anywhere; }
+  .activeBoard :global(.icb-assignment-list article button) { font-size:12px; }
+  .activeBoard :global(.icb-search-panel) { grid-template-rows:auto 30px minmax(0,1fr) 28px; }
+  .activeBoard :global(.icb-search-row button) { height:auto; min-height:44px; font-size:10px; }
+  .activeBoard :global(.icb-reference-footer button) { min-height:44px; }
+  .activeBoard :global(.icb-reference-footer) { height:auto; min-height:52px; flex-wrap:wrap; }
+  .activeBoard :global(.icb-utilities) { min-height:274px; }
+  .resourceHint { align-self:center; padding-inline:8px; color:#bacadc; font-size:12px; }
+  .resource {
+    display:grid;
+    align-items:center;
+    grid-template-columns:1fr minmax(122px,1.7fr);
+    gap:4px;
+    padding:4px 8px;
+    border-top:1px solid #344650;
+    font-size:13px;
+  }
+  .resource select { width:100%; min-width:0; min-height:44px; padding:4px; }
+  .activeBoard :global(.icb-rehab-list p) { font-size:13px; color:#c3d2e0; }
+  .activeBoard :global(.icb-rehab-list article) { gap:6px; align-items:center; }
+  .activeBoard :global(.icb-rehab-units button) { min-height:44px; }
+  .activeBoard :global(.icb-reference-grid) { min-width:0; flex:none; }
+  .activeBoard :global(.icb-reference-center) { grid-template-rows:minmax(480px,1fr) auto !important; }
+  .activeBoard :global(.icb-reference-right) { grid-template-rows:minmax(260px,1fr) 160px auto; }
+  .activeBoard :global(.icb-command-grid) { padding:6px; gap:6px; }
+  .activeBoard :global(.icb-command-grid label) { padding:3px; overflow-wrap:anywhere; }
+  .activeBoard :global(.icb-command-grid label > span) { font-size:10px; }
+  .activeBoard :global(.icb-command-grid input) { font-size:13px; }
+  .activeBoard :global(.icb-notice) { font-size:13px; }
+  .activeBoard :global(.icb-notice button) { min-height:44px; }
+  .activeBoard :global(.icb-search-head span),.activeBoard .searchToggle small { font-size:10px; color:#bacadc; }
+  .activeBoard :global(.icb-rehab-units button) { font-size:12px; }
+  @container tactical (min-width:696px) and (max-width:1240px) {
+    .activeBoard > :global(.icb-reference-header) {
+      display:grid;
+      grid-template-columns:96px 76px 60px 60px minmax(110px,1fr) 124px 110px;
+    }
+    .activeBoard :global(.icb-brand) { grid-column:span 2; }
+    .activeBoard :global(.icb-address) { grid-column:span 3; }
+    .activeBoard :global(.icb-reference-header > .command-custom-view) { grid-column:span 2; justify-self:end; }
+    .activeBoard :global(.icb-radio) { width:100%; max-width:none; }
+    .activeBoard :global(.icb-mayday) { grid-column:auto; }
+    .activeBoard :global(.icb-header-action) { background:#23364e; border-radius:5px; }
+    .activeBoard :global(.icb-reference-header > button) { font-size:14px; }
+  }
+  .activeBoard :global(.icb-quick-editor) { max-height:calc(100dvh - 36px); overflow:auto; }
+  .activeBoard :global(.icb-quick-editor :is(select,input,button)),.activeBoard :global(.icb-hazard-editor :is(select,input,button)) {
+    min-height:44px;
+    font-size:16px;
+  }
+  .activeBoard :global(.icb-reference-header > .command-custom-view) { position:relative; }
+  @container tactical (max-width: 1060px) {
+    .activeBoard > .boardGrid { grid-template-columns:240px minmax(0,1fr) !important; gap:10px; }
+    .activeBoard :global(.icb-reference-right) {
+      grid-column:1/-1;
+      grid-template-columns:minmax(0,1fr) minmax(0,0.72fr) minmax(0,1fr);
+      grid-template-rows:auto !important;
+      align-items:stretch;
+    }
+    .activeBoard :global(.icb-search-panel) { height:300px; }
+    .activeBoard :global(.icb-lower-center) { grid-template-columns:minmax(0,1fr); }
+    .activeBoard :global(.icb-building-heading) { flex-direction:column; align-items:start; }
+    .activeBoard :global(.icb-building-settings) { width:100%; justify-content:space-between; }
+  }
+  @container tactical (max-width: 695px) {
+    .activeBoard > .boardGrid { grid-template-columns:minmax(0,1fr) !important; }
+    .activeBoard :global(.icb-reference-right) { grid-template-columns:minmax(0,1fr); }
+    .activeBoard :global(.icb-reference-center) { grid-row:1; }
+    .activeBoard :global(.icb-building-floor) { grid-template-columns:minmax(0,1fr); padding:4px; }
+    .activeBoard :global(.icb-building-floor > div) { justify-content:flex-start; }
+    .activeBoard :global(.icb-building-floor > strong) { font-size:13px; }
+    .activeBoard :global(.icb-building-settings) { justify-content:flex-start; }
+    .placement { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .placement select { grid-column:1/-1; }
+  }
+}

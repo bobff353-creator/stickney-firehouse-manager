@@ -112,7 +112,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const [draft, setDraft] = useState<CommandDraft | null>(null);
   const [draftStorageReady, setDraftStorageReady] = useState(false);
   const [clock, setClock] = useState(0);
-  const [selectedUnit, setSelectedUnit] = useState("");
+  const [selection, setSelection] = useState({ scope: "", unitId: "" });
   const [selectedLevel, setSelectedLevel] = useState("Level unknown");
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [editorState, setEditorState] = useState<CommandEditors | null>(null);
@@ -123,7 +123,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const [assignmentsExpanded, setAssignmentsExpanded] = useState(true);
   const [rehabExpanded, setRehabExpanded] = useState(true);
   const [ritExpanded, setRitExpanded] = useState(true);
-  const [assignmentDraft, setAssignmentDraft] = useState<AssignmentDraft | null>(null);
+  const [assignmentDraft, setAssignmentDraft] = useState<(AssignmentDraft & { scope: string; revision: number }) | null>(null);
   const [hazardEditorOpen, setHazardEditorOpen] = useState(false);
   const [hazardDraft, setHazardDraft] = useState<{ label: string; floor: string; side: TacticalHazard["side"] }>({ label: "", floor: "Level unknown", side: "" });
   const [hazardStatusDraft, setHazardStatusDraft] = useState<HazardStatusDraft | null>(null);
@@ -327,6 +327,11 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const commandDisabled = !data?.canManage || saving || Boolean(draft) || Boolean(state?.closeout.endedAt);
   const criticalDisabled = commandDisabled || !online || !readHealthy;
   const onSceneUnits = [...new Set([...(data?.cadUnits ?? []), ...(state?.manualUnits ?? [])])];
+  const selectedUnit = selection.scope === editorScope && onSceneUnits.includes(selection.unitId) && data?.canManage ? selection.unitId : "";
+  const setSelectedUnit = (unitId: string) => setSelection({ scope: editorScope, unitId });
+  const toggleUnit = (unitId: string) => {
+    if (!commandDisabled) setSelectedUnit(selectedUnit === unitId ? "" : unitId);
+  };
   const stagedUnits = onSceneUnits.filter((unitId) => state?.units[unitId]?.status === "Staged" || state?.units[unitId]?.assignment === "Staging");
   const employeeName = (employeeId: string) => {
     if (employeeId.startsWith("manual:")) return employeeId.slice(7);
@@ -365,11 +370,13 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     unitId: string,
     placement: Partial<Pick<AssignmentDraft, "status" | "floor" | "side">> & { assignment?: TacticalAssignment } = {},
   ) => {
-    if (!unitId) return setNotice("Select an on-scene unit first.");
+    if (commandDisabled || !state) return;
+    if (!onSceneUnits.includes(unitId)) return setNotice("Select an on-scene unit first.");
     const current = state?.units[unitId] ?? { assignment: "Staging" as const, status: "Responding" as const, floor: "", side: "" as const, crewStrength: null };
     const standardAssignment = placement.assignment ?? tacticalAssignments.find(option => option === current.assignment);
     setSelectedUnit(unitId);
     setAssignmentDraft({
+      scope: editorScope, revision: state.revision,
       unitId,
       assignment: standardAssignment ?? "write-in",
       customAssignment: standardAssignment ? "" : current.assignment,
@@ -380,10 +387,24 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     });
   };
   const writeIn = assignmentDraft?.assignment === "write-in" ? validateWriteInAssignment(assignmentDraft.customAssignment) : null;
-  const saveAssignment = () => {
-    if (!assignmentDraft || writeIn?.error) return;
+  const assignmentIssue = !assignmentDraft ? "" :
+    assignmentDraft.scope !== editorScope || assignmentDraft.revision !== state?.revision || !onSceneUnits.includes(assignmentDraft.unitId)
+      ? "The board changed. Close this window and review the current assignment before trying again."
+      : assignmentDraft.assignment === "Rehab" && (assignmentDraft.floor || assignmentDraft.side || assignmentDraft.status !== "Rehab")
+        ? "Choose a new assignment to move this unit out of Rehab."
+        : assignmentDraft.assignment !== "Rehab" && assignmentDraft.status === "Rehab"
+          ? "Select Rehab as the assignment or change the status."
+          : assignmentDraft.crewStrength !== null && (!Number.isInteger(assignmentDraft.crewStrength) || assignmentDraft.crewStrength < 1 || assignmentDraft.crewStrength > 20)
+            ? "Enter a crew count from 1 to 20 or leave it blank." : "";
+  const closeAssignment = () => {
     setAssignmentDraft(null);
-    void mutate({ action: "assign-unit", ...assignmentDraft, customAssignment: writeIn?.label });
+    setSelectedUnit("");
+  };
+  const saveAssignment = () => {
+    if (!assignmentDraft || commandDisabled || assignmentIssue || writeIn?.error) return;
+    const { unitId, assignment, status, floor, side, crewStrength } = assignmentDraft;
+    closeAssignment();
+    void mutate({ action: "assign-unit", unitId, assignment, status, floor, side, crewStrength, customAssignment: writeIn?.label });
   };
   const placeUnitOutside = (unitId: string, side: BuildingSide) => {
     if (commandDisabled) return;
@@ -391,22 +412,28 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     if (!onSceneUnits.includes(unitId)) return setNotice("Only an incident unit can be placed on a building side.");
     openAssignmentEditor(unitId, { floor: "", side, status: "On scene" });
   };
+  const selectFloor = (level: string, unitId = selectedUnit) => {
+    setSelectedLevel(level);
+    if (unitId && !commandDisabled) openAssignmentEditor(unitId, { status: "On scene", floor: level, side: "" });
+  };
   const dropUnitOnFloor = (event: DragEvent<HTMLElement>, level: string) => {
     event.preventDefault();
     const unitId = event.dataTransfer.getData("text/plain");
-    if (!onSceneUnits.includes(unitId)) return setNotice("Only an on-scene incident unit can be dropped onto the building.");
-    setSelectedLevel(level);
-    openAssignmentEditor(unitId, { status: "On scene", floor: level, side: "" });
+    if (commandDisabled || !onSceneUnits.includes(unitId)) return;
+    selectFloor(level, unitId);
   };
   const dropUnitOnSide = (event: DragEvent<HTMLElement>, side: BuildingSide) => {
     event.preventDefault();
     placeUnitOutside(event.dataTransfer.getData("text/plain"), side);
   };
-  const dropUnitInRehab = (event: DragEvent<HTMLElement>) => {
-    event.preventDefault();
-    const unitId = event.dataTransfer.getData("text/plain");
+  const placeInRehab = (unitId: string) => {
+    if (commandDisabled) return;
     if (!onSceneUnits.includes(unitId)) return setNotice("Only an on-scene incident unit can be assigned to rehab.");
     openAssignmentEditor(unitId, { assignment: "Rehab", status: "Rehab", floor: "", side: "" });
+  };
+  const dropUnitInRehab = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    placeInRehab(event.dataTransfer.getData("text/plain"));
   };
   const startUnitDrag = (event: DragEvent<HTMLElement>, unitId: string) => {
     if (commandDisabled) return event.preventDefault();
@@ -450,11 +477,6 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     const current = searchStatus(level, phase);
     if (current === "not_started") void mutate({ action: "set-search", level, phase, status: "in_progress" });
     else if (current === "in_progress") setConfirm({ kind: "search", level, phase });
-  };
-  const cycleSupport = (resource: typeof supportResources[number]) => {
-    const current = state?.support[resource] ?? "not_reported";
-    const next = supportStatuses[(supportStatuses.indexOf(current) + 1) % supportStatuses.length];
-    void mutate({ action: "set-support", resource, status: next });
   };
   const toggleFullscreen = async () => {
     try {
@@ -548,19 +570,25 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   return <section ref={boardRef} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} ${styles.activeBoard}${state.mayday.active ? " mayday-active" : ""}${draft || !online || !readHealthy || editorConflict || radioDirty ? ` ${styles.recoveryBoard}` : ""}`}>
     <ConfirmDialog open={Boolean(confirm)} title={confirmCopy.title} description={confirmCopy.description} confirmLabel={confirmCopy.label} tone={confirmCopy.tone} busy={saving} onCancel={() => setConfirm(null)} onConfirm={() => void confirmAction()} />
 
-    {assignmentDraft && <div className="icb-editor-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAssignmentDraft(null); }}>
+    {assignmentDraft && assignmentDraft.scope === editorScope && data.canManage && <div className="icb-editor-backdrop" role="presentation" onKeyDown={event => { if (event.key === "Escape") closeAssignment(); }}>
       <section className={`icb-quick-editor ${styles.assignmentEditor}`} role="dialog" aria-modal="true" aria-labelledby="icb-assignment-title">
-        <header><div><small>UNIT ASSIGNMENT</small><strong id="icb-assignment-title">{assignmentDraft.unitId}</strong></div><button type="button" onClick={() => setAssignmentDraft(null)} aria-label="Close assignment editor">×</button></header>
+        <header><div><small>UNIT ASSIGNMENT</small><strong id="icb-assignment-title">{assignmentDraft.unitId}</strong></div><button type="button" onClick={closeAssignment} aria-label="Close assignment editor">×</button></header>
         <div className="icb-quick-editor-grid">
-          <label><span>Assignment</span><select value={assignmentDraft.assignment} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, assignment: event.target.value as AssignmentChoice } : current)}>{tacticalAssignments.map((assignment) => <option key={assignment}>{assignment}</option>)}<option value="write-in">Write in</option></select></label>
+          <label><span>Assignment</span><select value={assignmentDraft.assignment} onChange={(event) => {
+            const assignment = event.target.value as AssignmentChoice;
+            setAssignmentDraft(current => !current ? current : assignment === "Rehab"
+              ? { ...current, assignment, status: "Rehab", floor: "", side: "" }
+              : { ...current, assignment, status: current.status === "Rehab" ? "On scene" : current.status });
+          }}>{tacticalAssignments.map((assignment) => <option key={assignment}>{assignment}</option>)}<option value="write-in">Write in</option></select></label>
           {writeIn && <label className={styles.writeInAssignment}><span id="icb-write-in-label">Write-in assignment</span><input aria-labelledby="icb-write-in-label" value={assignmentDraft.customAssignment} maxLength={writeInAssignmentLimit} required aria-describedby={writeIn.error ? "icb-write-in-help" : undefined} onChange={event => setAssignmentDraft(current => current ? { ...current, customAssignment: event.target.value } : current)} />{writeIn.error && <small className={styles.editorHint} id="icb-write-in-help">{writeIn.error}</small>}</label>}
           <label><span>Status</span><select value={assignmentDraft.status} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, status: event.target.value as AssignmentDraft["status"] } : current)}>{["Responding", "Staged", "On scene", "Rehab", "Released"].map((status) => <option key={status}>{status}</option>)}</select></label>
           <label><span>Level</span><select value={assignmentDraft.floor} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, floor: event.target.value } : current)}><option value="">Outside / no level</option>{levels.map((level) => <option key={level}>{level}</option>)}</select></label>
           <label><span>Side</span><select value={assignmentDraft.side} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, side: event.target.value as AssignmentDraft["side"] } : current)}><option value="">Inside / no side</option>{["A", "B", "C", "D"].map((side) => <option key={side}>{side}</option>)}</select></label>
           <label><span>Crew count</span><input type="number" inputMode="numeric" min="1" max="20" value={assignmentDraft.crewStrength ?? ""} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, crewStrength: event.target.value ? Number(event.target.value) : null } : current)} placeholder="Not reported" /></label>
         </div>
-        <p>{assignmentDraft.assignment === "Primary Search" ? "Saving starts the primary search for this level if it has not started." : assignmentDraft.assignment === "Rehab" ? "Saving moves the unit into Rehab automatically." : "Review the assignment and location, then save."}</p>
-        <footer><button type="button" onClick={() => setAssignmentDraft(null)}>Cancel</button><button type="button" className="primary" disabled={commandDisabled || Boolean(writeIn?.error)} onClick={saveAssignment}>Save Assignment</button></footer>
+        {assignmentIssue && <p role="alert" className={styles.editorHint}>{assignmentIssue}</p>}
+        <p>{assignmentIssue ? "" : assignmentDraft.assignment === "Primary Search" ? "Saving starts the primary search for this level if it has not started." : assignmentDraft.assignment === "Rehab" ? "Saving moves the unit into Rehab automatically." : "Review the assignment and location, then save."}</p>
+        <footer><button type="button" onClick={closeAssignment}>Cancel</button><button type="button" className="primary" disabled={commandDisabled || Boolean(assignmentIssue || writeIn?.error)} onClick={saveAssignment}>Save Assignment</button></footer>
       </section>
     </div>}
 
@@ -651,7 +679,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           <header><span>COMMAND POSITIONS</span><small>{commandPositions.filter((position) => state.positions[position]).length} ROLES</small></header>
           <div className="icb-command-grid">
             <datalist id="icb-command-assignees">{onSceneUnits.map((unitId) => <option value={unitId} key={unitId}>On-scene unit</option>)}</datalist>
-            {commandPositions.map((position, index) => <label className={index === 0 ? "primary" : ""} key={`${position}:${state.positions[position]}`}><span>{position.toUpperCase()}</span><input list="icb-command-assignees" disabled={commandDisabled} defaultValue={commandAssigneeLabel(state.positions[position])} placeholder="Name or unit" onBlur={(event) => saveCommandPosition(position, event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>)}
+            {commandPositions.map((position, index) => <label className={index === 0 ? "primary" : ""} key={`${position}:${state.positions[position]}`}><span>{position.toUpperCase()}</span><input list="icb-command-assignees" disabled={commandDisabled} defaultValue={commandAssigneeLabel(state.positions[position])} placeholder="Name / unit" onBlur={(event) => saveCommandPosition(position, event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>)}
           </div>
         </section>
 
@@ -666,9 +694,12 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           <div className="icb-unit-cards">{onSceneUnits.map((unitId, index) => {
             const unit = state.units[unitId];
             const draggable = !commandDisabled;
-            return <button key={unitId} draggable={draggable} title={draggable ? "Drag to a floor or an outside side" : undefined} style={{ "--unit-color": ["#d9932f", "#32a975", "#28a9d1"][index % 3] } as CSSProperties} className={selectedUnit === unitId ? "selected" : ""} onDragStart={(event) => startUnitDrag(event, unitId)} onClick={() => setSelectedUnit(unitId)}><strong>{unitId}</strong><span>{unit?.status || "Responding"}</span><i /></button>;
+            return <button key={unitId} draggable={draggable} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} title={draggable ? "Tap to select, or drag to a floor, side or Rehab" : undefined} style={{ "--unit-color": ["#d9932f", "#32a975", "#28a9d1"][index % 3] } as CSSProperties} className={selectedUnit === unitId ? "selected" : ""} onDragStart={(event) => startUnitDrag(event, unitId)} onClick={() => toggleUnit(unitId)}><strong>{unitId}</strong><span>{unit?.status || "Responding"}</span><i /></button>;
           })}</div>
-          <div className="icb-stage-strip"><span>DRAG A UNIT TO A FLOOR OR OUTSIDE SIDE. ON TOUCH, SELECT A UNIT AND TAP A SIDE.</span>{stagedUnits.map((unitId) => <button type="button" key={unitId} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} onClick={() => setSelectedUnit(unitId)} draggable={!commandDisabled} onDragStart={(event) => startUnitDrag(event, unitId)}>{unitId}</button>)}{stagedUnits.length === 0 && <small>Select a unit card above</small>}</div>
+          <div className="icb-stage-strip">
+            <span>{selectedUnit ? `${selectedUnit} selected. Tap a floor, side or Rehab.` : "Tap a unit to place it, or drag it to the building."}</span>
+            {stagedUnits.map((unitId) => <button type="button" key={unitId} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} onClick={() => toggleUnit(unitId)} draggable={!commandDisabled} onDragStart={(event) => startUnitDrag(event, unitId)}>{unitId}</button>)}
+          </div>
           </>}
         </section>
 
@@ -677,7 +708,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           {assignmentsExpanded && <div className="icb-assignment-list">{onSceneUnits.map((unitId) => {
             const unit = state.units[unitId];
             const confirmed = state.par.confirmations[unitId];
-            return <article key={unitId} className={selectedUnit === unitId ? "selected" : ""} onClick={() => setSelectedUnit(unitId)}>
+            return <article key={unitId} className={selectedUnit === unitId ? "selected" : ""} onClick={() => toggleUnit(unitId)}>
               <div><strong>{unitId}</strong><small>{unit ? `${unit.floor || (unit.side ? "Outside" : "No level")} · ${unit.side ? `Side ${unit.side}` : "No side"}` : "Not assigned"}</small></div>
               <button type="button" className="icb-edit-assignment" disabled={commandDisabled} onClick={(event) => { event.stopPropagation(); openAssignmentEditor(unitId); }}>{unit?.assignment || "Assign unit"}</button>
               <button className={confirmed ? "confirmed" : ""} disabled={criticalDisabled || Boolean(confirmed)} onClick={(event) => { event.stopPropagation(); void mutate({ action: "confirm-par-unit", unitId }); }}>{confirmed ? "PAR ✓" : "PAR"}</button>
@@ -698,7 +729,17 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           </header>
 
           {retainedLevels.length > 0 && <p className={styles.retainedLevels} role="status">Recorded crews, hazards or search results keep {retainedLevels.join(", ")} visible despite the current building profile. Review these levels before clearing any record.</p>}
-          <nav className="icb-floor-tabs" aria-label="Building floors">{levels.map((level) => <button key={level} className={activeLevel === level ? "active" : ""} onClick={() => setSelectedLevel(level)}>{level}</button>)}</nav>
+          {data.canManage && <div className={styles.placement}>
+            <select aria-label="Unit to place" value={selectedUnit} disabled={commandDisabled} onChange={event => setSelectedUnit(event.target.value)}>
+              <option value="">Select unit</option>
+              {onSceneUnits.map(id => <option key={id}>{id}</option>)}
+            </select>
+            <button type="button" disabled={!selectedUnit || commandDisabled} onClick={() => openAssignmentEditor(selectedUnit)}>Edit</button>
+            <button type="button" disabled={!selectedUnit || commandDisabled} onClick={() => placeInRehab(selectedUnit)}>Rehab</button>
+            <button type="button" disabled={!selectedUnit} onClick={() => setSelectedUnit("")}>Deselect</button>
+            <small role="status">{selectedUnit ? `${selectedUnit} selected. Tap a floor or outside side, then review and save.` : "Select a unit to place it. Tap a floor to view it."}</small>
+          </div>}
+          <nav className="icb-floor-tabs" aria-label="Building floors">{levels.map((level) => <button type="button" key={level} aria-pressed={activeLevel === level} className={activeLevel === level ? "active" : ""} onClick={() => selectFloor(level)}>{level}</button>)}</nav>
 
           {hazardEditorOpen && <form className="icb-hazard-editor" onSubmit={(event) => { event.preventDefault(); if (!hazardDraft.label.trim()) return setNotice("Select or type a hazard."); setHazardEditorOpen(false); void mutate({ action: "add-hazard", ...hazardDraft }); }}>
             <label><span>HAZARD</span><input autoFocus list="icb-hazard-options" value={hazardDraft.label} onChange={(event) => setHazardDraft((current) => ({ ...current, label: event.target.value }))} placeholder="Select or type a hazard" /><datalist id="icb-hazard-options">{hazardOptions.map((hazard) => <option key={hazard}>{hazard}</option>)}</datalist></label>
@@ -712,7 +753,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             <div className="icb-building-stack" aria-label="Selectable stacked building floors">
               {levels.map((level, index) => {
                 const floorUnits = unitsAtLevel(level);
-                return <div role="button" tabIndex={0} aria-pressed={activeLevel === level} aria-disabled={commandDisabled} key={level} className={`icb-building-floor${activeLevel === level ? " active" : ""}`} style={{ "--floor-order": index } as CSSProperties} onDragOver={(event) => { if (!commandDisabled) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } }} onDrop={(event) => dropUnitOnFloor(event, level)} onClick={() => setSelectedLevel(level)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedLevel(level); } }}>
+                return <div role="button" tabIndex={0} aria-pressed={activeLevel === level} key={level} className={`icb-building-floor${activeLevel === level ? " active" : ""}`} style={{ "--floor-order": index } as CSSProperties} onDragOver={(event) => { if (!commandDisabled) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } }} onDrop={(event) => dropUnitOnFloor(event, level)} onClick={() => selectFloor(level)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectFloor(level); } }}>
                   <span>LEVEL {levels.length - index}</span>
                   <strong>{level}</strong>
                   <div>{floorUnits.length ? floorUnits.map(([unitId, unit]) => <span role="button" tabIndex={0} draggable={!commandDisabled} className="icb-floor-unit" key={unitId} title={`${unit.assignment} · Side ${unit.side || "unassigned"} · drag or tap to reassign`} onDragStart={(event) => startUnitDrag(event, unitId)} onClick={(event) => { event.stopPropagation(); openAssignmentEditor(unitId); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); openAssignmentEditor(unitId); } }}>{unitId}<small>{unit.side || "—"}</small></span>) : <em>No crews assigned</em>}{state.hazards.filter((hazard) => hazard.floor === level && !hazard.side).map((hazard) => <span role="button" tabIndex={0} className={`icb-hazard-chip ${hazard.status}`} key={hazard.id} title={`${hazard.label} · ${hazard.status}${hazard.mitigationNote ? ` · ${hazard.mitigationNote}` : ""} · updated ${formatTime(hazard.updatedAt)}`} onClick={(event) => { event.stopPropagation(); openHazardStatusEditor(hazard); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); openHazardStatusEditor(hazard); } }}>{hazard.status === "active" ? "⚠" : hazard.status === "mitigated" ? "◐" : "✓"} {hazard.label}</span>)}</div>
@@ -722,7 +763,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             {outsideSide("D")}
             {outsideSide("A")}
           </div>
-          <div className="icb-building-instruction"><span>SELECTED TACTICAL LEVEL</span><strong>{activeLevel}</strong><small>{selectedUnit ? `${selectedUnit} selected · Tap A, B, C, or D to assign outside` : "Drag a unit to an outside side, or select a unit and tap the side"}</small></div>
+          <div className="icb-building-instruction"><span>SELECTED TACTICAL LEVEL</span><strong>{activeLevel}</strong></div>
         </section>
 
         <div className="icb-lower-center">
@@ -763,20 +804,27 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           <div className="icb-search-head"><span>LEVEL</span>{searchPhases.map((phase) => <span key={phase}>{phase.toUpperCase()}</span>)}</div>
           <div className="icb-search-grid">{levels.map((level) => <div className="icb-search-row" key={level}><strong>{level}</strong>{searchPhases.map((phase) => {
             const status = searchStatus(level, phase);
-            return <button key={phase} className={status} disabled={criticalDisabled || status === "confirmed"} onClick={() => changeSearch(level, phase)}><i />{status === "not_started" ? "—" : status === "in_progress" ? "ACTIVE" : "CLEAR"}</button>;
+            return <button key={phase} aria-label={`${level} ${phase} search, ${status.replaceAll("_", " ")}`} className={status} disabled={criticalDisabled || status === "confirmed"} onClick={() => changeSearch(level, phase)}><i />{status === "not_started" ? "—" : status === "in_progress" ? "ACTIVE" : "CLEAR"}</button>;
           })}</div>)}</div>
           <div className="icb-search-key"><span><i className="active" /> ACTIVE</span><span><i className="clear" /> CLEAR</span></div>
         </section>
 
         <section className="icb-dark-panel icb-rehab-list" onDragOver={(event) => { if (!commandDisabled) event.preventDefault(); }} onDrop={dropUnitInRehab}>
           <header><span>UNITS IN REHAB</span><small>{state.rehab.unitIds.length}</small></header>
-          <div>{state.rehab.unitIds.length ? state.rehab.unitIds.map((unitId) => <article key={unitId}><strong>{unitId}</strong><span>{state.rehab.assignmentNote || employeeName(state.rehab.chiefEmployeeId)}</span></article>) : <p>Drag a unit here to assign it to rehab</p>}</div>
+          <div>{selectedUnit && <button className={styles.rehabAction} type="button" disabled={commandDisabled} onClick={() => placeInRehab(selectedUnit)}>Move {selectedUnit} to Rehab</button>}
+          {state.rehab.unitIds.length ? state.rehab.unitIds.map((unitId) => <article key={unitId}><button type="button" className={styles.rehabAction} disabled={commandDisabled || !onSceneUnits.includes(unitId)} onClick={() => openAssignmentEditor(unitId)}>{unitId}</button><span>{state.rehab.assignmentNote || employeeName(state.rehab.chiefEmployeeId)}</span></article>) : <p>{data.canManage ? "Select a unit and tap Rehab, or drag it here." : "No units in Rehab"}</p>}</div>
         </section>
 
         <section className="icb-dark-panel icb-utilities">
           <header><span>UTILITIES &amp; SUPPORT</span><small>RESOURCE STATUS</small></header>
-          <div className="icb-utility-head"><span>RESOURCE</span><span>NEEDED</span><span>CALLED</span><span>EN ROUTE</span><span>ON SCENE</span></div>
-          {supportResources.map((resource) => <button key={resource} disabled={commandDisabled} onClick={() => cycleSupport(resource)}><strong>{resource}</strong>{(["needed", "called", "en_route", "on_scene"] as const).map((status) => <i className={state.support[resource] === status ? "active" : ""} key={status} />)}</button>)}
+          <small className={styles.resourceHint}>Select a status to record it.</small>
+          {supportResources.map(resource => <label key={resource} className={styles.resource}>
+            <strong>{resource}</strong>
+            <select aria-label={`${resource} status`} disabled={commandDisabled} value={state.support[resource] ?? "not_reported"}
+              onChange={event => void mutate({ action: "set-support", resource, status: event.target.value as typeof supportStatuses[number] })}>
+              {supportStatuses.map(status => <option key={status} value={status}>{sentence(status)}</option>)}
+            </select>
+          </label>)}
         </section>
       </aside>
     </div>
