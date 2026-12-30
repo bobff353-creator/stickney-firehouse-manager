@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from 'react';
 /* eslint-disable @next/next/no-img-element -- private profile photos use the verified browser session. */
 import { departmentToday } from './employment-status';
-import { defaultRecognitionTiming, recognitionMinutes, recognitionSeconds, boardSlides, greetingName, greetingDates, displayGreetings, type GreetingEmployee, validateBoardConfiguration, type Recognition, type BoardConfiguration, type SavedBoardConfiguration } from './board-configuration';
+import { defaultAnnouncementTiming, repeatMinutes, defaultRecognitionTiming, recognitionMinutes, recognitionSeconds, boardSlides, greetingName, greetingDates, displayGreetings, type GreetingEmployee, validateBoardConfiguration, type Recognition, type BoardConfiguration, type SavedBoardConfiguration } from './board-configuration';
 import styles from './board-manager.module.css';
 
 function localInput(value: string) {
@@ -18,7 +18,7 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
   onTvPreview:(p:Program|null)=>void; units:string[]; sources:string[];
   alertSeconds: number; stationBoard: boolean;
   canManageRespondDevices?: boolean;
-  onClose: () => void; onPreview: (config: BoardConfiguration | null, startWithRecognition?: boolean) => void; previewing: boolean;
+  onClose: () => void; onPreview: (config: BoardConfiguration | null, startWithRecognition?: boolean, startWithAnnouncement?: boolean) => void; previewing: boolean;
   onPublished: (saved: SavedBoardConfiguration) => void; onContent: (kind: 'links' | 'classes' | 'notes') => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -78,7 +78,7 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Reload failed. Your draft is kept.'); } finally { setBusy(false); }
   }
   function preview() {
-    try { const valid = validateBoardConfiguration(draft); setReviewed(true); onPreview(forDisplay(valid), tab === 'recognition' && !!valid.recognitionPerPage); }
+    try { const valid = validateBoardConfiguration(draft); setReviewed(true); onPreview(forDisplay(valid), tab === 'recognition' && !!valid.recognitionPerPage, tab === 'announcement' && !!valid.announcement.fullPage); }
     catch (error) { setMessage((error as Error).message); }
   }
   async function publish() {
@@ -97,6 +97,10 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
   }
   const greetings = draft?.recognition ?? [];
   const timing = draft?.recognitionTiming;
+  const fullPage = draft?.announcement.fullPage;
+  function setFullPage(value?: typeof defaultAnnouncementTiming) {
+    if (draft) change({...draft,announcement:{...draft.announcement,fullPage:value}});
+  }
   function updateGreeting(index: number, changes: Partial<Recognition>) {
     if (draft) change({...draft, recognition: greetings.map((row,i) => i === index ? {...row,approved:false,...changes} : row)});
   }
@@ -111,7 +115,7 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
       <nav aria-label="Board setup">{stationBoard&&<button aria-pressed={tab==='screens'} disabled={dirty||busy} onClick={()=>setTab('screens')}>Screens</button>}<button disabled={editing} aria-pressed={tab === 'layout'} onClick={() => setTab('layout')}>1. Layout & rotation</button><button disabled={editing} aria-pressed={tab === 'announcement'} onClick={() => setTab('announcement')}>2. Announcement</button>{stationBoard && <button disabled={editing} aria-pressed={tab === 'recognition'} onClick={() => setTab('recognition')}>Recognition</button>}<button disabled={editing} aria-pressed={tab === 'content'} onClick={() => setTab('content')}>Content & device setup</button></nav>
       <div className={styles.body}>
         {tab==='screens'&&<TvStudio preview={p=>{onTvPreview(p);onPreview(saved?.configuration??draft);}} editing={setEditing} units={units} sources={sources}/>}
-        {tab!=='screens'&&<p className={styles.protected}>Always protected: active calls, staffing, officer in charge, apparatus status, road closures and delayed-data warnings. Shared boards open Respond for {alertSeconds} seconds. Paired TVs use their own timing except for fixed Recognition intervals.</p>}
+        {tab!=='screens'&&<p className={styles.protected}>Always protected: active calls, staffing, officer in charge, apparatus status, road closures and delayed-data warnings. Shared boards open Respond for {alertSeconds} seconds. Paired TVs use their own timing except for fixed Recognition and announcement intervals.</p>}
         {draft && <fieldset disabled={busy}>
           {tab === 'layout' && <section><label>Station display template<select value={draft.template || 'standard'} onChange={event => change({ ...draft, template: event.target.value as 'standard' | 'readiness' })}><option value='standard'>Station briefing</option><option value='readiness'>Operations readiness</option></select></label><p>Operations readiness replaces the equipment rotation with saved asset, work-order and stock attention counts. Active call alerts and required checks stay visible.</p>{stationBoard && <p>The station strip shows up to six upcoming classes per school, two per page. Crew, duties, notices and scheduled events stay on the board. Access requires the individual View Live Operations Board permission. Respond access is separate.</p>}<h2>What plays on the information panel?</h2><p><strong>Show for</strong> sets how long each page stays on screen. Changing slides uses saved data. Update times below are Chicago time.</p>
             <ol className={styles.slides}>{draft.slides.map((slide, index) => { const label = boardSlides.find(item => item.id === slide.id)!.label; return <li key={slide.id}>
@@ -124,6 +128,33 @@ export default function BoardManager({ onTvPreview, units, sources, alertSeconds
           </section>}
           {tab === 'announcement' && <section><h2>A short notice for every Live Ops board</h2><p>For routine department information, not dispatch. This does not send push notifications, invitations, or mark anything acknowledged.</p>
             <label><input type="checkbox" checked={draft.announcement.enabled} onChange={event => change({ ...draft, announcement: { ...draft.announcement, enabled: event.target.checked } })}/> Show this announcement</label>
+            {stationBoard && <div className={styles.greeting}>
+              <div className={styles.greetingFields}>
+                <label>Announcement display
+                  <select value={fullPage?'full':'banner'} onChange={event=>setFullPage(event.target.value==='full'?defaultAnnouncementTiming:undefined)}>
+                    <option value="banner">Banner and Notices</option>
+                    <option value="full">Full page</option>
+                  </select>
+                </label>
+                {fullPage && <>
+                  <label>How often
+                    <select value={fullPage.minutes} onChange={event=>setFullPage({...fullPage,minutes:Number(event.target.value)})}>
+                      {repeatMinutes.map(n=><option key={n} value={n}>Every {n} {n===1?'minute':'minutes'}</option>)}
+                    </select>
+                  </label>
+                  <label>Seconds per page
+                    <input type="number" min={5} max={60} step={1} value={fullPage.seconds || ''}
+                      onChange={event=>setFullPage({...fullPage,seconds:Number(event.target.value)})}/>
+                  </label>
+                </>}
+              </div>
+              {fullPage && <>
+                <p>Each page shows for 5–60 seconds during the dates below. Calls and urgent alerts take priority. If the schedule is full, the announcement joins the regular rotation.</p>
+                <button type="button" onClick={()=>setFullPage(defaultAnnouncementTiming)}>
+                  Use defaults · {defaultAnnouncementTiming.seconds} seconds every {defaultAnnouncementTiming.minutes} minutes
+                </button>
+              </>}
+            </div>}
             <label>Headline<input maxLength={80} value={draft.announcement.title} onChange={event => change({ ...draft, announcement: { ...draft.announcement, title: event.target.value } })}/></label>
             <label>Brief message<textarea maxLength={240} rows={3} value={draft.announcement.body} onChange={event => change({ ...draft, announcement: { ...draft.announcement, body: event.target.value } })}/><small>{draft.announcement.body.length}/240 characters</small></label>
             <div className={styles.dates}><label>Start (blank = now)<input type="datetime-local" value={localInput(draft.announcement.startsAt)} onChange={event => change({ ...draft, announcement: { ...draft.announcement, startsAt: isoInput(event.target.value) } })}/></label><label>End (required when enabled)<input type="datetime-local" value={localInput(draft.announcement.endsAt)} onChange={event => change({ ...draft, announcement: { ...draft.announcement, endsAt: isoInput(event.target.value) } })}/></label></div>

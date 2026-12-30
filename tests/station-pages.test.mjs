@@ -124,3 +124,38 @@ test('Recognition preview starts immediately, custom slots preserve other slides
   assert.equal(stationPageAt(legacy,50000),2);
   assert.equal(stationPageAt(legacy,50000,undefined,50000),1);
 });
+
+test('full announcements stagger, preserve Recognition and keep footer time independent',()=>{
+  const config={...defaultBoardConfiguration(),recognitionTiming:defaultRecognitionTiming};
+  const slides=stationSlides(config,{recognition:2,notices:1,briefing:1},18,[15],[
+    {minutes:5,seconds:12,pages:1},{minutes:10,seconds:8,pages:2}
+  ]);
+  const index=ms=>stationPageAt(slides,ms,5);
+  for(const base of [0,600000,3600000,Date.parse('2027-01-01T12:00:00Z')]){
+    assert.equal(index(base),1);
+    assert.equal(index(base+11999),1);
+    assert.equal(index(base+12000),2);
+    assert.equal(index(base+20000),3);
+    assert.notEqual(slides[index(base+28000)].id,'announcements');
+    assert.equal(slides[index(base+30000)].id,'recognition');
+    assert.equal(index(base+41999),index(base+30000));
+    const ordinary=slides.filter(s=>s.id!=='announcements'&&s.id!=='recognition');
+    // Each ten minutes has 40 seconds of announcements and 24 of Recognition.
+    const ordinaryTime=base/600000*536000;
+    assert.equal(slides[index(base+42000)],ordinary[currentStationPage(ordinary,ordinaryTime+2000)]);
+    if(base===0){
+      assert.equal(index(54999),0);
+      assert.equal(slides[index(55000)].id,'briefing');
+    }
+    assert.equal(index(base+300000),1);
+    assert.notEqual(slides[index(base+312000)].id,'announcements');
+    assert.notEqual(index(base+330000),index(base+30000));
+  }
+});
+test('a timed notice alone has no second appearance in the regular rotation',()=>{
+  const slides=stationSlides(defaultBoardConfiguration(),{notices:1},12,[],[{minutes:5,seconds:12,pages:1}]);
+  const appearances=Array.from({length:600},(_,i)=>slides[stationPageAt(slides,i*1000)].id);
+  assert.equal(appearances.filter(id=>id==='announcements').length,24);
+  assert.notEqual(appearances[299],'announcements');
+  assert.equal(appearances[300],'announcements');
+});

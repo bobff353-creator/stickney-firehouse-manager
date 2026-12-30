@@ -93,7 +93,9 @@ function validateRecognition(items: Recognition[]) {
   });
 }
 export const recognitionSeconds = [5, 8, 10, 12, 15, 20, 25, 30];
-export const recognitionMinutes = [1, 2, 3, 5, 10, 15, 20, 30, 60];
+export const repeatMinutes = [1, 2, 3, 5, 10, 15, 20, 30, 60];
+export const recognitionMinutes = repeatMinutes;
+export const defaultAnnouncementTiming = {seconds: 12, minutes: 5};
 export const defaultRecognitionTiming = {seconds: 12, minutes: 5};
 
 export type BoardConfiguration = {
@@ -104,7 +106,7 @@ export type BoardConfiguration = {
   template?: "standard" | "readiness";
   slides: Array<{ id: BoardSlideId; enabled: boolean; seconds: number }>;
   closeCalls: 'auto' | '3';
-  announcement: { title: string; body: string; startsAt: string; endsAt: string; enabled: boolean };
+  announcement: { fullPage?: {seconds:number; minutes:number}; title: string; body: string; startsAt: string; endsAt: string; enabled: boolean };
 };
 export type GreetingEmployee = { id:string; name:string; birthday:string|null; startDate:string|null; photoVersion:string|null };
 export function greetingName(name:string) {
@@ -161,6 +163,10 @@ export function validateBoardConfiguration(input: unknown): BoardConfiguration {
   for (const date of [a.startsAt, a.endsAt]) if (typeof date !== 'string' || (date && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(date) || !Number.isFinite(Date.parse(date))))) throw Error('Choose valid announcement dates.');
   if (a.enabled && (!a.title.trim() || !a.body.trim() || !a.endsAt)) throw Error('An enabled announcement needs a headline, message, and end time.');
   if (a.startsAt && a.endsAt && Date.parse(a.endsAt) <= Date.parse(a.startsAt)) throw Error('The announcement must end after it starts.');
+  const full = a.fullPage;
+  if (full !== undefined && (!full || !Number.isInteger(full.seconds) || full.seconds < 5 || full.seconds > 60 ||
+      !repeatMinutes.includes(full.minutes) || full.seconds >= full.minutes*60))
+    throw Error('Choose 5–60 whole seconds and a repeat interval longer than the page time.');
   const { recognitionPerPage } = value;
   if (recognitionPerPage !== undefined && recognitionPerPage !== 2 && recognitionPerPage !== 3)
     throw Error('Choose two or three greetings per full page.');
@@ -174,7 +180,7 @@ export function validateBoardConfiguration(input: unknown): BoardConfiguration {
     throw Error('Approve automatic greetings for the station before previewing.');
   return { ...(recognitionPerPage ? {recognitionPerPage} : {}),
     ...(timing ? {recognitionTiming:{seconds:timing.seconds,minutes:timing.minutes}} : {}),
-    ...(auto ? {automatic:{birthday:auto.birthday,service:auto.service,photos:auto.photos,approved:true}} : {}), ...(value.recognition !== undefined ? { recognition: validateRecognition(value.recognition) } : {}), ...(value.template ? { template: value.template } : {}), slides, closeCalls: value.closeCalls, announcement: { title: a.title.trim(), body: a.body.trim(), startsAt: a.startsAt, endsAt: a.endsAt, enabled: a.enabled } };
+    ...(auto ? {automatic:{birthday:auto.birthday,service:auto.service,photos:auto.photos,approved:true}} : {}), ...(value.recognition !== undefined ? { recognition: validateRecognition(value.recognition) } : {}), ...(value.template ? { template: value.template } : {}), slides, closeCalls: value.closeCalls, announcement: { ...(full ? {fullPage:{seconds:full.seconds,minutes:full.minutes}} : {}), title: a.title.trim(), body: a.body.trim(), startsAt: a.startsAt, endsAt: a.endsAt, enabled: a.enabled } };
 }
 export function boardSlideAt(now: number, config: BoardConfiguration): BoardSlideId {
   const enabled = config.slides.filter(slide => slide.enabled);

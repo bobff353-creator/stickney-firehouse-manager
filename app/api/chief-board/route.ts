@@ -7,15 +7,19 @@ import { readBoardLinks } from '../../board-links-store';
 import { boardLinksSignal } from '../../board-links';
 import { displayBoardConfiguration } from '../../board-configuration-store';
 
-function noticeDisplay(mode: unknown, seconds: unknown) {
+function noticeDisplay(mode: unknown, seconds: unknown, repeat?: unknown) {
   const placement = mode ?? 'footer';
   const duration = Number(seconds ?? 10);
   if ((placement !== 'footer' && placement !== 'full') || !Number.isInteger(duration) || duration < 5 || duration > 60) return null;
-  return {placement,seconds:duration};
+  if (repeat == null || repeat === '') return {placement,seconds:duration};
+  if (typeof repeat !== 'string' && typeof repeat !== 'number') return null;
+  const minutes=Number(repeat);
+  if (placement !== 'full' || ![1,2,3,5,10,15,20,30,60].includes(minutes) || minutes*60<=duration) return null;
+  return {placement,seconds:duration,repeatMinutes:minutes};
 }
 function saveNoticeDisplay(db: Awaited<ReturnType<typeof ensureDatabase>>, id: string, display: NonNullable<ReturnType<typeof noticeDisplay>>) {
   return db.prepare("INSERT INTO system_meta(key,value,updated_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP")
-    .bind('chief-notice:'+id,display.placement+':'+display.seconds);
+    .bind('chief-notice:'+id,display.placement+':'+display.seconds+(display.repeatMinutes?':'+display.repeatMinutes:''));
 }
 
 const allowedTypes = new Set([
@@ -198,8 +202,8 @@ export async function GET(request: Request) {
       const stored=await db.prepare("SELECT key,value FROM system_meta WHERE key IN ("+keys.map(()=>"?").join(",")+")")
         .bind(...keys).all<{key:string;value:string}>();
       for (const {key,value} of stored.results) {
-        const [mode,seconds]=value.split(':');
-        settings.set(key,noticeDisplay(mode,seconds));
+        const [mode,seconds,minutes]=value.split(':');
+        settings.set(key,noticeDisplay(mode,seconds,minutes));
       }
     }
     const rows = {results: [...events.results, ...notes.results]};
@@ -231,8 +235,8 @@ export async function POST(request: Request) {
     if (!await isAdmin(request, db)) return Response.json({ error: "Administrator privileges are required." }, { status: 403 });
     const form = await request.formData();
     const itemType = form.get("itemType") === "event" ? "event" : "note";
-    const display = itemType === "note" ? noticeDisplay(form.get("placement"),form.get("seconds")) : null;
-    if (itemType === "note" && !display) return Response.json({error:"Choose a banner and 5 to 60 whole seconds."},{status:400});
+    const display = itemType === "note" ? noticeDisplay(form.get("placement"),form.get("seconds"),form.get('repeatMinutes')) : null;
+    if (itemType === "note" && !display) return Response.json({error:"Choose a display, 5–60 whole seconds and a valid repeat interval longer than the page time."},{status:400});
     const title = String(form.get("title") ?? "").trim();
     const detail = String(form.get("body") ?? "").trim();
     if (!title || !detail) return Response.json({ error: "A title and message are required." }, { status: 400 });
@@ -313,9 +317,9 @@ export async function PATCH(request: Request) {
   try {
     const db = await ensureDatabase();
     if (!await isAdmin(request, db)) return Response.json({ error: "Administrator privileges are required." }, { status: 403 });
-    const payload = await request.json() as { id?: string; title?: string; body?: string; expiresAt?: string; officerId?: string; placement?: string; seconds?: number };
-    const display = noticeDisplay(payload.placement,payload.seconds);
-    if (!display) return Response.json({error:"Choose a banner and 5 to 60 whole seconds."},{status:400});
+    const payload = await request.json() as { id?: string; title?: string; body?: string; expiresAt?: string; officerId?: string; placement?: string; seconds?: number; repeatMinutes?: number };
+    const display = noticeDisplay(payload.placement,payload.seconds,payload.repeatMinutes);
+    if (!display) return Response.json({error:"Choose a display, 5–60 whole seconds and a valid repeat interval longer than the page time."},{status:400});
     const id = String(payload.id ?? "").trim();
     const title = String(payload.title ?? "").trim();
     const detail = String(payload.body ?? "").trim();

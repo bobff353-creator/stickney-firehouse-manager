@@ -186,3 +186,22 @@ test('fixed timing is optional, validated and saved without changing photos or g
     assert.deepEqual((await store.readBoardConfiguration(h.db)).configuration,base);
   } finally {await h.close();}
 });
+
+test('full-page department announcements keep their own schedule and respect the publication window',async()=>{
+  const h=await harness();
+  try {
+    const config=draft();
+    const announcement={enabled:true,title:'Fixture',body:'Sample',startsAt:'2027-01-01T10:00:00Z',endsAt:'2027-01-02T10:00:00Z'};
+    const put=fullPage=>h.request('PUT',{revision:'',configuration:{...config,announcement:{...announcement,fullPage}}});
+    for(const bad of [null,{}, {seconds:12,minutes:0},{seconds:4,minutes:5},{seconds:12,minutes:'5'},{seconds:60,minutes:1},{seconds:61,minutes:5}])
+      assert.equal((await put(bad)).status,400);
+    assert.equal(h.stats.writes,0);
+    assert.equal((await put(model.defaultAnnouncementTiming)).status,200);
+    const saved=await store.readBoardConfiguration(h.db);
+    assert.deepEqual(saved.configuration.announcement,{...announcement,fullPage:{seconds:12,minutes:5}});
+    assert.equal(model.announcementIsActive(saved.configuration,Date.parse(announcement.startsAt)-1),false);
+    assert.equal(model.announcementIsActive(saved.configuration,Date.parse(announcement.startsAt)),true);
+    assert.equal(model.announcementIsActive(saved.configuration,Date.parse(announcement.endsAt)),false);
+    assert.equal(saved.previous.announcement.fullPage,undefined);
+  }finally{await h.close();}
+});

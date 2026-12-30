@@ -1,9 +1,9 @@
 import type { DepartmentScheduleWindowItem } from './department-schedule';
 import type { BoardConfiguration, BoardSlideId } from './board-configuration';
 
-export type StationSlide = { id: BoardSlideId | 'recognition' | 'notices' | 'schedule' | 'messages' | 'radar' | 'gaps' | 'briefing'; page: number; pages: number; duration: number };
+export type StationSlide = { id: BoardSlideId | 'announcements' | 'recognition' | 'notices' | 'schedule' | 'messages' | 'radar' | 'gaps' | 'briefing'; page: number; pages: number; duration: number; repeatMinutes?:number };
 
-export function stationSlides(config: BoardConfiguration, counts: Partial<Record<StationSlide['id'], number>>, seconds=12, noticeSeconds:Array<number|undefined>=[]) {
+export function stationSlides(config: BoardConfiguration, counts: Partial<Record<StationSlide['id'], number>>, seconds=12, noticeSeconds:Array<number|undefined>=[], announcements: Array<{minutes:number;seconds:number;pages:number}>=[]) {
   const result: StationSlide[] = [];
   function add(id:StationSlide['id'], pages:number, seconds:number) {
     for (let page=0; page<pages; page++) result.push({id,page,pages,duration:seconds*1000});
@@ -13,6 +13,10 @@ export function stationSlides(config: BoardConfiguration, counts: Partial<Record
   for(let page=0;page<notices;page++){
     const duration=noticeSeconds[page]??seconds;
     result.push({id:'notices',page,pages:notices,duration:duration*1000});
+  }
+  for (const notice of announcements) {
+    for (let page=0; page<notice.pages; page++)
+      result.push({id:'announcements',page,pages:notice.pages,duration:notice.seconds*1000,repeatMinutes:notice.minutes});
   }
   add('recognition',counts.recognition??0,config.recognitionTiming?.seconds ?? seconds);
   add('briefing', counts.briefing??0, seconds);
@@ -24,13 +28,66 @@ export function stationSlides(config: BoardConfiguration, counts: Partial<Record
     add(slide.id,pages,slide.seconds);
   }
   add('schedule',counts.schedule ?? 0,seconds);
-  if(result.every(slide=>slide.id==='recognition'))add('notices',1,seconds);
+  if(result.every(slide=>slide.id==='recognition'||slide.id==='announcements'))add('notices',1,seconds);
   return result;
+}
+
+// All allowed repeat intervals divide an hour. Reserve Recognition first, then
+// find a consistent offset for each announcement, keeping its pages together.
+// A message that cannot fit stays in the ordinary rotation.
+function withAnnouncements(slides:StationSlide[],now:number,recognitionMinutes?:number) {
+  const hour=3600;
+  const slots=new Int32Array(hour).fill(-1);
+  const booked=new Set<number>();
+  const recognition=slides.findIndex(s=>s.id==='recognition');
+  if(recognition>=0 && recognitionMinutes){
+    const {pages,duration}=slides[recognition];
+    for(let i=0;i<pages;i++)booked.add(recognition+i);
+    for(let start=30;start<hour;start+=recognitionMinutes*60)
+      slots.fill(recognition,start,start+duration/1000);
+  }
+  let available=slots.reduce((sum,index)=>sum+Number(index<0),0);
+  for(const [i,slide] of slides.entries()){
+    if(slide.id!=='announcements'||slide.page!==0||!slide.repeatMinutes)continue;
+    const period=slide.repeatMinutes*60, seconds=slide.duration/1000;
+    const required=seconds*slide.pages;
+    const reserved=required*hour/period;
+    if(required>=period||reserved>=available)continue;
+    const busy=new Uint8Array(period);
+    for(let t=0;t<hour;t++)if(slots[t]>=0)busy[t%period]=1;
+    let run=0;
+    for(let t=0;t<period;t++){
+      run=busy[t]?0:run+1;
+      if(run!==required)continue;
+      available-=reserved;
+      for(let p=0;p<slide.pages;p++){
+        booked.add(i+p);
+        for(let start=t+1-required+p*seconds;start<hour;start+=period)
+          slots.fill(i+p,start,start+seconds);
+      }
+      break;
+    }
+  }
+  const second=Math.floor(now/1000)%hour;
+  const selected=slots[second];
+  if(selected>=0){
+    if(selected!==recognition)return selected;
+    const turn=Math.floor((now-30000)/(recognitionMinutes!*60000));
+    return recognition+turn%slides[recognition].pages;
+  }
+  // Advance normal content only for the seconds it actually owns.
+  let total=0,elapsed=0;
+  for(let t=0;t<hour;t++)if(slots[t]<0){total++;if(t<second)elapsed++;}
+  const ordinary=slides.filter((_,i)=>!booked.has(i));
+  const clock=(Math.floor(now/3600000)*total+elapsed)*1000+now%1000;
+  return slides.indexOf(ordinary[currentStationPage(ordinary,clock)]);
 }
 
 // Fixed Recognition slots use the same clock on all boards. Pause the ordinary
 // rotation during each slot so even long notices keep their allotted screen time.
 export function stationPageAt(slides:StationSlide[], now:number, minutes?:number, previewStart?:number) {
+  if (slides.some(s=>s.id==='announcements') && previewStart===undefined)
+    return withAnnouncements(slides,now,minutes);
   const first = slides.findIndex(s=>s.id==='recognition');
   if (first < 0) return currentStationPage(slides,now);
   const elapsed = previewStart === undefined ? undefined : Math.max(0,now-previewStart);

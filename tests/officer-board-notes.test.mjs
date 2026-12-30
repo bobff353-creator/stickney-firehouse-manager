@@ -94,3 +94,26 @@ test('events remain separate and legacy note edits preserve unattributed history
     assert.equal(sqlite.prepare("SELECT officer_employee_id FROM chief_board_items WHERE id='legacy'").get().officer_employee_id,null);
   } finally {sqlite.close();}
 });
+
+test('Chief Notes retain fixed intervals on create and edit, reject invalid timing and clear it on footer',async()=>{
+  const {sqlite,route,request,note}=fixture();
+  try{
+    const form=note();
+    form.set('placement','full');form.set('seconds','12');form.set('repeatMinutes','5');
+    assert.equal((await route.POST(request('POST',form))).status,200);
+    const read=async()=>(await (await route.GET(request('GET'))).json()).items[0];
+    const saved=await read();
+    assert.equal(saved.repeatMinutes,5);
+    const edit=change=>route.PATCH(request('PATCH',{id:saved.id,title:'Updated',body:'Test',officerId:'officer',...change}));
+    for(const repeatMinutes of [0,-1,1.5,4,61,{},true])
+      assert.equal((await edit({placement:'full',seconds:12,repeatMinutes})).status,400);
+    assert.equal((await edit({placement:'footer',seconds:12,repeatMinutes:5})).status,400);
+    assert.equal((await edit({})).status,200);
+    assert.equal((await read()).repeatMinutes,5);
+    assert.equal((await edit({placement:'full',seconds:20,repeatMinutes:10})).status,200);
+    assert.equal((await read()).repeatMinutes,10);
+    assert.equal((await read()).seconds,20);
+    assert.equal((await edit({placement:'footer',seconds:10})).status,200);
+    assert.equal((await read()).repeatMinutes,undefined);
+  }finally{sqlite.close();}
+});

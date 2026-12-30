@@ -7,7 +7,7 @@ import type { NewMember } from "./staffing-rotation";
 import styles from "./chief-board-panel.module.css";
 import type { BoardOfficer } from "./board-officers";
 import type { BoardLinksSignal } from './board-links';
-import type { BoardConfigurationSignal } from './board-configuration';
+import { defaultAnnouncementTiming, repeatMinutes, type BoardConfigurationSignal } from './board-configuration';
 import { synchronizedSlide } from './board-sync-clock';
 import { useOperationalUpdates } from './use-operational-updates';
 import { nextOperationalDeadline } from './operational-deadlines';
@@ -18,6 +18,7 @@ export type ChiefItem = {
   itemType: "note" | "event";
   placement?: "footer" | "full";
   seconds?: number;
+  repeatMinutes?: number;
   title: string;
   body: string;
   eventDate: string;
@@ -36,7 +37,7 @@ export type RiverGauge = {
   actionStage: number | null; minorStage: number | null; moderateStage: number | null; majorStage: number | null;
   inService: boolean; serviceMessage: string; sourceUrl: string; hydrographUrl: string; retrievedAt: string;
 };
-const emptyDraft = { id: "", placement: "footer" as "footer" | "full", seconds: "10", itemType: "note" as "note" | "event", officerId: "", officerName: "", title: "", body: "", startsAt: "", endsAt: "", expiresAt: "" };
+const emptyDraft = { id: "", placement: "footer" as "footer" | "full", seconds: "10", repeatMinutes: "", itemType: "note" as "note" | "event", officerId: "", officerName: "", title: "", body: "", startsAt: "", endsAt: "", expiresAt: "" };
 
 function dateTime(value: string) {
   return value ? new Date(value).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "";
@@ -171,7 +172,7 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
 
   function editMemo(memo: ChiefItem) {
     setWelcome(false);
-    setDraft({ id: memo.id, placement:memo.placement??'footer', seconds:String(memo.seconds??10), itemType: "note", officerId: memo.officerId ?? "", officerName: memo.officerName ?? "", title: memo.title, body: memo.body, startsAt: "", endsAt: "", expiresAt: localDateTimeInput(memo.expiresAt) });
+    setDraft({ id: memo.id, placement:memo.placement??'footer', seconds:String(memo.seconds??10), repeatMinutes:String(memo.repeatMinutes??''), itemType: "note", officerId: memo.officerId ?? "", officerName: memo.officerName ?? "", title: memo.title, body: memo.body, startsAt: "", endsAt: "", expiresAt: localDateTimeInput(memo.expiresAt) });
     setSelectedFiles([]);
   }
 
@@ -185,7 +186,7 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
         const response = await fetch("/api/chief-board", {
           method: "PATCH",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: draft.id, placement:draft.placement, seconds:Number(draft.seconds), officerId: draft.officerId, title: draft.title, body: draft.body, expiresAt: draft.expiresAt ? new Date(draft.expiresAt).toISOString() : "" }),
+          body: JSON.stringify({ id: draft.id, placement:draft.placement, seconds:Number(draft.seconds), repeatMinutes:draft.repeatMinutes ? Number(draft.repeatMinutes) : undefined, officerId: draft.officerId, title: draft.title, body: draft.body, expiresAt: draft.expiresAt ? new Date(draft.expiresAt).toISOString() : "" }),
         });
         const result = await response.json() as { error?: string };
         if (!response.ok) return setMessage(result.error || "Unable to update the Chief memo.");
@@ -205,6 +206,7 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
       form.set("officerId", draft.officerId);
       form.set("placement", draft.placement);
       form.set("seconds", draft.seconds);
+      if(draft.repeatMinutes)form.set("repeatMinutes",draft.repeatMinutes);
     }
     form.set("title", draft.title);
     form.set("body", draft.body);
@@ -292,12 +294,26 @@ export default function ChiefBoardPanel({ welcomeMembers, onStation, onBoardLink
         </div> : <label><span>Show note until (optional)</span><input type="datetime-local" value={draft.expiresAt} onChange={(event) => setDraft({ ...draft, expiresAt: event.target.value })}/><small>Leave blank to keep the note on the board.</small></label>}
         {draft.itemType==="note" && <>
           <div className="chief-date-grid">
-            <label><span>Live Ops display</span><select value={draft.placement} onChange={e=>setDraft({...draft,placement:e.target.value==='full'?'full':'footer'})}>
+            <label><span>Live Ops display</span><select value={draft.placement} onChange={e=>{
+              const full=e.target.value==='full';
+              setDraft({...draft,placement:full?'full':'footer',repeatMinutes:full?String(defaultAnnouncementTiming.minutes):'',
+                seconds:full&&!draft.id&&draft.seconds==='10'?String(defaultAnnouncementTiming.seconds):draft.seconds});
+            }}>
               <option value="footer">Footer banner</option><option value="full">Full screen</option>
             </select></label>
+            {draft.placement==='full' && <label><span>How often</span>
+              <select value={draft.repeatMinutes} onChange={e=>setDraft({...draft,repeatMinutes:e.target.value})}>
+                <option value="">Once per rotation</option>
+                {repeatMinutes.map(n=><option key={n} value={n}>Every {n} {n===1?'minute':'minutes'}</option>)}
+              </select>
+            </label>}
             <label><span>Seconds per page</span><input required type="number" min="5" max="60" step="1" value={draft.seconds} onChange={e=>setDraft({...draft,seconds:e.target.value})}/></label>
           </div>
-          <small>Each page rotates for 5–60 seconds. Use 10 for a short notice. Calls and urgent alerts take priority.</small>
+          {draft.placement==='full' && <button type="button" className={styles.editButton}
+            onClick={()=>setDraft({...draft,repeatMinutes:String(defaultAnnouncementTiming.minutes),seconds:String(defaultAnnouncementTiming.seconds)})}>
+            Use defaults · {defaultAnnouncementTiming.seconds} seconds every {defaultAnnouncementTiming.minutes} minutes
+          </button>}
+          <small>Each page shows for 5–60 seconds. Calls and urgent alerts take priority.{draft.repeatMinutes && ' If the schedule is full, this notice joins the regular rotation.'}</small>
         </>}
         <label><span>Title</span><input required maxLength={80} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder={draft.itemType === "event" ? "Example: Department training" : "Example: Message from the officer"}/></label>
         <label><span>Message</span><textarea required rows={6} maxLength={700} value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })}/></label>
