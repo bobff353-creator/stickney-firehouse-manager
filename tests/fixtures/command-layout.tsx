@@ -27,7 +27,7 @@ if (params.has("staging")) {
 const data = {
   departmentId:'fixture', draftScope:'fixture-layout', selectedIncident:'fixture-incident',
   incident:{incidentId:'fixture-incident',reportNumber:'FICTIONAL',callType:'Fictional training call',address:'100 Example Street',city:'Test City',dispatchedAt:now,source:'Local fixture',receivedAt:now},
-  preplan:null, personnel:[], cadUnits:params.has('stickney') ? ['STIF'] : params.has('touch') ? ['Engine A','Truck B','Medic C','Engine D'] : ['Fixture Engine'],
+  preplan:null, personnel:params.has('roles') ? [{id:'employee-1',name:'Example, Sam',rank:'Officer'}] : [], cadUnits:params.has('stickney') ? ['STIF'] : params.has('touch') ? ['Engine A','Truck B','Medic C','Engine D'] : ['Fixture Engine'],
   state, events:[] as Record<string,unknown>[], canManage:!params.has('reader'),
   connection:{status:'stale',label:'Older stored incident · Upstream CAD connection not independently verified',stale:true,lastUpdatedAt:now}, generatedAt:now
 };
@@ -65,7 +65,7 @@ window.fetch=async(input,options)=>{
       if(entry.expectedRevision !== data.state.revision || entry.incidentId !== data.incident.incidentId) return Response.json({error:'Stale update'},{status:409});
       const result = reduceIncidentCommandState(data.state,entry.mutation,{
         actor:'Test officer',now:new Date().toISOString(),validUnits:new Set([...data.cadUnits,...data.state.manualUnits]),
-        validLevels:new Set(tacticalLevels(data.state)),validPersonnel:new Set<string>()
+        validLevels:new Set(tacticalLevels(data.state)),validPersonnel:new Set(data.personnel.map(person=>person.id))
       });
       data.state=result.state;
       if (entry.mutation.action === "add-note") {
@@ -85,5 +85,5 @@ window.fetch=async(input,options)=>{
   if (String(input).startsWith('/api/command-snapshots') && (!options?.method || options.method==='GET')) return Response.json({records:[],reports:[],currentCommandRevision:0,generatedAt:now});
   throw Error('Fixture blocks external requests');
 };
-if(params.has('touch')) window.addEventListener('fixture-update',()=>{data.state.revision++;if(params.has('radioConflict'))data.state.radioChannel='Blue';});
+if(params.has('touch')) window.addEventListener('fixture-update',()=>{data.state.revision++;if(params.has('roles'))data.state.positions.Safety='manual:Second officer';if(params.has('radioConflict'))data.state.radioChannel='Blue';});
 createRoot(root).render(params.has('touch') ? <section id="portal-workspace"><CommandBoard embedded/></section> : <CommandBoard/>);

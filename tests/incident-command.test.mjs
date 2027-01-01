@@ -19,6 +19,47 @@ function context() {
   };
 }
 
+test("command roles survive refreshes, keep legacy assignments, and clear only linked unit duties on release", async () => {
+  const {emptyIncidentCommandState,reduceIncidentCommandState,normalizeIncidentCommandState,positionList,positionLabel} = await loadCommandModule();
+  let state = emptyIncidentCommandState();
+  state.positions.Operations="manual:Existing";
+  state.positions.Safety="employee-1";
+  const roles=["Interior Chief","Staging Chief","Scribe","EMS Chief","Plans Chief","Alpha Side Chief","Bravo Side Chief","Charlie Side Chief","Delta Side Chief","Division 1","Division 2","Division 3","custom:Water Supply"];
+  for (const position of roles) {
+    state=reduceIncidentCommandState(state,{action:"assign-position",position,assignee:position==="Scribe"?"employee-1":"unit:E1201"},context()).state;
+  }
+  state=normalizeIncidentCommandState(JSON.parse(JSON.stringify(state)));
+  for(const key of roles) assert.ok(positionList(state).includes(key));
+  assert.equal(positionLabel("Division 2"),"Division 2 Chief / Floor 2");
+  assert.throws(()=>reduceIncidentCommandState(state,{action:"assign-position",position:"Scribe / Plans",assignee:"unit:E1201"},context()));
+  assert.equal(state.positions.Operations,"manual:Existing");
+  assert.equal(state.positions.Safety,"employee-1");
+  assert.deepEqual(state.units,{});
+  assert.equal(state.building.floorCount,null);
+  for(const position of ["custom:water supply","custom:IC","custom:Scribe","custom:Division 1","custom:","custom:"+"x".repeat(49),"__proto__","Division 0","Division 21"]) {
+    assert.throws(()=>reduceIncidentCommandState(state,{action:"assign-position",position,assignee:"employee-1"},context()));
+  }
+  const released=reduceIncidentCommandState(state,{action:"assign-unit",unitId:"E1201",status:"Released",assignment:"Staging"},context()).state;
+  assert.deepEqual(positionList(released).slice(5),["Scribe"]);
+  assert.equal(released.positions.Scribe,"employee-1");
+  assert.equal(released.positions.Safety,"employee-1");
+  assert.throws(()=>reduceIncidentCommandState(released,{action:"assign-position",position:"Division 1",assignee:"unit:E1201"},context()));
+});
+
+test("RIT Chief has one source of truth and accepts only roster selections", async () => {
+  const {emptyIncidentCommandState,reduceIncidentCommandState,positionAssignee,positionList} = await loadCommandModule();
+  const state=reduceIncidentCommandState(emptyIncidentCommandState(),{action:"set-rit",unitId:"E1201",chiefEmployeeId:"employee-1",readiness:"ready"},context()).state;
+  assert.equal(positionAssignee(state,"RIT Chief"),"employee-1");
+  assert.ok(positionList(state).includes("RIT Chief"));
+  const change=assignee=>reduceIncidentCommandState(state,{action:"assign-position",position:"RIT Chief",assignee},context()).state;
+  for (const id of ["unit:E1201","foreign","manual:test"]) assert.throws(()=>change(id));
+  const cleared=change("");
+  assert.equal(cleared.rit.chiefEmployeeId,"");
+  assert.equal(cleared.rit.unitId,"E1201");
+  assert.equal(cleared.rit.readiness,"ready");
+  assert.ok(!positionList(cleared).includes("RIT Chief"));
+});
+
 test("Overhaul and write-in assignments keep their names through saved state and history", async () => {
   const { emptyIncidentCommandState, normalizeIncidentCommandState, reduceIncidentCommandState } = await loadCommandModule();
   const overhaul = reduceIncidentCommandState(emptyIncidentCommandState(), { action: "assign-unit", unitId: "E1201", assignment: "Overhaul" }, context());
@@ -254,7 +295,8 @@ test("Command Board is under Field, permission gated, durable, and contains no c
   assert.match(styles, /252px minmax\(470px, 1fr\) 292px/);
   assert.match(styles, /\.searchPanel\.expanded/);
   assert.match(page, /Tap a floor, side or Rehab/);
-  assert.match(page, /icb-command-assignees/);
+  assert.match(page, /<PositionEditor/);
+  assert.match(page, /\+ Add position/);
   assert.match(page, /\+ ADD UNIT/);
   assert.match(page, /icb-add-unit-form/);
   assert.match(page, /add-manual-unit/);

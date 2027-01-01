@@ -4,6 +4,7 @@ import { Maximize2, Minimize2 } from "lucide-react";
 import PublishedButton from "./arrival/ui/published-button";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type SetStateAction } from "react";
 import CommandReviewTools,{SavedCommandEvidence} from './command-review-tools';
+import PositionEditor from "./incident-command-position";
 import ConfirmDialog from "./confirm-dialog";
 import MaydayEditor, { IncidentNote, ResolveMayday } from "./incident-mayday-details";
 import { formatEmployeeName } from "./employee-names";
@@ -13,7 +14,7 @@ import { savedTimeLabel } from "./workflow-status";
 import { changeCommandEditor, commandEditorDirty, reconcileCommandEditors, reviewCommandEditor, type CommandEditors, type RehabSector } from "./incident-command-editors";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import {
-  commandPositions,
+  positionList, positionLabel, positionAssignee, type CommandPosition,
   availableForRit,
   emptyIncidentCommandState,
   searchPhases,
@@ -234,6 +235,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [editorState, setEditorState] = useState<CommandEditors | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [positionEditor,setPositionEditor] = useState<{scope:string; role:CommandPosition | null} | null>(null);
   const [noteScope, setNoteScope] = useState<string | null>(null);
   const [resolutionScope, setResolutionScope] = useState<string | null>(null);
   const [maydayEditorScope, setMaydayEditorScope] = useState<string | null>(null);
@@ -314,6 +316,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
         setAssignmentDraft(null);
         setMaydayEditorScope(null);
         setResolutionScope(null);
+        setPositionEditor(null);
         setNoteScope(null);
         setHazardEditorOpen(false);
         setHazardStatusDraft(null);
@@ -539,12 +542,6 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     const person = data?.personnel.find((candidate) => candidate.id === assignee);
     return person ? formatEmployeeName(person.name) : assignee;
   }
-  const saveCommandPosition = (position: typeof commandPositions[number], value: string) => {
-    const label = value.trim().replace(/\s+/g, " ");
-    if (label === commandAssigneeLabel(state?.positions[position] ?? "")) return;
-    const unitId = onSceneUnits.find((candidate) => candidate.toLowerCase() === label.toLowerCase());
-    void mutate({ action: "assign-position", position, assignee: unitId ? `unit:${unitId}` : label ? `manual:${label}` : "" });
-  };
   const encodeChiefAssignee = (value: string) => {
     const label = value.trim().replace(/\s+/g, " ");
     if (!label) return "";
@@ -750,7 +747,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     document.body.style.overflow = "hidden";
     control?.focus({preventScroll:true});
     const keys = (event: KeyboardEvent) => {
-      if (boardRef.current?.querySelector(".icb-editor-backdrop, [role=alertdialog]") || event.defaultPrevented) return;
+      if (boardRef.current?.querySelector(".icb-editor-backdrop, dialog[open], [role=alertdialog]") || event.defaultPrevented) return;
       if (event.key === "Escape") {
         event.preventDefault();
         setZoom(null);
@@ -924,6 +921,8 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           }
       : { title: "", description: "", label: "", tone: "default" as const };
 
+  const roles = positionList(state);
+  const filledRoles = roles.filter(role=>positionAssignee(state,role)).length;
   const reportLines = [
     "STICKNEY FIRE DEPARTMENT — COMMAND BOARD REPORT",
     `${data.incident.address || "Address not provided"} — ${data.incident.callType || "Call type not provided"}`,
@@ -939,6 +938,13 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   return <section ref={boardRef} data-fit-screen={isFullscreen || undefined} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} ${styles.activeBoard}${state.mayday.active ? " mayday-active" : ""}${recoveryPanel || !online || !readHealthy || editorConflict || reviewRadio ? ` ${styles.recoveryBoard}` : ""}`}>
     {picker}
     {state.mayday.active && <div className={styles.maydayFrame} aria-hidden="true" />}
+    {positionEditor?.scope === editorScope && data.canManage && <PositionEditor
+      initial={positionEditor.role} state={state} units={onSceneUnits} personnel={data.personnel}
+      ritDirty={ritDirty} disabled={commandDisabled} online={online && readHealthy} label={commandAssigneeLabel}
+      onClose={()=>setPositionEditor(null)} onSave={(position,assignee)=>{
+        setPositionEditor(null);
+        void mutate({action:"assign-position",position,assignee});
+      }}/>}
     {noteScope === editorScope && data.canManage && <IncidentNote
       address={data.incident.address || data.incident.reportNumber} saving={commandDisabled} online={online && readHealthy}
       onClose={()=>setNoteScope(null)} onSubmit={note=>{
@@ -1085,10 +1091,18 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     <div key={editorScope} className={`icb-reference-grid ${styles.boardGrid}`}>
       <aside className="icb-reference-left">
         <section {...panelProps("Command Positions")} className="icb-dark-panel icb-command-positions">
-          <header><span>COMMAND POSITIONS</span><small>{commandPositions.filter((position) => state.positions[position]).length} ROLES</small>{panelButton("Command Positions")}</header>
-          <div className="icb-command-grid">
-            <datalist id="icb-command-assignees">{onSceneUnits.map((unitId) => <option value={unitId} key={unitId}>On-scene unit</option>)}</datalist>
-            {commandPositions.map((position, index) => <label className={index === 0 ? "primary" : ""} key={`${position}:${state.positions[position]}`}><span>{position.toUpperCase()}</span><input list="icb-command-assignees" disabled={commandDisabled} defaultValue={commandAssigneeLabel(state.positions[position])} placeholder="Name / unit" onBlur={(event) => saveCommandPosition(position, event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>)}
+          <header><span>COMMAND POSITIONS</span><small>{filledRoles} {filledRoles === 1 ? "ROLE" : "ROLES"}</small>{panelButton("Command Positions")}</header>
+          <div className={styles.positionGrid}>
+            {roles.map(role=>{
+              const assignee = positionAssignee(state,role);
+              return <button key={role} type="button" disabled={commandDisabled} data-assigned={!!assignee}
+                onClick={()=>setPositionEditor({scope:editorScope,role})}>
+                <span>{positionLabel(role)}</span>
+                <strong>{assignee ? commandAssigneeLabel(assignee) : "Assign"}</strong>
+              </button>;
+            })}
+            {data.canManage && <button className={styles.addPosition} type="button" disabled={commandDisabled}
+              onClick={()=>setPositionEditor({scope:editorScope,role:null})}>+ Add position</button>}
           </div>
         </section>
 

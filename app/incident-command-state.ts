@@ -8,7 +8,59 @@ export const supportResources = ["Water", "Gas", "Electric", "Board up"] as cons
 export const supportStatuses = ["not_reported", "needed", "called", "en_route", "on_scene", "secured"] as const;
 export const benchmarkLabels = ["Command established", "Water supply established", "Primary search complete", "Secondary search complete", "Fire control", "All clear", "Incident terminated"] as const;
 
-export type CommandPosition = typeof commandPositions[number];
+export const chiefPositions = [...commandPositions, "Interior Chief", "RIT Chief", "EMS Chief", "Staging Chief", "Scribe", "Plans Chief"] as const;
+export const sideChiefs = ["Alpha Side Chief","Bravo Side Chief","Charlie Side Chief","Delta Side Chief"] as const;
+export const divisionChiefs = Array.from({length:20}, (_,i)=>`Division ${i+1}` as const);
+export const positionChoices = [...chiefPositions, ...sideChiefs, "Basement Chief", ...divisionChiefs] as const;
+export type CommandPosition = typeof positionChoices[number] | `custom:${string}`;
+
+export type PositionChoice = CommandPosition | "Scribe / Plans";
+
+export function positionLabel(key: PositionChoice) {
+  if (key === "Incident Commander") return "Incident Commander (IC)";
+  if (/^Division \d+$/.test(key)) return key+" Chief / Floor "+key.slice(9);
+  if (key === "Safety") return "Safety Chief";
+  return key.replace(/^custom:/, "");
+}
+
+export function customPosition(title: string): CommandPosition | null {
+  const label = title.trim().replace(/\s+/g, " ");
+  const reserved = ["IC", "Scribe / Plans", ...positionChoices, ...positionChoices.map(positionLabel),
+    ...divisionChiefs.map(role=>role+" Chief")];
+  const compare = (name:string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!/^[a-z0-9][a-z0-9 .&'/#()-]{0,47}$/i.test(label) || reserved.some(name=>compare(name) === compare(label))) return null;
+  return `custom:${label}`;
+}
+
+function validPosition(key: string): key is CommandPosition {
+  return positionChoices.some(role=>role===key) ||
+    (typeof key === "string" && key.startsWith("custom:") && customPosition(key.slice(7)) === key);
+}
+
+// Only assigned extra positions are stored. The RIT panel owns its chief.
+function savedPositions(positions?: IncidentCommandState["positions"]) {
+  const result = emptyPositions();
+  for (const [key,value] of Object.entries(positions ?? {})) {
+    if (validPosition(key) && key !== "RIT Chief" && typeof value === "string" && value) result[key] = value.slice(0,120);
+  }
+  return result;
+}
+
+export function positionList(state: IncidentCommandState) {
+  const roles: CommandPosition[] = [...commandPositions];
+  for (const role of positionChoices.slice(commandPositions.length)) {
+    if (positionAssignee(state,role)) roles.push(role);
+  }
+  return roles.concat(Object.keys(state.positions).filter(validPosition).filter(key=>key.startsWith("custom:")));
+}
+
+export function positionAssignee(state: IncidentCommandState, role: CommandPosition) {
+  return role === "RIT Chief" ? state.rit.chiefEmployeeId : state.positions[role] ?? "";
+}
+
+export function matchingPosition(state: IncidentCommandState, key: CommandPosition) {
+  return positionList(state).find(role=>role.toLowerCase() === key.toLowerCase());
+}
 export type TacticalAssignment = typeof tacticalAssignments[number];
 export type AssignmentChoice = TacticalAssignment | "write-in";
 export type UnitStatus = typeof unitStatuses[number];
@@ -62,7 +114,7 @@ export const blankMayday: MaydayDetails = {
 export type IncidentCommandState = {
   revision: number;
   radioChannel: string;
-  positions: Record<CommandPosition, string>;
+  positions: Partial<Record<CommandPosition, string>> & Record<typeof commandPositions[number], string>;
   manualUnits: string[];
   units: Record<string, CommandUnitState>;
   par: {
@@ -87,7 +139,7 @@ export type IncidentCommandState = {
 
 export type CommandAction =
   | { action: "set-radio"; radioChannel: string }
-  | { action: "assign-position"; position: CommandPosition; assignee: string }
+  | { action: "assign-position"; position: PositionChoice; assignee: string }
   | { action: "add-manual-unit"; unitId: string }
   | { action: "return-unit"; unitId: string }
   | { action: "assign-unit"; unitId: string; assignment: AssignmentChoice; customAssignment?: string; status?: UnitStatus; floor?: string; side?: CommandUnitState["side"]; crewStrength?: number | null; crewNames?: string }
@@ -111,7 +163,7 @@ export type CommandAction =
   | { action: "set-mayday"; active: boolean; confirmation: string; resolution?: MaydayResolution }
   | { action: "end-call"; confirmation: string };
 
-const emptyPositions = () => Object.fromEntries(commandPositions.map((position) => [position, ""])) as Record<CommandPosition, string>;
+const emptyPositions = () => Object.fromEntries(commandPositions.map((position) => [position, ""])) as IncidentCommandState["positions"];
 const emptySupport = () => Object.fromEntries(supportResources.map((resource) => [resource, "not_reported"])) as Record<SupportResource, SupportStatus>;
 
 export function emptyIncidentCommandState(): IncidentCommandState {
@@ -156,7 +208,7 @@ export function normalizeIncidentCommandState(value: unknown): IncidentCommandSt
     ...candidate,
     revision: Math.max(0, Number(candidate.revision) || 0),
     radioChannel: String(candidate.radioChannel ?? "").slice(0, 80),
-    positions: Object.fromEntries(commandPositions.map((position) => [position, String(candidate.positions?.[position] ?? "").slice(0, 120)])) as Record<CommandPosition, string>,
+    positions: savedPositions(candidate.positions),
     manualUnits: Array.isArray(candidate.manualUnits) ? [...new Set(candidate.manualUnits.map((unit) => normalizeManualUnit(unit)))] : [],
     units: candidate.units && typeof candidate.units === "object" ? candidate.units : {},
     par: {
@@ -205,8 +257,8 @@ function clearUnitDuties(state: IncidentCommandState, id: string) {
     const remaining = [state.rit.unitId,...state.rit.additionalUnitIds].filter(unit=>unit && unit !== id);
     state.rit = { ...state.rit, unitId: remaining[0] || "", additionalUnitIds: remaining.slice(1), readiness: "not_reported" };
   }
-  for (const role of commandPositions) {
-    if (state.positions[role] === `unit:${id}`) state.positions[role] = "";
+  for (const role of positionList(state)) {
+    if (state.positions[role] === `unit:${id}`) clearPosition(state, role);
   }
   delete state.par.confirmations[id];
 }
@@ -248,12 +300,18 @@ function validUnit(value: string, context: ReduceContext) {
   return value;
 }
 
+function clearPosition(state: IncidentCommandState, key: CommandPosition) {
+  if (commandPositions.some(role => role === key)) state.positions[key] = "";
+  else delete state.positions[key];
+}
+
 function validCommandAssignee(value: string, context: ReduceContext) {
   const assignee = String(value ?? "").trim();
   if (!assignee) return "";
   if (context.validPersonnel.has(assignee)) return assignee;
   if (assignee.startsWith("unit:")) {
-    const unitId = validUnit(assignee.slice(5).trim().toUpperCase(), context);
+    const id = assignee.slice(5).trim();
+    const unitId = validUnit(context.validUnits.has(id) ? id : id.toUpperCase(), context);
     return `unit:${unitId}`;
   }
   if (assignee.startsWith("manual:")) {
@@ -301,9 +359,27 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     state.radioChannel = mutation.radioChannel.trim().slice(0, 80);
     summary = state.radioChannel ? `Radio channel set to ${state.radioChannel}` : "Radio channel cleared";
   } else if (mutation.action === "assign-position") {
-    const position = oneOf(commandPositions, mutation.position, "command position");
-    state.positions[position] = validCommandAssignee(mutation.assignee, context);
-    summary = `${position} ${mutation.assignee ? "assigned" : "cleared"}`;
+    const position = mutation.position;
+    if (typeof mutation.assignee !== "string") throw new Error("Select a valid command assignee.");
+    if (position === "Scribe / Plans") {
+      if (state.positions.Scribe || state.positions["Plans Chief"]) throw new Error("Review the existing Scribe and Plans Chief assignments.");
+      const assignee = validCommandAssignee(mutation.assignee, context);
+      if (!assignee) throw new Error("Choose a name or unit for both positions.");
+      state.positions.Scribe = state.positions["Plans Chief"] = assignee;
+      summary = "Scribe / Plans assigned";
+    } else {
+      if (!validPosition(position)) throw new Error("Select a valid command position.");
+      const existing = matchingPosition(state, position);
+      if (existing && existing !== position) throw new Error("Choose the existing position to update it.");
+      if (position === "RIT Chief") {
+        state.rit.chiefEmployeeId = validEmployee(mutation.assignee, context);
+      } else {
+        const assignee = validCommandAssignee(mutation.assignee, context);
+        if (!assignee) clearPosition(state, position);
+        else state.positions[position] = assignee;
+      }
+      summary = `${positionLabel(position)} ${positionAssignee(state,position) ? "assigned" : "cleared"}`;
+    }
   } else if (mutation.action === "add-manual-unit") {
     const unitId = normalizeManualUnit(mutation.unitId);
     if (context.validUnits.has(unitId) || state.manualUnits.includes(unitId)) throw new Error(`${unitId} is already listed on this incident.`);
@@ -318,7 +394,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
   } else if (mutation.action === "assign-unit" && mutation.status === "Released") {
     const unitId = validUnit(mutation.unitId, context);
     const previous = state.units[unitId];
-    const roles = commandPositions.filter(role => state.positions[role] === `unit:${unitId}`);
+    const roles = positionList(state).filter(role => state.positions[role] === `unit:${unitId}`).map(positionLabel);
     const duties = [...roles, (state.rit.unitId === unitId || state.rit.additionalUnitIds.includes(unitId)) && "RIT", state.rehab.unitIds.includes(unitId) && "Rehab", state.rehab.providerUnitId === unitId && "Rehab crew"].filter(Boolean);
     clearUnitDuties(state, unitId);
     state.units[unitId] = { status: "Released", assignment: previous?.assignment ?? "Staging", floor: "", side: "", crewStrength: previous?.crewStrength ?? null };

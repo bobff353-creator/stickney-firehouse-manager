@@ -307,13 +307,10 @@
 .centerDisclosure > header :global(.icb-panel-toggle) { flex:1; min-height:44px; }
 .centerDisclosure > header small:not(:global(.ready)) { color:#c8d6e7; }
 .centerDisclosure > [hidden] { display:none; }
-.activeBoard :global(.icb-command-positions),.activeBoard :global(.icb-command-grid) { height:auto; }
-.activeBoard :global(.icb-command-grid) { gap:10px; padding:10px; }
-.activeBoard :global(.icb-command-grid label) { min-width:0; }
-.activeBoard :global(.icb-command-grid input) { min-height:44px; height:auto; font-size:14px; }
-.activeBoard :global(.icb-command-grid input),.activeBoard :global(.icb-rehab-fields input),.activeBoard :global(.icb-rit-fields select) { color:#f3f6fb; background:#1b2b43; border-color:#607895; }
+.activeBoard :global(.icb-command-positions) { height:auto; }
+.activeBoard :global(.icb-rehab-fields input),.activeBoard :global(.icb-rit-fields select) { color:#f3f6fb; background:#1b2b43; border-color:#607895; }
 .activeBoard :global(input::placeholder) { color:#bacadc; opacity:1; }
-.activeBoard :global(.icb-command-grid label > span),.activeBoard :global(.icb-rehab-fields label > span),.activeBoard :global(.icb-rit-fields label > span) { color:#bacadc; font-size:11px; line-height:1.35; }
+.activeBoard :global(.icb-rehab-fields label > span),.activeBoard :global(.icb-rit-fields label > span) { color:#bacadc; font-size:11px; line-height:1.35; }
 .activeBoard :global(.icb-rehab-fields),.activeBoard :global(.icb-rit-fields) { height:auto; min-height:140px; }
 .activeBoard :global(.icb-rehab-fields input),.activeBoard :global(.icb-rit-fields select),.activeBoard :global(.icb-rehab-fields > button),.activeBoard :global(.icb-rit-fields > button) { min-height:44px; height:auto; font-size:12px; }
 .activeBoard :global(.icb-reference-header > .icb-add-note) {
@@ -667,10 +664,6 @@
     min-height:160px;
   }
   .activeBoard .boardGrid :global(.icb-rehab-list > div) { height:auto; min-height:0; overflow-y:auto; }
-  .activeBoard :global(.icb-command-grid) { padding:6px; gap:6px; }
-  .activeBoard :global(.icb-command-grid label) { padding:3px; overflow-wrap:anywhere; }
-  .activeBoard :global(.icb-command-grid label > span) { font-size:10px; }
-  .activeBoard :global(.icb-command-grid input) { font-size:13px; }
   .activeBoard :global(.icb-notice) { font-size:13px; }
   .activeBoard :global(.icb-notice button) { min-height:44px; }
   .activeBoard :global(.icb-search-head span),.activeBoard .searchToggle small { font-size:10px; color:#bacadc; }
@@ -790,7 +783,7 @@
   .activeBoard .boardGrid [data-large-panel] :global(.icb-unit-cards) { grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr)); }
   .activeBoard .boardGrid [data-large-panel] :global(.icb-assignment-list article) { grid-template-columns:1fr 1fr minmax(58px,15%); min-height:70px; gap:8px; }
   .activeBoard .boardGrid [data-large-panel] :global(:is(button,input:not([type=checkbox]),select)) { min-height:48px; }
-  .activeBoard .boardGrid [data-large-panel] :global(:is(.icb-assignment-list,.icb-unit-cards,.icb-command-grid,.icb-rehab-fields,.icb-rit-fields,.icb-utilities,.icb-rehab-list)) :is(button,strong,span,select,input,small),
+  .activeBoard .boardGrid [data-large-panel] :global(:is(.icb-assignment-list,.icb-unit-cards,.icb-rehab-fields,.icb-rit-fields,.icb-utilities,.icb-rehab-list)) :is(button,strong,span,select,input,small),
   .activeBoard .boardGrid [data-large-panel] > header :is(span,small),
   .activeBoard .boardGrid [data-large-panel] .resource :is(strong,select) {
     font-size:clamp(14px,1.8vw,23px);
@@ -920,10 +913,6 @@
     max-height:none;
   }
   .activeBoard[data-fit-screen] :global(.icb-onscene:not([data-large-panel]) .icb-unit-cards button) { min-height:44px; padding-block:2px; }
-  .activeBoard[data-fit-screen] :global(.icb-command-positions:not([data-large-panel]) .icb-command-grid) { gap:2px; padding:2px; grid-template-rows:repeat(3,44px); }
-  .activeBoard[data-fit-screen] :global(.icb-command-positions:not([data-large-panel]) label) { position:relative; border:0; padding:0; height:44px; gap:0; box-sizing:border-box; }
-  .activeBoard[data-fit-screen] :global(.icb-command-positions:not([data-large-panel]) label span) { position:absolute; top:2px; left:4px; font-size:9px; pointer-events:none; }
-  .activeBoard[data-fit-screen] :global(.icb-command-positions:not([data-large-panel]) input) { padding:14px 4px 0; height:44px; min-height:44px; width:100%; font-size:12px; }
   .activeBoard[data-fit-screen] :global(.icb-assignment-panel:not([data-large-panel]) .icb-assignment-list) { padding:0 4px; max-height:none; }
   .activeBoard[data-fit-screen] :global(.icb-assignment-panel:not([data-large-panel]) article) { padding:0; min-height:44px; gap:3px; }
   .activeBoard[data-fit-screen] :global(.icb-assignment-panel:not([data-large-panel]) article small) { font-size:10px; }
@@ -1034,8 +1023,6 @@
     .activeBoard[data-fit-screen] :global(.icb-building-settings .icb-add-hazard) { margin:0; padding-inline:2px; font-size:11px; }
     .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-building-settings label:first-of-type span) { position:absolute; clip-path:inset(50%); }
     .activeBoard[data-fit-screen] :global(.icb-reference-header) { max-height:40dvh; overflow:auto; }
-    .activeBoard[data-fit-screen] .boardGrid :global(.icb-command-positions:not([data-large-panel]) .icb-command-grid) { grid-template-columns:1fr 1fr; }
-    .activeBoard[data-fit-screen] .boardGrid :global(.icb-command-grid .primary) { grid-column:1/-1; }
   }
   @media (max-width:375px), (max-height:735px) and (max-width:719px) {
     .activeBoard[data-fit-screen] :global(.icb-reference-header > .icb-header-par) { min-width:58px; width:58px; margin:0; }
@@ -1167,6 +1154,57 @@
 .activeBoard .boardGrid :global(.icb-floor-tabs) button[data-mayday-floor] { background:#a11123; color:white; }
 .activeBoard .boardGrid :global(.icb-floor-tabs) button[data-mayday-floor][aria-pressed=true] { box-shadow:inset 0 0 0 3px #ceff48; }
 .floorAlert { display:block; font-weight:900; font-size:11px; color:#fff; }
+.activeBoard .boardGrid .positionGrid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:4px;
+  padding:4px;
+  align-content:start;
+}
+.activeBoard .boardGrid .positionGrid button {
+  border:1px solid #425873;
+  border-radius:4px;
+  min-width:0;
+  min-height:44px;
+  padding:5px;
+  background:#1b2b43;
+  color:#fff;
+  text-align:left;
+  overflow-wrap:anywhere;
+  font-size:13px;
+  line-height:1.25;
+  touch-action:manipulation;
+}
+.positionGrid button[data-assigned=false]:not(:first-child) { order:1; }
+.positionGrid button span {
+  display:block;
+  color:#c3d3e9;
+  font-size:10px;
+  font-weight:800;
+  text-transform:uppercase;
+}
+.positionGrid button[data-assigned=false] strong { color:#b7c9e2; font-weight:500; }
+.activeBoard .boardGrid .positionGrid button[data-assigned=true] { border-left:3px solid #c9ff2f; }
+.activeBoard .boardGrid .positionGrid button.addPosition {
+  grid-column:2;
+  grid-row:1;
+  text-align:center;
+  font-weight:800;
+  color:#cdff42;
+  background:#2c412b;
+  border-color:#7d9942;
+}
+.activeBoard .boardGrid .positionGrid button:enabled:is(:hover,:focus-visible) { border-color:#c9ff2f; background:#293d57; }
+.activeBoard[data-fit-screen] .boardGrid :global(.icb-command-positions:not([data-large-panel])) .positionGrid { gap:2px; padding:2px; }
+.activeBoard[data-fit-screen] .boardGrid :global(.icb-command-positions:not([data-large-panel])) .positionGrid button { padding:2px; font-size:12px; }
+.activeBoard[data-fit-screen] .boardGrid :global(.icb-command-positions:not([data-large-panel])) .positionGrid span { font-size:9px; }
+.activeBoard .boardGrid [data-large-panel] .positionGrid { gap:12px; padding:10px; }
+.activeBoard .boardGrid [data-large-panel] .positionGrid button { font-size:clamp(16px,2vw,24px); padding:14px; min-height:86px; }
+.activeBoard .boardGrid [data-large-panel] .positionGrid span { font-size:clamp(12px,1.5vw,18px); margin-bottom:4px; }
+@media (max-width:560px) {
+  .activeBoard .boardGrid [data-large-panel] .positionGrid { grid-template-columns:minmax(0,1fr); gap:6px; padding:0; }
+  .activeBoard .boardGrid [data-large-panel] .positionGrid button { grid-column:1; min-height:54px; padding:8px; }
+}
 .maydayDialog {
   background:#141f31;
   color:#f6f8ff;
@@ -1256,6 +1294,7 @@
 .maydayDialog form > [role=alert] { color:#ffe4a3; }
 .maydayDialog footer {
   display:flex;
+  flex-wrap:wrap;
   justify-content:flex-end;
   gap:10px;
   padding:12px 18px;
