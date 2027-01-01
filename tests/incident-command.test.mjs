@@ -191,3 +191,21 @@ test("Command Board is under Field, permission gated, durable, and contains no c
   }
   assert.doesNotMatch(page, /360 Incident Command|Command 360|E-201|T-204|DEMO INCIDENT/i);
 });
+
+test("Roof is a hazard location independent of floor count, assignments and search levels", async () => {
+  const { emptyIncidentCommandState, reduceIncidentCommandState, tacticalLevels, normalizeIncidentCommandState } = await loadCommandModule();
+  const initial = emptyIncidentCommandState();
+  const add = { action: "add-hazard", label: "Solar panels", floor: "Roof", side: "" };
+  const result = reduceIncidentCommandState(initial, add, context());
+  assert.match(result.summary, /on the roof/);
+  const state = normalizeIncidentCommandState(JSON.parse(JSON.stringify(result.state)));
+  assert.equal(state.hazards[0].floor, "Roof");
+  assert.deepEqual(tacticalLevels(state), tacticalLevels(initial));
+  assert.deepEqual(tacticalLevels(state, 2), ["Floor 2", "Floor 1"]);
+  assert.throws(() => reduceIncidentCommandState(state, {...add, side:"A"}, context()), /Roof or/);
+  assert.throws(() => reduceIncidentCommandState(state, {...add, floor:"Floor 7"}, context()), /valid hazard/);
+  const update = reduceIncidentCommandState(state, {action:"update-hazard", hazardId:state.hazards[0].id, status:"resolved", mitigationNote:"Test note"}, context());
+  assert.equal(update.state.hazards[0].status, "resolved");
+  assert.equal(update.state.hazards[0].floor, "Roof");
+  assert.match(update.summary, /on the roof/);
+});

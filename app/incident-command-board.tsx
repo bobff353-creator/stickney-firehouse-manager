@@ -6,7 +6,7 @@ import CommandReviewTools,{SavedCommandEvidence} from './command-review-tools';
 import ConfirmDialog from "./confirm-dialog";
 import { formatEmployeeName } from "./employee-names";
 import styles from "./incident-command-board.module.css";
-import { canDraftCommand, commandDraftKey, commandDraftReview, commandSaveConfirmed, parseCommandDraft, type CommandDraft } from "./incident-command-recovery";
+import { canDraftCommand, commandDraftKey, commandDraftReview, commandDraftSummary, commandSaveConfirmed, parseCommandDraft, type CommandDraft } from "./incident-command-recovery";
 import { savedTimeLabel } from "./workflow-status";
 import { changeCommandEditor, commandEditorDirty, reconcileCommandEditors, reviewCommandEditor, type CommandEditors } from "./incident-command-editors";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
@@ -133,7 +133,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const editors = reconcileCommandEditors(editorState, editorScope, data?.state ?? emptyIncidentCommandState());
   const radioDraft = editors.radio.draft, ritDraft = editors.rit.draft, rehabDraft = editors.rehab.draft;
   const editorConflict = editors.radio.conflict || editors.rit.conflict || editors.rehab.conflict;
+  const [editingRadio, setEditingRadio] = useState(false);
   const radioDirty = commandEditorDirty(editors.radio);
+  const reviewRadio = editors.radio.conflict || (radioDirty && !editingRadio && !saving && draft?.mutation.action !== "set-radio");
   const ritDirty = commandEditorDirty(editors.rit), rehabDirty = commandEditorDirty(editors.rehab);
   useUnsavedWork(Boolean(data?.state && (radioDirty || ritDirty || rehabDirty || assignmentDraft || hazardStatusDraft || hazardEditorOpen && hazardDraft.label.trim() || showManualUnitEntry && manualUnitDraft.trim())), saving);
   const setRadioDraft = (value: string) => setEditorState((current) => {
@@ -273,10 +275,19 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     const url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = "command-board-draft.json"; anchor.click(); URL.revokeObjectURL(url);
   };
-  const recoveryPanel = draft && <section className={styles.recovery} aria-label="Unsent command update">
+  function saveRadio() {
+    setEditingRadio(false);
+    const radioChannel = radioDraft.trim();
+    if (radioChannel !== radioDraft) setRadioDraft(radioChannel);
+    if (!editors.radio.conflict && radioChannel !== editors.radio.saved) void mutate({ action: "set-radio", radioChannel });
+  }
+
+  // Keep a backup while waiting for the receipt without changing the board layout.
+  const recoveryPanel = draft && !saving && <section className={styles.recovery} aria-label="Unsent command update">
     <strong>Unsent command draft · {draft.mutation.action.replaceAll("-", " ")}</strong>
     <p>Incident {draft.incidentId} · based on revision {draft.expectedRevision} · prepared {new Date(draft.queuedAt).toLocaleString()}. This change is not shown on the shared board until the server confirms it.</p>
-    <pre>{JSON.stringify(draft.mutation, null, 2)}</pre>
+    <p><b>{commandDraftSummary(draft.mutation, id => commandAssigneeLabel(id),
+      id => data?.state?.hazards.find(item => item.id === id)?.label || id)}</b></p>
     <p role="status">{commandDraftReview(draft, data?.incident?.incidentId, data?.state?.revision) || "Review the proposed change before sending."} {!draftStorageReady ? "Stored in this page only; download before leaving." : "Saved on this tab. Closing the tab may remove it."}</p>
     <div><button disabled={saving || !online || !data?.canManage} onClick={() => void load()}>Refresh board</button><button disabled={saving || !online || !readHealthy || !data?.canManage || Boolean(data?.state?.closeout.endedAt) || Boolean(commandDraftReview(draft, data?.incident?.incidentId, data?.state?.revision))} onClick={() => void sendUpdate(draft)}>Send reviewed draft</button><button disabled={saving || !online || !readHealthy || !data?.canManage || draft.incidentId !== data?.incident?.incidentId} onClick={() => void sendUpdate(draft, true)}>Check previous save</button><button onClick={downloadDraft}>Download draft</button><button disabled={saving} onClick={() => { try { sessionStorage.removeItem(commandDraftKey(draft.scope)); setDraft(null); } catch { setDraft(null); setNotice("The in-memory draft was discarded, but browser storage could not remove its saved copy."); } }}>Discard draft</button></div>
   </section>;
@@ -338,12 +349,12 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     const person = data?.personnel.find((candidate) => candidate.id === employeeId);
     return person ? formatEmployeeName(person.name) : "Assign";
   };
-  const commandAssigneeLabel = (assignee: string) => {
+  function commandAssigneeLabel(assignee: string) {
     if (assignee.startsWith("unit:")) return assignee.slice(5);
     if (assignee.startsWith("manual:")) return assignee.slice(7);
     const person = data?.personnel.find((candidate) => candidate.id === assignee);
     return person ? formatEmployeeName(person.name) : assignee;
-  };
+  }
   const saveCommandPosition = (position: typeof commandPositions[number], value: string) => {
     const label = value.trim().replace(/\s+/g, " ");
     if (label === commandAssigneeLabel(state?.positions[position] ?? "")) return;
@@ -364,6 +375,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     void mutate({ action: "add-manual-unit", unitId });
   };
   const unitsAtLevel = (level: string) => Object.entries(state?.units ?? {}).filter(([unitId, unit]) => onSceneUnits.includes(unitId) && unit.floor === level);
+  const roofHazards = state?.hazards.filter(hazard => hazard.floor === "Roof" && !hazard.side) ?? [];
   const hazardForSide = (side: TacticalHazard["side"]) => state?.hazards.find((hazard) => hazard.side === side && hazard.status !== "resolved") ?? state?.hazards.find((hazard) => hazard.side === side);
 
   const openAssignmentEditor = (
@@ -500,7 +512,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   };
 
   if (loading && !data) return <section ref={boardRef} className="icb-page"><div className="icb-empty"><strong>Loading Command Board…</strong><span>Checking the active incident and command record.</span></div></section>;
-  if (!data?.incident || !state) return <section ref={boardRef} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} icb-idle${draft ? ` ${styles.recoveryBoard}` : ""}`}>
+  if (!data?.incident || !state) return <section ref={boardRef} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} icb-idle${recoveryPanel ? ` ${styles.recoveryBoard}` : ""}`}>
     <header className="icb-reference-header">
       <button className="icb-brand" onClick={returnToPortal} aria-label="Return to operations portal"><b>SFD</b><span><small>STICKNEY FIRE DEPARTMENT</small><strong>COMMAND BOARD</strong></span></button>
       <div className="icb-no-call">{readHealthy ? "NO ACTIVE INCIDENT" : "STATUS UNAVAILABLE"}</div>
@@ -567,7 +579,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   ];
   const emailReportHref = `mailto:?subject=${encodeURIComponent(`Command Board report ${data.incident.reportNumber || data.incident.address}`)}&body=${encodeURIComponent(reportLines.join("\n"))}`;
 
-  return <section ref={boardRef} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} ${styles.activeBoard}${state.mayday.active ? " mayday-active" : ""}${draft || !online || !readHealthy || editorConflict || radioDirty ? ` ${styles.recoveryBoard}` : ""}`}>
+  return <section ref={boardRef} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} ${styles.activeBoard}${state.mayday.active ? " mayday-active" : ""}${recoveryPanel || !online || !readHealthy || editorConflict || reviewRadio ? ` ${styles.recoveryBoard}` : ""}`}>
     <ConfirmDialog open={Boolean(confirm)} title={confirmCopy.title} description={confirmCopy.description} confirmLabel={confirmCopy.label} tone={confirmCopy.tone} busy={saving} onCancel={() => setConfirm(null)} onConfirm={() => void confirmAction()} />
 
     {assignmentDraft && assignmentDraft.scope === editorScope && data.canManage && <div className="icb-editor-backdrop" role="presentation" onKeyDown={event => { if (event.key === "Escape") closeAssignment(); }}>
@@ -598,7 +610,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       return <div className="icb-editor-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHazardStatusDraft(null); }}>
         <section className={`icb-quick-editor icb-hazard-status-editor ${styles.hazardEditor}`} role="dialog" aria-modal="true" aria-labelledby="icb-hazard-status-title">
           <header><div><small>TACTICAL HAZARD</small><strong id="icb-hazard-status-title">{hazard.label}</strong></div><button type="button" onClick={() => setHazardStatusDraft(null)} aria-label="Close hazard editor">×</button></header>
-          <p className="icb-hazard-location">{hazard.side ? `Outside · Side ${hazard.side}` : `Inside · ${hazard.floor}`} · Added {formatTime(hazard.createdAt)} by {hazard.createdBy}</p>
+          <p className="icb-hazard-location">{hazard.side ? `Outside · Side ${hazard.side}` : hazard.floor === "Roof" ? "Roof" : `Inside · ${hazard.floor}`} · Added {formatTime(hazard.createdAt)} by {hazard.createdBy}</p>
           <div className="icb-hazard-status-options" role="group" aria-label="Hazard status">
             {(["active", "mitigated", "resolved"] as const).map((status) => <button type="button" key={status} className={hazardStatusDraft.status === status ? `active ${status}` : status} onClick={() => setHazardStatusDraft((current) => current ? { ...current, status } : current)}>{status === "active" ? "⚠ Active" : status === "mitigated" ? "◐ Mitigated" : "✓ Resolved"}</button>)}
           </div>
@@ -648,7 +660,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       <label className="icb-interval"><span>INTERVAL</span><select disabled={criticalDisabled} value={state.par.intervalMinutes} onChange={(event) => void mutate({ action: "set-par-interval", intervalMinutes: Number(event.target.value) })}>{[10, 15, 20, 30].map((minutes) => <option key={minutes} value={minutes}>{minutes}</option>)}</select></label>
       <button className="icb-header-action" disabled={criticalDisabled} onClick={() => { armAlertTone(); void mutate({ action: "toggle-par" }); }}>{state.par.status === "running" ? "Pause" : "Start"}</button>
       <button className="icb-header-action" disabled={criticalDisabled} onClick={() => { armAlertTone(); alertedParRef.current = ""; void mutate({ action: "reset-par" }); }}>Reset</button>
-      <label className="icb-radio"><span>RADIO CHANNEL</span><input disabled={commandDisabled} value={radioDraft} onChange={(event) => setRadioDraft(event.target.value)} onBlur={() => { if (radioDraft !== state.radioChannel && !editors.radio.conflict) void mutate({ action: "set-radio", radioChannel: radioDraft }); }} placeholder="Not assigned" /></label>
+      <label className="icb-radio"><span>RADIO CHANNEL</span><input disabled={commandDisabled} value={radioDraft} maxLength={80} onFocus={() => setEditingRadio(true)} onChange={(event) => setRadioDraft(event.target.value)} onBlur={saveRadio} placeholder="Not assigned" /></label>
       <button className="icb-fullscreen" onClick={() => void toggleFullscreen()}>{isFullscreen ? "EXIT FULL SCREEN" : "FULL SCREEN"}</button>
       <button className={`icb-mayday ${state.mayday.active ? "active" : ""}`} disabled={criticalDisabled} onClick={() => setConfirm({ kind: "mayday", active: !state.mayday.active })}>{state.mayday.active ? "RESOLVE MAYDAY" : "MAYDAY"}</button>
     </header>
@@ -656,12 +668,12 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     {(!online || !readHealthy) && <p className={styles.offlineInfo} role="status">Ordinary changes prepare one local draft for review after reconnecting. Timed and critical confirmations require a successful live refresh. The shared board stays unchanged until a save is confirmed.</p>}
     {notice && <div className="icb-notice" role="alert">{notice}<button onClick={() => setNotice("")}>Dismiss</button></div>}
     {recoveryPanel}
-    {(editorConflict || radioDirty) && <section className={`${styles.recovery} ${styles.editorReview}`} aria-label="Review command edits">
+    {(editorConflict || reviewRadio) && <section className={`${styles.recovery} ${styles.editorReview}`} aria-label="Review command edits">
       <strong>{editorConflict ? "Saved command details changed while you were editing" : "Unsaved radio channel"}</strong>
       <p>Your draft is retained. Review the current department value before replacing it.</p>
-      {(editors.radio.conflict || radioDirty) && <div className={styles.editorReviewRow}>
+      {reviewRadio && <div className={styles.editorReviewRow}>
         <p><b>Radio channel</b> · Your draft: {radioDraft || "Not assigned"} · Saved: {editors.radio.saved || "Not assigned"}</p>
-        {editors.radio.conflict ? <><button disabled={commandDisabled} onClick={() => setEditorState({ ...editors, radio: reviewCommandEditor(editors.radio, false) })}>Use saved radio</button><button disabled={commandDisabled} onClick={() => setEditorState({ ...editors, radio: reviewCommandEditor(editors.radio, true) })}>Keep my radio draft</button></> : <button disabled={commandDisabled} onClick={() => void mutate({ action: "set-radio", radioChannel: radioDraft })}>Save radio draft</button>}
+        {editors.radio.conflict ? <><button disabled={commandDisabled} onClick={() => setEditorState({ ...editors, radio: reviewCommandEditor(editors.radio, false) })}>Use saved radio</button><button disabled={commandDisabled} onClick={() => setEditorState({ ...editors, radio: reviewCommandEditor(editors.radio, true) })}>Keep my radio draft</button></> : <button disabled={commandDisabled} onClick={saveRadio}>Save radio draft</button>}
       </div>}
       {editors.rit.conflict && <div className={styles.editorReviewRow}>
         <p><b>RIT</b> · Saved: {editors.rit.saved.unitId || "No unit"} · {employeeName(editors.rit.saved.chiefEmployeeId)} · {sentence(editors.rit.saved.readiness)}. Your draft remains in the RIT fields.</p>
@@ -739,11 +751,18 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             <button type="button" disabled={!selectedUnit} onClick={() => setSelectedUnit("")}>Deselect</button>
             <small role="status">{selectedUnit ? `${selectedUnit} selected. Tap a floor or outside side, then review and save.` : "Select a unit to place it. Tap a floor to view it."}</small>
           </div>}
+          {roofHazards.length > 0 && <section className={styles.roofHazards} aria-label="Roof hazards">
+            <strong>Roof</strong>
+            {roofHazards.map(hazard => <button type="button" className={`icb-hazard-chip ${hazard.status}`} key={hazard.id}
+              disabled={commandDisabled} onClick={() => openHazardStatusEditor(hazard)}>
+              {hazard.label} · {sentence(hazard.status)}
+            </button>)}
+          </section>}
           <nav className="icb-floor-tabs" aria-label="Building floors">{levels.map((level) => <button type="button" key={level} aria-pressed={activeLevel === level} className={activeLevel === level ? "active" : ""} onClick={() => selectFloor(level)}>{level}</button>)}</nav>
 
           {hazardEditorOpen && <form className="icb-hazard-editor" onSubmit={(event) => { event.preventDefault(); if (!hazardDraft.label.trim()) return setNotice("Select or type a hazard."); setHazardEditorOpen(false); void mutate({ action: "add-hazard", ...hazardDraft }); }}>
             <label><span>HAZARD</span><input autoFocus list="icb-hazard-options" value={hazardDraft.label} onChange={(event) => setHazardDraft((current) => ({ ...current, label: event.target.value }))} placeholder="Select or type a hazard" /><datalist id="icb-hazard-options">{hazardOptions.map((hazard) => <option key={hazard}>{hazard}</option>)}</datalist></label>
-            <label><span>PLACE IT</span><select value={hazardDraft.side ? `side:${hazardDraft.side}` : `floor:${hazardDraft.floor}`} onChange={(event) => { const [kind, value] = event.target.value.split(":"); setHazardDraft((current) => kind === "side" ? { ...current, floor: "", side: value as TacticalHazard["side"] } : { ...current, floor: value, side: "" }); }}><optgroup label="Inside building">{levels.map((level) => <option key={level} value={`floor:${level}`}>{level}</option>)}</optgroup><optgroup label="Outside building">{["A", "B", "C", "D"].map((side) => <option key={side} value={`side:${side}`}>Side {side}</option>)}</optgroup></select></label>
+            <label><span>PLACE IT</span><select value={hazardDraft.side ? `side:${hazardDraft.side}` : `floor:${hazardDraft.floor}`} onChange={(event) => { const [kind, value] = event.target.value.split(":"); setHazardDraft((current) => kind === "side" ? { ...current, floor: "", side: value as TacticalHazard["side"] } : { ...current, floor: value, side: "" }); }}><optgroup label="Inside building">{levels.map((level) => <option key={level} value={`floor:${level}`}>{level}</option>)}</optgroup><optgroup label="Outside building"><option value="floor:Roof">Roof</option>{["A", "B", "C", "D"].map((side) => <option key={side} value={`side:${side}`}>Side {side}</option>)}</optgroup></select></label>
             <button type="submit">Place Hazard</button><button type="button" onClick={() => setHazardEditorOpen(false)}>Cancel</button>
           </form>}
 

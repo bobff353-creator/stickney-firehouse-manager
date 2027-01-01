@@ -119,6 +119,24 @@
   color: #c9ff2f;
 }
 
+.roofHazards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  color: #fff;
+  font-size: 14px;
+}
+.boardGrid .roofHazards :global(.icb-hazard-chip) {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
 .boardGrid :global(.icb-hazard-chip) {
   cursor: pointer;
 }
@@ -232,7 +250,6 @@
   overflow-wrap: anywhere;
 }
 .recovery strong, .recovery p { color: inherit; }
-.recovery pre { max-height: 180px; overflow: auto; white-space: pre-wrap; color: inherit; }
 .recovery > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .recovery button { min-height: 44px; padding: 8px 12px; background: #143954; color: #fff; border: 1px solid #143954; border-radius: 6px; }
 .recovery button:disabled { opacity: .55; }

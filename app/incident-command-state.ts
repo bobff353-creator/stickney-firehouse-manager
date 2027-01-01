@@ -334,11 +334,12 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     const label = String(mutation.label ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
     if (!label) throw new Error("Select or type a hazard.");
     const floor = String(mutation.floor ?? "").slice(0, 40);
-    if (floor && !context.validLevels.has(floor)) throw new Error("Select a valid hazard level.");
+    if (floor && floor !== "Roof" && !context.validLevels.has(floor)) throw new Error("Select a valid hazard level.");
+    if (floor === "Roof" && mutation.side) throw new Error("Choose Roof or a building side.");
     const side = mutation.side && ["A", "B", "C", "D"].includes(mutation.side) ? mutation.side : "";
     if (!floor && !side) throw new Error("Place the hazard inside a level or on an exterior side.");
     state.hazards.push({ id: crypto.randomUUID(), label, floor, side, status: "active", mitigationNote: "", createdAt: context.now, createdBy: context.actor, updatedAt: context.now, updatedBy: context.actor });
-    summary = `${label} hazard added ${side ? `to Side ${side}` : `inside ${floor}`}`;
+    summary = `${label} hazard added ${side ? `to Side ${side}` : floor === "Roof" ? "on the roof" : `inside ${floor}`}`;
   } else if (mutation.action === "update-hazard") {
     const hazardIndex = state.hazards.findIndex((candidate) => candidate.id === mutation.hazardId);
     if (hazardIndex < 0) throw new Error("That hazard is no longer on the board.");
@@ -347,7 +348,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     if (status !== "active" && !mitigationNote) throw new Error("Describe how the hazard was mitigated or resolved.");
     const hazard = state.hazards[hazardIndex];
     state.hazards[hazardIndex] = { ...hazard, status, mitigationNote, updatedAt: context.now, updatedBy: context.actor };
-    summary = `${hazard.label} hazard marked ${status}${mitigationNote ? ` — ${mitigationNote}` : ""}`;
+    summary = `${hazard.label} hazard${hazard.floor === "Roof" ? " on the roof" : ""} marked ${status}${mitigationNote ? ` — ${mitigationNote}` : ""}`;
   } else if (mutation.action === "remove-hazard") {
     const hazard = state.hazards.find((candidate) => candidate.id === mutation.hazardId);
     if (!hazard) throw new Error("That hazard is no longer on the board.");

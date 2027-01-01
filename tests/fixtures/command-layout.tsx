@@ -13,11 +13,11 @@ import '../../app/readability.css';
 const params = new URLSearchParams(location.search);
 const now = new Date().toISOString();
 const state = emptyIncidentCommandState();
-state.building = {...state.building, floorCount:params.has('tower') ? 20 : params.has('unknown') ? null : 3, basement:params.has('tower') ? 'present' : 'unknown'};
+state.building = {...state.building, floorCount:params.has('stickney') ? 2 : params.has('tower') ? 20 : params.has('unknown') ? null : 3, basement:params.has('tower') ? 'present' : 'unknown'};
 const data = {
   departmentId:'fixture', draftScope:'fixture-layout', selectedIncident:'fixture-incident',
   incident:{incidentId:'fixture-incident',reportNumber:'FICTIONAL',callType:'Fictional training call',address:'100 Example Street',city:'Test City',dispatchedAt:now,source:'Local fixture',receivedAt:now},
-  preplan:null, personnel:[], cadUnits:params.has('touch') ? ['Engine A','Truck B','Medic C','Engine D'] : ['Fixture Engine'],
+  preplan:null, personnel:[], cadUnits:params.has('stickney') ? ['STIF'] : params.has('touch') ? ['Engine A','Truck B','Medic C','Engine D'] : ['Fixture Engine'],
   state, events:[], canManage:!params.has('reader'),
   connection:{status:'stale',label:'Older stored incident · Upstream CAD connection not independently verified',stale:true,lastUpdatedAt:now}, generatedAt:now
 };
@@ -47,5 +47,5 @@ window.fetch=async(input,options)=>{
   if (String(input).startsWith('/api/command-snapshots') && (!options?.method || options.method==='GET')) return Response.json({records:[],reports:[],currentCommandRevision:0,generatedAt:now});
   throw Error('Fixture blocks external requests');
 };
-if(params.has('touch')) window.addEventListener('fixture-update',()=>{data.state.revision++;});
+if(params.has('touch')) window.addEventListener('fixture-update',()=>{data.state.revision++;if(params.has('radioConflict'))data.state.radioChannel='Blue';});
 createRoot(root).render(params.has('touch') ? <section id="portal-workspace"><CommandBoard embedded/></section> : <CommandBoard/>);

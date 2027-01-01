@@ -33,3 +33,26 @@ export function commandDraftReview(draft: CommandDraft, incidentId: string | und
 export function commandSaveConfirmed(draft: CommandDraft, receipt: { ok?: boolean; incidentId?: string; requestId?: string; savedRevision?: number }) {
   return receipt.ok === true && receipt.incidentId === draft.incidentId && receipt.requestId === draft.requestId && receipt.savedRevision === draft.expectedRevision + 1;
 }
+
+// Describe the proposal without treating a local draft as a confirmed change.
+export function commandDraftSummary(change: CommandAction, person: (id:string) => string, hazard: (id:string) => string) {
+  const location = (floor?:string, side?:string) => [floor, side && `Side ${side}`].filter(Boolean).join(" · ");
+  const chief = (id:string) => id ? person(String(id)) : "No chief assigned";
+  switch (change.action) {
+    case "assign-unit":
+      return [change.unitId, change.assignment === "write-in" ? change.customAssignment : change.assignment,
+        location(change.floor, change.side), change.status !== change.assignment && change.status,
+        change.crewStrength === null ? "Crew count unknown" : change.crewStrength && `Crew of ${change.crewStrength}`].filter(Boolean).join(" · ");
+    case "set-radio": return change.radioChannel ? `Radio channel · ${change.radioChannel}` : "Clear radio channel";
+    case "assign-position": return `${change.position} · ${change.assignee ? person(String(change.assignee)) : "Clear assignment"}`;
+    case "add-manual-unit": return `Add ${change.unitId} on scene`;
+    case "set-building": return [change.floorCount == null ? "Height unknown" : `${change.floorCount} ${change.floorCount===1?'floor':'floors'}`, `Basement ${change.basement}`].join(" · ");
+    case "set-rit": return [change.unitId || "No RIT unit", chief(change.chiefEmployeeId), change.readiness].join(" · ");
+    case "set-rehab": return [(Array.isArray(change.unitIds) && change.unitIds.join(", ")) || "No Rehab units", chief(change.chiefEmployeeId), change.assignmentNote || "No location note"].join(" · ");
+    case "add-hazard": return [change.label, location(change.floor, change.side)].filter(Boolean).join(" · ");
+    case "update-hazard": return [hazard(change.hazardId), change.status, change.mitigationNote].filter(Boolean).join(" · ");
+    case "remove-hazard": return `Remove ${hazard(change.hazardId)}`;
+    case "set-support": return `${change.resource} · ${String(change.status).replaceAll("_", " ")}`;
+    default: return "Review the downloaded draft before proceeding.";
+  }
+}
