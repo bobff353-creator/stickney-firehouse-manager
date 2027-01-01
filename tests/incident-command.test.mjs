@@ -46,18 +46,49 @@ test("command roles survive refreshes, keep legacy assignments, and clear only l
   assert.throws(()=>reduceIncidentCommandState(released,{action:"assign-position",position:"Division 1",assignee:"unit:E1201"},context()));
 });
 
-test("RIT Chief has one source of truth and accepts only roster selections", async () => {
-  const {emptyIncidentCommandState,reduceIncidentCommandState,positionAssignee,positionList} = await loadCommandModule();
-  const state=reduceIncidentCommandState(emptyIncidentCommandState(),{action:"set-rit",unitId:"E1201",chiefEmployeeId:"employee-1",readiness:"ready"},context()).state;
-  assert.equal(positionAssignee(state,"RIT Chief"),"employee-1");
-  assert.ok(positionList(state).includes("RIT Chief"));
-  const change=assignee=>reduceIncidentCommandState(state,{action:"assign-position",position:"RIT Chief",assignee},context()).state;
-  for (const id of ["unit:E1201","foreign","manual:test"]) assert.throws(()=>change(id));
-  const cleared=change("");
-  assert.equal(cleared.rit.chiefEmployeeId,"");
+test("chiefs use arrived, available incident units across Command Positions, RIT and Rehab", async () => {
+  const {emptyIncidentCommandState,reduceIncidentCommandState,positionAssignee,positionList,availableChief}=await loadCommandModule();
+  const apply=(state,change)=>reduceIncidentCommandState(state,change,context()).state;
+  const state=emptyIncidentCommandState();
+  const unit={assignment:"Staging",floor:"",side:"",status:"On scene",crewStrength:null};
+  const rit={action:"set-rit",unitId:"E1201",chiefEmployeeId:"unit:T1204",readiness:"ready"};
+  const rehab={action:"set-rehab-sector",providerUnitId:"",chiefEmployeeId:"unit:T1204",assignmentNote:"North"};
+  const position={action:"assign-position",position:"RIT Chief",assignee:"unit:T1204"};
+  for(const input of [undefined,{status:"Responding"},{status:"Rehab"},{status:"Released"},{floor:"Floor 2"},{side:"B"},
+    {assignment:"Primary Search"},{assignment:"Ventilation",status:"Staged"}]){
+    if(input)state.units.T1204={...unit,...input};
+    for(const change of [rit,rehab,position])assert.throws(()=>apply(state,change));
+  }
+  state.units.T1204=unit;
+  state.units.E1201={...unit,status:"Staged"};
+  for(const chiefEmployeeId of ["employee-1","manual:BC","unit:OTHER"])assert.throws(()=>apply(state,{...rit,chiefEmployeeId}));
+  const occupied=[
+    apply(state,{...position,position:"Safety"}),
+    apply(state,{...rehab,chiefEmployeeId:"",providerUnitId:"T1204"}),
+    apply(state,{...rit,chiefEmployeeId:"",unitId:"T1204"}),
+    apply(state,{...rit,chiefEmployeeId:"",additionalUnitIds:["T1204"]}),
+    apply(state,{action:"set-rehab",unitIds:["T1204"],chiefEmployeeId:""})
+  ];
+  for(const board of occupied)for(const sector of ["rit","rehab"])assert.equal(availableChief(board,"T1204",sector),false);
+  assert.throws(()=>apply(state,{...rit,unitId:"T1204"}));
+  assert.throws(()=>apply(state,{...rehab,providerUnitId:"T1204"}));
+  const team=apply(state,rit);
+  assert.equal(positionAssignee(team,"RIT Chief"),"unit:T1204");
+  assert.equal(apply(state,position).rit.chiefEmployeeId,"unit:T1204");
+  assert.throws(()=>apply(team,rehab));
+  assert.throws(()=>apply(team,{...position,position:"Safety"}));
+  assert.throws(()=>apply(team,{action:"assign-unit",unitId:"T1204",assignment:"Fire Attack",floor:"Floor 2"}));
+  const cleared=apply(team,{...position,assignee:""});
   assert.equal(cleared.rit.unitId,"E1201");
   assert.equal(cleared.rit.readiness,"ready");
   assert.ok(!positionList(cleared).includes("RIT Chief"));
+  assert.throws(()=>apply(team,{...rehab,chiefEmployeeId:"unit:E1201"}));
+  const staffed=apply(apply(state,position),{...rehab,chiefEmployeeId:"unit:E1201"});
+  assert.equal(staffed.rehab.chiefEmployeeId,"unit:E1201");
+  for(const [board,sector] of [[team,"rit"],[apply(state,rehab),"rehab"]]){
+    const released=apply(board,{action:"assign-unit",unitId:"T1204",assignment:"Staging",status:"Released"});
+    assert.equal(released[sector].chiefEmployeeId,"");
+  }
 });
 
 test("Overhaul and write-in assignments keep their names through saved state and history", async () => {
@@ -108,13 +139,19 @@ test("command state separates CAD units from audited manual on-scene units", asy
   assert.equal(manual.state.positions.Safety, "manual:Chief Smith / BC-1");
 });
 
-test("rehab chief accepts a roster member or a typed chief name without weakening RIT validation", async () => {
-  const { emptyIncidentCommandState, reduceIncidentCommandState } = await loadCommandModule();
-  const typed = reduceIncidentCommandState(emptyIncidentCommandState(), { action: "set-rehab", unitIds: ["E1201"], chiefEmployeeId: "manual:Chief Smith / BC 1" }, context());
-  assert.equal(typed.state.rehab.chiefEmployeeId, "manual:Chief Smith / BC 1");
-  const roster = reduceIncidentCommandState(typed.state, { action: "set-rehab", unitIds: ["E1201"], chiefEmployeeId: "employee-1" }, context());
-  assert.equal(roster.state.rehab.chiefEmployeeId, "employee-1");
-  assert.throws(() => reduceIncidentCommandState(roster.state, { action: "set-rit", unitId: "E1201", chiefEmployeeId: "manual:Outside Chief", readiness: "ready" }, context()), /authorized active employee/);
+test("previous chief names and employee links are retained until cleared, never offered for new assignments", async () => {
+  const {emptyIncidentCommandState,reduceIncidentCommandState:reduce}=await loadCommandModule();
+  const saved=emptyIncidentCommandState();
+  saved.rit.chiefEmployeeId="employee-1";
+  saved.rehab.chiefEmployeeId="manual:Outside chief";
+  const rit={action:"set-rit",...saved.rit,unitId:"E1201"};
+  const rehab={action:"set-rehab",unitIds:[],chiefEmployeeId:saved.rehab.chiefEmployeeId};
+  for (const change of [rit,rehab]) {
+    assert.throws(()=>reduce(emptyIncidentCommandState(),change,context()));
+    const same=reduce(saved,change,context()).state;
+    assert.equal(same.rit.chiefEmployeeId,"employee-1");
+    assert.equal(same.rehab.chiefEmployeeId,"manual:Outside chief");
+  }
 });
 
 test("PAR is confirmed separately for each CAD unit", async () => {
@@ -200,6 +237,7 @@ test("new RIT additions must still be in staging when saved, existing crews stay
 test("RIT validates every additional unit and release leaves the rest assigned for review",async()=>{
   const {emptyIncidentCommandState, reduceIncidentCommandState:reduce}=await loadCommandModule();
   const ctx=context(), start=emptyIncidentCommandState();
+  start.rit.chiefEmployeeId="employee-1";
   const set={action:"set-rit",unitId:"E1201",chiefEmployeeId:"employee-1",readiness:"ready"};
   start.units.T1204={assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
   const team=reduce(start,{...set,additionalUnitIds:["T1204"]},ctx).state;
@@ -300,8 +338,8 @@ test("Command Board is under Field, permission gated, durable, and contains no c
   assert.match(page, /\+ ADD UNIT/);
   assert.match(page, /icb-add-unit-form/);
   assert.match(page, /add-manual-unit/);
-  assert.match(page, /icb-rehab-chief-suggestions/);
-  assert.match(page, /<input list="icb-rehab-chief-suggestions"[^\n]+placeholder="Name or unit"/);
+  assert.match(page, /chiefPicker\("rehab",rehabChiefs\)/);
+  assert.match(page, /chiefPicker\("rit",ritChiefs\)/);
   assert.match(page, /icb-idle-body/);
   assert.match(page, /icb-panel-toggle/);
   assert.match(page, /dropUnitOnSide/);

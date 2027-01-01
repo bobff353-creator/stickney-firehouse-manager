@@ -251,6 +251,8 @@ export function normalizeIncidentCommandState(value: unknown): IncidentCommandSt
 }
 
 function clearUnitDuties(state: IncidentCommandState, id: string) {
+  if (state.rit.chiefEmployeeId === "unit:"+id) state.rit.chiefEmployeeId = "";
+  if (state.rehab.chiefEmployeeId === "unit:"+id) state.rehab.chiefEmployeeId = "";
   state.rehab.unitIds = state.rehab.unitIds.filter(unit => unit !== id);
   if (state.rehab.providerUnitId === id) state.rehab.providerUnitId = "";
   if (state.rit.unitId === id || state.rit.additionalUnitIds.includes(id)) {
@@ -279,20 +281,45 @@ export function validateWriteInAssignment(value: unknown) {
   return { label, error: standard ? `Choose ${standard} from the assignment list.` : "" };
 }
 
-function validEmployee(value: string, context: ReduceContext) {
-  if (value && !context.validPersonnel.has(value)) throw new Error("Select an authorized active employee.");
-  return value;
+export type ChiefSector = "rit" | "rehab";
+
+export function chiefDuty(state: IncidentCommandState, id: string) {
+  if (state.rit.chiefEmployeeId === "unit:"+id) return "RIT Chief";
+  if (state.rehab.chiefEmployeeId === "unit:"+id) return "Rehab Chief";
+  return "";
 }
 
-function validChiefAssignee(value: string, context: ReduceContext) {
-  const assignee = String(value ?? "").trim();
-  if (!assignee || context.validPersonnel.has(assignee)) return assignee;
-  if (assignee.startsWith("manual:")) {
-    const label = assignee.slice(7).trim().replace(/\s+/g, " ").slice(0, 80);
-    if (!label) throw new Error("Enter a chief name or unit.");
-    return `manual:${label}`;
+export function idleOnScene(unit?: Pick<CommandUnitState,"status"|"assignment"|"floor"|"side">) {
+  return !!unit && (unit.status === "On scene" || unit.status === "Staged") &&
+    (!unit.assignment || unit.assignment === "Staging") && !unit.floor && !unit.side;
+}
+
+// The saved sector and unsaved form both use this rule. Staging is the
+// board's initial assignment for a newly arrived mutual-aid unit.
+export function availableChief(state: IncidentCommandState, id: string, sector: ChiefSector) {
+  const other = sector === "rit" ? state.rehab : state.rit;
+  return idleOnScene(state.units[id]) && !Object.values(state.positions).includes("unit:"+id) &&
+    state.rit.unitId !== id && !state.rit.additionalUnitIds.includes(id) &&
+    state.rehab.providerUnitId !== id && !state.rehab.unitIds.includes(id) &&
+    other.chiefEmployeeId !== "unit:"+id;
+}
+
+function validateChiefChange(before: IncidentCommandState, after: IncidentCommandState, sector: ChiefSector, context: ReduceContext) {
+  const value = after[sector].chiefEmployeeId;
+  if (value === "") return;
+  const changed = value !== before[sector].chiefEmployeeId;
+  // Retain older personnel IDs and write-ins until explicitly replaced or cleared.
+  if (typeof value !== "string" || !value.startsWith("unit:")) {
+    if (!changed) return;
+    throw new Error("Choose an unassigned unit on scene for chief.");
   }
-  throw new Error("Select a roster member or enter a chief name or unit.");
+  const id = value.slice(5);
+  if (changed && (!context.validUnits.has(id) || !availableChief(before,id,sector))) {
+    throw new Error("Choose an unassigned unit on scene for chief.");
+  }
+  if (!availableChief(after,id,sector) && (changed || availableChief(before,id,sector))) {
+    throw new Error("Replace or clear the "+chiefDuty(after,id)+" before assigning this unit elsewhere.");
+  }
 }
 
 function validUnit(value: string, context: ReduceContext) {
@@ -331,8 +358,7 @@ function remainingParSeconds(state: IncidentCommandState, now: string) {
 // Only new additions must be in staging. Preserve saved crews when their duties change.
 export function availableForRit(state: IncidentCommandState, id: string) {
   const unit = state.units[id];
-  return !!unit && (unit.status === "Staged" || (unit.status === "On scene" && unit.assignment === "Staging")) &&
-    unit.assignment !== "Rehab" && !state.rehab.unitIds.includes(id) && state.rehab.providerUnitId !== id;
+  return idleOnScene(unit) && !chiefDuty(state,id) && !state.rehab.unitIds.includes(id) && state.rehab.providerUnitId !== id;
 }
 
 function commandNote(value: unknown, label = "MAYDAY notes"): string {
@@ -343,7 +369,8 @@ function commandNote(value: unknown, label = "MAYDAY notes"): string {
 }
 
 export function reduceIncidentCommandState(current: IncidentCommandState, mutation: CommandAction, context: ReduceContext): ReduceResult {
-  const state = structuredClone(normalizeIncidentCommandState(current));
+  const before = normalizeIncidentCommandState(current);
+  const state = structuredClone(before);
   let eventType: string = mutation.action;
   let summary: string = mutation.action;
 
@@ -372,7 +399,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
       const existing = matchingPosition(state, position);
       if (existing && existing !== position) throw new Error("Choose the existing position to update it.");
       if (position === "RIT Chief") {
-        state.rit.chiefEmployeeId = validEmployee(mutation.assignee, context);
+        state.rit.chiefEmployeeId = mutation.assignee;
       } else {
         const assignee = validCommandAssignee(mutation.assignee, context);
         if (!assignee) clearPosition(state, position);
@@ -395,7 +422,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     const unitId = validUnit(mutation.unitId, context);
     const previous = state.units[unitId];
     const roles = positionList(state).filter(role => state.positions[role] === `unit:${unitId}`).map(positionLabel);
-    const duties = [...roles, (state.rit.unitId === unitId || state.rit.additionalUnitIds.includes(unitId)) && "RIT", state.rehab.unitIds.includes(unitId) && "Rehab", state.rehab.providerUnitId === unitId && "Rehab crew"].filter(Boolean);
+    const duties = [...roles, chiefDuty(state,unitId), (state.rit.unitId === unitId || state.rit.additionalUnitIds.includes(unitId)) && "RIT", state.rehab.unitIds.includes(unitId) && "Rehab", state.rehab.providerUnitId === unitId && "Rehab crew"].filter(Boolean);
     clearUnitDuties(state, unitId);
     state.units[unitId] = { status: "Released", assignment: previous?.assignment ?? "Staging", floor: "", side: "", crewStrength: previous?.crewStrength ?? null };
     summary = `${unitId} released from the incident${duties.length ? " · Cleared " + duties.join(", ") : ""}`;
@@ -490,7 +517,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     }
     state.rit = {
       unitId,
-      chiefEmployeeId: validEmployee(mutation.chiefEmployeeId, context),
+      chiefEmployeeId: mutation.chiefEmployeeId,
       readiness: oneOf(["not_reported", "assembling", "ready"] as const, mutation.readiness, "RIT readiness"),
       additionalUnitIds,
     };
@@ -503,7 +530,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     state.rehab = {
       ...state.rehab,
       providerUnitId: provider,
-      chiefEmployeeId: validChiefAssignee(mutation.chiefEmployeeId, context),
+      chiefEmployeeId: mutation.chiefEmployeeId,
       assignmentNote: String(mutation.assignmentNote ?? "").trim().replace(/\s+/g, " ").slice(0, 120),
     };
     summary = `Rehab sector updated · Crew / ambulance ${provider || "not assigned"}`;
@@ -519,7 +546,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     state.rehab = {
       ...state.rehab,
       unitIds,
-      chiefEmployeeId: validChiefAssignee(mutation.chiefEmployeeId, context),
+      chiefEmployeeId: mutation.chiefEmployeeId,
       assignmentNote: String(mutation.assignmentNote ?? "").trim().replace(/\s+/g, " ").slice(0, 120),
     };
     for (const unitId of unitIds) {
@@ -610,6 +637,8 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     summary = "Incident command board ended and locked for reporting";
   }
 
+  validateChiefChange(before,state,"rit",context);
+  validateChiefChange(before,state,"rehab",context);
   state.revision += 1;
   state.updatedAt = context.now;
   state.updatedBy = context.actor;

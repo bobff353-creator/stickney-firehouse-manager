@@ -11,6 +11,7 @@ type Props = {
   initial: CommandPosition | null;
   state: IncidentCommandState;
   units: string[];
+  ritChiefs: string[];
   personnel: {id:string; name:string; rank:string}[];
   ritDirty: boolean;
   disabled: boolean;
@@ -20,7 +21,7 @@ type Props = {
   onSave: (key:PositionChoice, value:string)=>void;
 };
 
-export default function PositionEditor({initial,state,units,personnel,ritDirty,disabled,online,label,onClose,onSave}:Props) {
+export default function PositionEditor({initial,state,units,ritChiefs,personnel,ritDirty,disabled,online,label,onClose,onSave}:Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [original] = useState(state);
   const [choice,setChoice] = useState<PositionChoice | "other" | "">(initial ?? "");
@@ -35,8 +36,9 @@ export default function PositionEditor({initial,state,units,personnel,ritDirty,d
   const current = key === "Scribe / Plans" ? splitRole : key && matchingPosition(state,key);
   const latest = current ? positionAssignee(state,current) : "";
   const conflict = latest !== saved;
-  const unavailable = selection && selection !== "manual" && !personnel.some(person=>person.id===selection)
-    && (rit || !selection.startsWith("unit:") || !units.includes(selection.slice(5)));
+  const unitOptions = rit ? ritChiefs : units;
+  const unavailable = selection && selection !== "manual" && (rit || !personnel.some(person=>person.id===selection))
+    && (!selection.startsWith("unit:") || !unitOptions.includes(selection.slice(5)));
   const blocked = disabled || conflict || (rit && ritDirty);
   const dirty = value !== saved || Boolean(title.trim());
   useUnsavedWork(dirty,false);
@@ -63,7 +65,7 @@ export default function PositionEditor({initial,state,units,personnel,ritDirty,d
           <select value={choice} onChange={event=>{
             const next = event.target.value as typeof choice;
             setChoice(next);
-            if (next === "RIT Chief" && (selection === "manual" || selection.startsWith("unit:"))) setSelection("");
+            if (next === "RIT Chief" || choice === "RIT Chief") setSelection("");
           }}>
             <option value="">Choose a position</option>
             <optgroup label="Command">{chiefPositions.map(roleOption)}
@@ -79,11 +81,11 @@ export default function PositionEditor({initial,state,units,personnel,ritDirty,d
         </label>}
         <label className={styles.noteField}>Assign to
           <select id="icb-command-assignees" disabled={!choice} value={selection} onChange={event=>setSelection(event.target.value)}>
-            <option value="">Choose {rit ? "an employee" : "a name or unit"}</option>
-            {unavailable && <option value={selection} disabled>{label(selection)} · Unavailable</option>}
+            <option value="">{rit ? (ritChiefs.length ? "Choose an unassigned unit" : "No free units") : "Choose a name or unit"}</option>
+            {unavailable && <option value={selection} disabled>{label(selection)} · {rit && saved === selection && !selection.startsWith("unit:") ? "Saved" : "Unavailable"}</option>}
             {!rit && <option value="manual">Enter name or unit…</option>}
-            {!rit && units.length > 0 && <optgroup label="Units on scene">{units.map(id=><option key={id} value={"unit:"+id}>{id}</option>)}</optgroup>}
-            <optgroup label="Employees">{personnel.map(person=><option key={person.id} value={person.id}>{formatEmployeeName(person.name)}{person.rank ? " · "+person.rank : ""}</option>)}</optgroup>
+            {unitOptions.length > 0 && <optgroup label="Units on scene">{unitOptions.map(id=><option key={id} value={"unit:"+id}>{id}</option>)}</optgroup>}
+            {!rit && <optgroup label="Employees">{personnel.map(person=><option key={person.id} value={person.id}>{formatEmployeeName(person.name)}{person.rank ? " · "+person.rank : ""}</option>)}</optgroup>}
           </select>
         </label>
         {selection === "manual" && <label className={styles.noteField}>Name or unit
@@ -94,7 +96,7 @@ export default function PositionEditor({initial,state,units,personnel,ritDirty,d
       {key === "Scribe / Plans" && <p>Assign one person to both roles. You can change each separately later.</p>}
       {rit && <p>{ritDirty ? "Save or review your pending RIT Team changes first." : "This also updates the chief in RIT Team."}</p>}
       {conflict && <p role="alert">This position has changed. Current assignment: {latest ? label(latest) : "Unassigned"}. Close and reopen to review it.</p>}
-      {unavailable && <p role="alert">Choose an available employee or unit.</p>}
+      {unavailable && saved !== selection && <p role="alert">Choose an available unit.</p>}
       {!online && <p>Updates interrupted. Review and send your draft after reconnecting.</p>}
       <footer>
         {initial && saved && <button type="button" disabled={blocked} onClick={()=>{

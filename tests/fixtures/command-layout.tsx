@@ -24,6 +24,11 @@ if (params.has("staging")) {
   state.units["Engine D"] = {assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
   state.units["Medic C"] = {assignment:"Ventilation",status:"On scene",floor:"Floor 1",side:"",crewStrength:null};
 }
+if (params.has("chiefs")) {
+  state.manualUnits=["AID BC 1","EN ROUTE"];
+  state.units["AID BC 1"]={assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
+  state.units["EN ROUTE"]={assignment:"Staging",status:"Responding",floor:"",side:"",crewStrength:null};
+}
 const data = {
   departmentId:'fixture', draftScope:'fixture-layout', selectedIncident:'fixture-incident',
   incident:{incidentId:'fixture-incident',reportNumber:'FICTIONAL',callType:'Fictional training call',address:'100 Example Street',city:'Test City',dispatchedAt:now,source:'Local fixture',receivedAt:now},

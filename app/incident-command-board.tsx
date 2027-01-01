@@ -15,7 +15,7 @@ import { changeCommandEditor, commandEditorDirty, reconcileCommandEditors, revie
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import {
   positionList, positionLabel, positionAssignee, type CommandPosition,
-  availableForRit,
+  availableForRit, availableChief, chiefDuty, idleOnScene, type ChiefSector,
   emptyIncidentCommandState,
   searchPhases,
   supportResources,
@@ -532,6 +532,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   };
   const stagedUnits = onSceneUnits.filter((unitId) => state?.units[unitId]?.status === "Staged" || state?.units[unitId]?.assignment === "Staging");
   const employeeName = (employeeId: string) => {
+    if (employeeId.startsWith("unit:")) return employeeId.slice(5);
     if (employeeId.startsWith("manual:")) return employeeId.slice(7);
     const person = data?.personnel.find((candidate) => candidate.id === employeeId);
     return person ? formatEmployeeName(person.name) : "Assign";
@@ -542,12 +543,6 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     const person = data?.personnel.find((candidate) => candidate.id === assignee);
     return person ? formatEmployeeName(person.name) : assignee;
   }
-  const encodeChiefAssignee = (value: string) => {
-    const label = value.trim().replace(/\s+/g, " ");
-    if (!label) return "";
-    const person = data?.personnel.find((candidate) => formatEmployeeName(candidate.name).toLowerCase() === label.toLowerCase());
-    return person?.id ?? `manual:${label}`;
-  };
   const addManualUnit = () => {
     const unitId = manualUnitDraft.trim().replace(/\s+/g, " ");
     if (!unitId) return setNotice("Enter a unit name or identifier.");
@@ -585,7 +580,10 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const assignmentIssue = !assignmentDraft ? "" :
     assignmentDraft.scope !== editorScope || assignmentDraft.revision !== state?.revision || !onSceneUnits.includes(assignmentDraft.unitId)
       ? "The board changed. Close this window and review the current assignment before trying again."
-      : releasing ? "" : assignmentDraft.assignment === "Rehab" && assignmentDraft.unitId === state?.rehab.providerUnitId
+      : releasing ? ""
+      : state && chiefDuty(state,assignmentDraft.unitId) && !idleOnScene(assignmentDraft)
+        ? "Replace or clear the "+chiefDuty(state,assignmentDraft.unitId)+" before moving this unit."
+      : assignmentDraft.assignment === "Rehab" && assignmentDraft.unitId === state?.rehab.providerUnitId
         ? "Replace or clear the crew running Rehab before sending it to rest."
       : assignmentDraft.assignment === "Rehab" && (assignmentDraft.floor || assignmentDraft.side || assignmentDraft.status !== "Rehab")
         ? "Choose a new assignment to move this unit out of Rehab."
@@ -886,8 +884,36 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     <strong>{state.mayday.active && <span role="alert" className={styles.maydayAlert}>MAYDAY ACTIVE</span>}{data.incident.address || "Address not provided"}</strong>
     <span>{data.incident.callType || "Call type not provided"} · #{data.incident.reportNumber || "Unavailable"}</span>
   </>;
+  const proposed = { ...state, rit:ritDraft, rehab:{ ...state.rehab, ...rehabDraft } };
+  const reservedChief = (id:string) => chiefDuty(state,id) || chiefDuty(proposed,id);
+  const chiefOptions = (sector:ChiefSector) => onSceneUnits.filter(id=>
+    availableChief(state,id,sector) && availableChief(proposed,id,sector));
+  const ritChiefs = chiefOptions("rit"), rehabChiefs = chiefOptions("rehab");
+  const staleChief = (sector:ChiefSector, options:string[]) => {
+    const value = proposed[sector].chiefEmployeeId;
+    return Boolean(value && value !== state[sector].chiefEmployeeId && !options.includes(value.slice(5)));
+  };
+  const staleRitChief = staleChief("rit",ritChiefs);
+  const staleRehabChief = staleChief("rehab",rehabChiefs);
+  function chiefPicker(sector:ChiefSector, options:string[]) {
+    const value = proposed[sector].chiefEmployeeId;
+    const title = sector === "rit" ? "RIT Chief" : "Rehab Chief";
+    return <label><span>{title.toUpperCase()}</span>
+      <select aria-label={title} disabled={commandDisabled} value={value} onChange={event=>{
+        const chiefEmployeeId = event.target.value;
+        if (sector === "rit") setRitDraft({...ritDraft,chiefEmployeeId});
+        else setRehabDraft({...rehabDraft,chiefEmployeeId});
+      }}>
+        <option value="">{options.length || value ? "Not assigned" : "No free units"}</option>
+        {value && !options.some(id=>"unit:"+id===value) && <option value={value} disabled>
+          {commandAssigneeLabel(value)} · {value.startsWith("unit:") ? "Unavailable" : "Saved"}
+        </option>}
+        {options.map(id=><option key={id} value={"unit:"+id}>{id}</option>)}
+      </select>
+    </label>;
+  }
   const extraRit = ritDraft.additionalUnitIds ?? [];
-  const ritOptions = stagedUnits.filter(id => id !== ritDraft.unitId && !extraRit.includes(id) && availableForRit(state, id));
+  const ritOptions = stagedUnits.filter(id => !reservedChief(id) && id !== ritDraft.unitId && !extraRit.includes(id) && availableForRit(state, id));
   const unavailableRit = extraRit.filter(id => !onSceneUnits.includes(id) ||
     (!state.rit.additionalUnitIds.includes(id) && !availableForRit(state, id)));
   const emergency = state.mayday.active ? state.mayday.details : undefined;
@@ -939,7 +965,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     {picker}
     {state.mayday.active && <div className={styles.maydayFrame} aria-hidden="true" />}
     {positionEditor?.scope === editorScope && data.canManage && <PositionEditor
-      initial={positionEditor.role} state={state} units={onSceneUnits} personnel={data.personnel}
+      initial={positionEditor.role} state={state} units={onSceneUnits.filter(id=>!reservedChief(id))} ritChiefs={ritChiefs} personnel={data.personnel}
       ritDirty={ritDirty} disabled={commandDisabled} online={online && readHealthy} label={commandAssigneeLabel}
       onClose={()=>setPositionEditor(null)} onSave={(position,assignee)=>{
         setPositionEditor(null);
@@ -1148,7 +1174,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
                 <strong>{unitId}</strong><small>{unit ? `${unit.floor || (unit.side ? "Outside" : "No level")} · ${unit.side ? `Side ${unit.side}` : "No side"}` : "Not assigned"}</small>
                 {unit?.crewNames && <small className={styles.crewNames}>{unit.crewNames}</small>}
               </div>
-              <button type="button" className="icb-edit-assignment" disabled={commandDisabled} onClick={(event) => { event.stopPropagation(); openAssignmentEditor(unitId); }}>{unit?.assignment || "Assign unit"}</button>
+              <button type="button" className="icb-edit-assignment" disabled={commandDisabled} onClick={(event) => { event.stopPropagation(); openAssignmentEditor(unitId); }}>{chiefDuty(state,unitId) || unit?.assignment || "Assign unit"}</button>
               <button className={confirmed ? "confirmed" : ""} disabled={criticalDisabled || Boolean(confirmed)} onClick={(event) => { event.stopPropagation(); void mutate({ action: "confirm-par-unit", unitId }); }}>{confirmed ? "PAR ✓" : "PAR"}</button>
             </article>;
           })}</div>}
@@ -1221,7 +1247,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           <section {...panelProps("Rehab Sector")} className={`icb-dark-panel icb-rehab-sector ${styles.centerDisclosure}`}>
             <header>
               <button type="button" className="icb-panel-toggle" aria-expanded={rehabOpen} aria-controls="icb-rehab-fields" onClick={() => toggleSector("Rehab Sector", () => setRehabExpanded(current => !current))}><span>REHAB SECTOR</span><b aria-hidden="true">{rehabOpen ? "−" : "+"}</b></button>
-              <small>{!rehabOpen && rehabDirty ? "Unsaved edits" : state.rehab.providerUnitId || "Not assigned"}</small>{panelButton("Rehab Sector")}
+              <small>{!rehabOpen && rehabDirty ? "Unsaved edits" : state.rehab.providerUnitId || (state.rehab.chiefEmployeeId ? "Chief · "+commandAssigneeLabel(state.rehab.chiefEmployeeId) : "Not assigned")}</small>{panelButton("Rehab Sector")}
             </header>
             <div id="icb-rehab-fields" className="icb-rehab-fields" hidden={!rehabOpen}>
               <label><span>REHAB CREW / AMBULANCE</span>
@@ -1230,15 +1256,16 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
                   {rehabDraft.providerUnitId && !onSceneUnits.includes(rehabDraft.providerUnitId) && <option disabled value={rehabDraft.providerUnitId}>{rehabDraft.providerUnitId} · unavailable</option>}
                   {onSceneUnits.map(id => {
                     const resting = state.rehab.unitIds.includes(id) || state.units[id]?.status === "Rehab";
-                    return <option key={id} value={id} disabled={resting}>{id}{resting ? " · resting" : ""}</option>;
+                    return <option key={id} value={id} disabled={resting || !!reservedChief(id)}>{id}{resting ? " · resting" : reservedChief(id) ? " · Chief" : ""}</option>;
                   })}
                 </select>
               </label>
-              <label><span>REHAB CHIEF</span><datalist id="icb-rehab-chief-suggestions">{data.personnel.map((person) => <option key={person.id} value={formatEmployeeName(person.name)}>{person.rank}</option>)}</datalist><input list="icb-rehab-chief-suggestions" disabled={!data.canManage} maxLength={80} value={commandAssigneeLabel(rehabDraft.chiefEmployeeId)} onChange={(event) => setRehabDraft((current) => ({ ...current, chiefEmployeeId: encodeChiefAssignee(event.target.value) }))} placeholder="Name or unit" /></label>
+              {chiefPicker("rehab",rehabChiefs)}
+              {staleRehabChief && <p className={styles.editorHint} role="alert">Rehab Chief is unavailable. Choose another unit or clear the selection.</p>}
               <label className="icb-rehab-note"><span>REHAB ASSIGNMENT / LOCATION</span><input disabled={!data.canManage} maxLength={120} value={rehabDraft.assignmentNote} onChange={(event) => setRehabDraft((current) => ({ ...current, assignmentNote: event.target.value }))} placeholder="Type assignment or rehab location" /></label>
               {rehabDirty && <p className={styles.editorHint} role="status">{editors.rehab.conflict ? "Saved Rehab changed. Review the comparison above before saving." : "Unsaved Rehab changes"}</p>}
               <p className={styles.sectorHelp}>Choose the unit running Rehab. Use Units in Rehab for crews resting here.</p>
-              <button disabled={commandDisabled || editors.rehab.conflict || Boolean(rehabDraft.providerUnitId && (!onSceneUnits.includes(rehabDraft.providerUnitId) || state.rehab.unitIds.includes(rehabDraft.providerUnitId)))} onClick={() => {
+              <button disabled={commandDisabled || staleRehabChief || editors.rehab.conflict || Boolean(rehabDraft.providerUnitId && (!onSceneUnits.includes(rehabDraft.providerUnitId) || state.rehab.unitIds.includes(rehabDraft.providerUnitId)))} onClick={() => {
                 const sector = { ...rehabDraft, assignmentNote: rehabDraft.assignmentNote.trim().replace(/\s+/g, " ") };
                 setRehabDraft(sector);
                 void mutate({ action: "set-rehab-sector", ...sector });
@@ -1252,8 +1279,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
               <small className={state.rit.readiness === "ready" ? "ready" : ""}>{!ritOpen && ritDirty ? "Unsaved edits" : `${sentence(state.rit.readiness)}${state.rit.additionalUnitIds?.length ? ` · ${state.rit.additionalUnitIds.length+1} units` : ""}`}</small>{panelButton("RIT Team")}
             </header>
             <div id="icb-rit-fields" className="icb-rit-fields" hidden={!ritOpen}>
-              <label><span>RIT CHIEF</span><select disabled={!data.canManage} value={ritDraft.chiefEmployeeId} onChange={(event) => setRitDraft((current) => ({ ...current, chiefEmployeeId: event.target.value }))}><option value="">Assign chief</option>{data.personnel.map((person) => <option key={person.id} value={person.id}>{formatEmployeeName(person.name)}</option>)}</select></label>
-              <label><span>RIT UNIT</span><select disabled={!data.canManage} value={ritDraft.unitId} onChange={(event) => setRitDraft((current) => ({ ...current, unitId: event.target.value }))}><option value="" disabled={extraRit.length>0}>Assign unit</option>{onSceneUnits.map((unitId) => <option key={unitId} disabled={extraRit.includes(unitId)}>{unitId}</option>)}</select></label>
+              {chiefPicker("rit",ritChiefs)}
+              {staleRitChief && <p className={styles.editorHint} role="alert">RIT Chief is unavailable. Choose another unit or clear the selection.</p>}
+              <label><span>RIT UNIT</span><select disabled={!data.canManage} value={ritDraft.unitId} onChange={(event) => setRitDraft((current) => ({ ...current, unitId: event.target.value }))}><option value="" disabled={extraRit.length>0}>Assign unit</option>{onSceneUnits.map((unitId) => <option key={unitId} disabled={extraRit.includes(unitId) || !!reservedChief(unitId)}>{unitId}</option>)}</select></label>
               <label><span>READINESS</span><select disabled={!data.canManage} value={ritDraft.readiness} onChange={(event) => setRitDraft((current) => ({ ...current, readiness: event.target.value as typeof current.readiness }))}><option value="not_reported">Not reported</option><option value="assembling">Assembling</option><option value="ready">Ready</option></select></label>
               {ritDraft.unitId && <fieldset className={styles.extraRit} disabled={!data.canManage || saving}>
                 <legend>Additional RIT units</legend>
@@ -1268,7 +1296,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
               </fieldset>}
               {ritDirty && <p className={styles.editorHint} role="status">{editors.rit.conflict ? "Saved RIT changed. Review the comparison above before saving." : "Unsaved RIT changes"}</p>}
               {ritDraft.readiness === "ready" && !ritDraft.unitId && <p className={styles.editorHint} role="status">Assign a RIT unit before marking the team ready.</p>}
-              <button disabled={commandDisabled || editors.rit.conflict || unavailableRit.length > 0 || (ritDraft.readiness === "ready" && !ritDraft.unitId)} onClick={() => void mutate({ action: "set-rit", ...ritDraft })}>SAVE RIT</button>
+              <button disabled={commandDisabled || staleRitChief || editors.rit.conflict || unavailableRit.length > 0 || (ritDraft.readiness === "ready" && !ritDraft.unitId)} onClick={() => void mutate({ action: "set-rit", ...ritDraft })}>SAVE RIT</button>
             </div>
           </section>
         </div>
