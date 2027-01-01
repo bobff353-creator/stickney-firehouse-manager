@@ -58,6 +58,7 @@ type BoardData = {
   departmentId: string;
   draftScope: string;
   selectedIncident: string;
+  activeCalls: Pick<Incident, "incidentId" | "reportNumber" | "address" | "city" | "callType">[];
   incident: Incident | null;
   preplan: Preplan | null;
   personnel: Personnel[];
@@ -123,12 +124,16 @@ function AddRitUnit({ units, onAdd }: { units: string[]; onAdd: (id: string) => 
 export default function IncidentCommandBoard({ embedded = false, onExit }: { embedded?: boolean; onExit?: () => void } = {}) {
   const returnToPortal = () => { if (onExit) onExit(); else if (confirmLeavingWork()) window.location.href = window.location.pathname; };
   const boardRef = useRef<HTMLElement>(null);
-  const initialLoadStartedRef = useRef(false);
+  const currentCall = useRef("");
+  const callDialog = useRef<HTMLDialogElement>(null);
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState("");
+  const [inlineSector, setInlineSector] = useState("");
   const alertAudioRef = useRef<AudioContext | null>(null);
   const alertedParRef = useRef("");
   const savingRef = useRef(false);
   const readGeneration = useRef(0);
-  const loadingRef = useRef(false);
+  const loadingRef = useRef(0);
   const closedRef = useRef(false);
   const [data, setData] = useState<BoardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -184,20 +189,57 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     closedRef.current = Boolean(data?.state?.closeout.endedAt);
   }, [saving, data]);
 
-  const load = useCallback(async (quiet = false) => {
-    if (loadingRef.current) return;
-    loadingRef.current = true;
+  const load = useCallback(async (quiet = false, switchTo = "") => {
+    if (loadingRef.current && !switchTo) return;
+    if (switchTo) {
+      setSwitching(true);
+      setSwitchError("");
+    }
     const generation = ++readGeneration.current;
+    loadingRef.current = generation;
     if (!quiet) setLoading(true);
     try {
-      const selected = new URLSearchParams(window.location.search).get("incident");
+      const selected = switchTo || currentCall.current || new URLSearchParams(window.location.search).get("incident");
       const response = await fetch(`/api/incident-command${selected ? `?incident=${encodeURIComponent(selected)}` : ""}`, { cache: "no-store", signal: AbortSignal.timeout(12_000) });
       const payload = await response.json() as BoardData;
       if (generation !== readGeneration.current) return;
       if ([401, 403, 423].includes(response.status)) {
+        callDialog.current?.close();
         setData(null); setEditorState(null); setDraft(null); setDraftStorageReady(false);
+        setNotice("Command Board access could not be verified. Sign in and retry.");
+        setReadHealthy(false);
+        return;
       }
       if (!response.ok) throw new Error(payload.error || "Unable to load the Command Board.");
+      if (switchTo) {
+        if (payload.incident?.incidentId !== switchTo || !payload.state) {
+          setSwitchError("That call is no longer open. Choose another call or go back.");
+          setData(previous => previous && {...previous, activeCalls:payload.activeCalls});
+          return;
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.set("incident", switchTo);
+        window.history.replaceState(window.history.state, "", url);
+        callDialog.current?.close();
+        setHistoryOpen(false);
+        setZoom(null);
+        setConfirm(null);
+        setAssignmentDraft(null);
+        setMaydayEditorScope(null);
+        setHazardEditorOpen(false);
+        setHazardStatusDraft(null);
+        setHazardDraft({label:"", floor:"Level unknown", side:""});
+        setManualUnitDraft("");
+        setShowManualUnitEntry(false);
+        setSelection({scope:"",unitId:""});
+        setSelectedLevel("Level unknown");
+        setScreenSection("Building Profile");
+        setInlineSector("");
+        setEditingRadio(false);
+        alertedParRef.current = "";
+      }
+      // Newer calls must not redirect a refresh or an in-progress assignment.
+      if (payload.incident) currentCall.current = payload.incident.incidentId;
       setData(payload);
       setEditorState((current) => payload.state && payload.incident ? reconcileCommandEditors(current, `${payload.draftScope}:${payload.incident.incidentId}`, payload.state) : null);
       setReadHealthy(true);
@@ -209,17 +251,23 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       } catch { setDraftStorageReady(false); }
     } catch (error) {
       if (generation !== readGeneration.current) return;
+      if (switchTo) {
+        setSwitchError("Could not open that call. The board has not switched. Try again.");
+        return;
+      }
       setReadHealthy(false);
       setNotice(error instanceof Error ? error.message : "Unable to load the Command Board.");
     } finally {
-      loadingRef.current = false;
-      setLoading(false);
+      if (loadingRef.current === generation) {
+        loadingRef.current = 0;
+        setLoading(false);
+      }
+      if (switchTo) setSwitching(false);
     }
   }, []);
 
   useEffect(() => {
-    const initialLoad = !initialLoadStartedRef.current ? window.setTimeout(() => void load(), 0) : 0;
-    initialLoadStartedRef.current = true;
+    const initialLoad = window.setTimeout(() => void load(), 0);
     const poll = window.setInterval(() => { if (!savingRef.current && !closedRef.current) void load(true); }, 10_000);
     const timer = window.setInterval(() => setClock(Date.now()), 1_000);
     const updateOnline = () => setOnline(navigator.onLine);
@@ -327,6 +375,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     () => state ? tacticalLevels(state, data?.preplan?.floorCount) : ["Level unknown"],
     [data?.preplan?.floorCount, state],
   );
+  const singleUnconfirmed = levels.length === 1 && levels[0] === "Level unknown";
   const activeLevel = levels.includes(selectedLevel) ? selectedLevel : levels[levels.length - 1];
   const parSeconds = useMemo(() => {
     if (!state) return 0;
@@ -636,7 +685,6 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   });
   // When alerts prevent overlays, keep both forms reachable inline without
   // automatically expanding them over the floor diagram.
-  const [inlineSector, setInlineSector] = useState("");
   const sectorOpen = (name:string, expanded:boolean) => isFullscreen
     ? (canExpand ? panel : inlineSector) === name : expanded;
   function toggleSector(name:string, toggleInline:()=>void) {
@@ -668,20 +716,58 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     </button>{large && panelMayday}</>;
   }
 
+  const activeCalls = (data?.activeCalls ?? []).filter(call => !state?.closeout.endedAt || call.incidentId !== data?.incident?.incidentId);
+  const showPicker = () => {
+    setSwitchError("");
+    callDialog.current?.showModal();
+  };
+  const switchCall = (id: string) => {
+    if (savingRef.current || switching || id === data?.incident?.incidentId) return;
+    if (draft && draft.incidentId !== id) {
+      setSwitchError("Review the unsent command draft before switching calls.");
+      return;
+    }
+    if (state?.mayday.active && !window.confirm("MAYDAY is active on this call. Switch boards and leave this MAYDAY active?")) return;
+    if (confirmLeavingWork()) void load(false, id);
+  };
+  const picker = <dialog className={styles.callPicker} ref={callDialog} aria-labelledby="command-call-title"
+    onCancel={event => { if (switching) event.preventDefault(); }}>
+    <header><h2 id="command-call-title">Open calls</h2>
+      <button type="button" disabled={switching} onClick={()=>callDialog.current?.close()}>Back</button>
+    </header>
+    {state?.mayday.active && <p role="alert">MAYDAY ACTIVE · {data?.incident?.address || data?.incident?.reportNumber}</p>}
+    {switchError && <p role="alert">{switchError}</p>}
+    {switching && <p role="status">Opening call…</p>}
+    {!activeCalls.length && <p>No open calls listed.</p>}
+    {activeCalls.map(call => {
+      const current = call.incidentId === data?.incident?.incidentId;
+      return <button type="button" key={call.incidentId} aria-current={current || undefined}
+        disabled={saving || switching || current || !online} onClick={()=>switchCall(call.incidentId)}>
+        <strong>{call.address || "Address not provided"}{call.city && !call.address?.toLowerCase().includes(call.city.toLowerCase()) ? `, ${call.city}` : ""}</strong>
+        <span>{call.callType || "Call type not provided"} · #{call.reportNumber || "Unavailable"}</span>
+        {current && <b>Current call</b>}
+      </button>;
+    })}
+  </dialog>;
+  const chooseOpenCall = activeCalls.length > 0 && <button type="button" className={styles.chooseCall} onClick={showPicker} aria-haspopup="dialog">
+    Choose open call ({activeCalls.length})
+  </button>;
   if (loading && !data) return <section ref={boardRef} className="icb-page"><div className="icb-empty"><strong>Loading Command Board…</strong><span>Checking the active incident and command record.</span></div></section>;
   if (!data?.incident || !state) return <section ref={boardRef} data-fit-screen={isFullscreen || undefined} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} icb-idle${recoveryPanel ? ` ${styles.recoveryBoard}` : ""}`}>
     <header className="icb-reference-header">
       <button className="icb-brand" onClick={returnToPortal} aria-label="Return to operations portal"><b>SFD</b><span><small>STICKNEY FIRE DEPARTMENT</small><strong>COMMAND BOARD</strong></span></button>
-      <div className="icb-no-call">{readHealthy ? "NO ACTIVE INCIDENT" : "STATUS UNAVAILABLE"}</div>
+      <div className="icb-no-call">{!readHealthy ? "STATUS UNAVAILABLE" : activeCalls.length ? "CHOOSE A CALL" : "NO ACTIVE INCIDENT"}</div>
       <button className="icb-fullscreen" onClick={() => void toggleFullscreen()}>{isFullscreen ? "EXIT FULL SCREEN" : "FULL SCREEN"}</button>
     </header>
     {notice && <div className="icb-notice">{notice}<button onClick={() => void load()}>Retry</button></div>}
     {recoveryPanel}
+    {picker}
     <div className="icb-idle-body">
       <div className="icb-idle-copy">
         <small>COMMAND WORKSPACE READY</small>
         <strong>{data?.selectedIncident ? "Selected incident unavailable" : "Awaiting CAD incident"}</strong>
         {data?.selectedIncident && <span>{data.connection.label}</span>}
+        {chooseOpenCall}
         <span>The active board will populate from the verified call, assigned units, and department command record.</span>
         <div>
           <span><i /> Incident and preplan</span>
@@ -701,6 +787,10 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     </div>
   </section>;
 
+  const address = <>
+    <strong>{state.mayday.active && <span role="alert" className={styles.maydayAlert}>MAYDAY ACTIVE</span>}{data.incident.address || "Address not provided"}</strong>
+    <span>{data.incident.callType || "Call type not provided"} · #{data.incident.reportNumber || "Unavailable"}</span>
+  </>;
   const extraRit = ritDraft.additionalUnitIds ?? [];
   const ritOptions = stagedUnits.filter(id => id !== ritDraft.unitId && !extraRit.includes(id) && availableForRit(state, id));
   const unavailableRit = extraRit.filter(id => !onSceneUnits.includes(id) ||
@@ -749,6 +839,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const emailReportHref = `mailto:?subject=${encodeURIComponent(`Command Board report ${data.incident.reportNumber || data.incident.address}`)}&body=${encodeURIComponent(reportLines.join("\n"))}`;
 
   return <section ref={boardRef} data-fit-screen={isFullscreen || undefined} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} ${styles.activeBoard}${state.mayday.active ? " mayday-active" : ""}${recoveryPanel || !online || !readHealthy || editorConflict || reviewRadio ? ` ${styles.recoveryBoard}` : ""}`}>
+    {picker}
     {state.mayday.active && <div className={styles.maydayFrame} aria-hidden="true" />}
     {maydayEditorScope === editorScope && <MaydayEditor
       mayday={state.mayday} levels={levels} units={onSceneUnits} editable={data.canManage}
@@ -768,7 +859,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           }}>{tacticalAssignments.map((assignment) => <option key={assignment}>{assignment}</option>)}<option value="write-in">Write in</option></select></label>
           {writeIn && <label className={styles.writeInAssignment}><span id="icb-write-in-label">Write-in assignment</span><input aria-labelledby="icb-write-in-label" value={assignmentDraft.customAssignment} maxLength={writeInAssignmentLimit} required aria-describedby={writeIn.error ? "icb-write-in-help" : undefined} onChange={event => setAssignmentDraft(current => current ? { ...current, customAssignment: event.target.value } : current)} />{writeIn.error && <small className={styles.editorHint} id="icb-write-in-help">{writeIn.error}</small>}</label>}
           <label><span>Status</span><select value={assignmentDraft.status} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, status: event.target.value as AssignmentDraft["status"] } : current)}>{["Responding", "Staged", "On scene", "Rehab", "Released"].map((status) => <option key={status}>{status}</option>)}</select></label>
-          <label><span>Level</span><select disabled={releasing} value={assignmentDraft.floor} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, floor: event.target.value } : current)}><option value="">Outside / no level</option>{levels.map((level) => <option key={level}>{level}</option>)}</select></label>
+          <label><span>Level</span><select disabled={releasing} value={assignmentDraft.floor} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, floor: event.target.value } : current)}><option value="">Outside / no level</option>{levels.map((level) => <option key={level} value={level}>{singleUnconfirmed ? "Inside / floor unconfirmed" : level}</option>)}</select></label>
           <label><span>Side</span><select disabled={releasing} value={assignmentDraft.side} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, side: event.target.value as AssignmentDraft["side"] } : current)}><option value="">Inside / no side</option>{["A", "B", "C", "D"].map((side) => <option key={side}>{side}</option>)}</select></label>
           <label><span>Crew count</span><input disabled={releasing} type="number" inputMode="numeric" min="1" max="20" value={assignmentDraft.crewStrength ?? ""} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, crewStrength: event.target.value ? Number(event.target.value) : null } : current)} placeholder="Not reported" /></label>
           <label><span>Crew names (optional)</span><input disabled={releasing} type="text" maxLength={500} autoComplete="off" placeholder="Names, separated by commas" value={assignmentDraft.crewNames} onChange={event => setAssignmentDraft(current => current ? { ...current, crewNames: event.target.value } : current)} /></label>
@@ -805,6 +896,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       <small>INCIDENT ENDED · BOARD LOCKED</small>
       <h2 id="icb-closeout-title">Command report is ready</h2>
       <p>Ended {new Date(state.closeout.endedAt).toLocaleString()} by {state.closeout.endedBy}. All {data.events.length} recorded changes remain timestamped.</p>
+      {chooseOpenCall}
       <SavedCommandEvidence incidentId={data.incident.incidentId} revision={state.revision} closed/>
       <div><button type="button" onClick={() => window.print()}>Print Report</button><a href={emailReportHref}>Email Report</a><button type="button" onClick={() => setHistoryOpen(true)}>View Activity</button><button type="button" className="secondary" onClick={returnToPortal}>Return to Portal</button></div>
     </section>}
@@ -822,8 +914,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
         <span><small>STICKNEY FIRE DEPARTMENT</small><strong>COMMAND BOARD</strong></span>
       </button>
       <div className="icb-address">
-        <strong>{state.mayday.active && <span role="alert" className={styles.maydayAlert}>MAYDAY ACTIVE</span>}{data.incident.address || "Address not provided"}</strong>
-        <span>{data.incident.callType || "Call type not provided"} · #{data.incident.reportNumber || "Unavailable"}</span>
+        {activeCalls.length > 1 ? <button type="button" className={styles.callAddress} onClick={showPicker} disabled={saving} aria-haspopup="dialog">
+          {address}<b>{activeCalls.length} calls ▾</b>
+        </button> : address}
         <div className={`${styles.headerStatus} ${!online || !readHealthy ? styles.connectionWarning : ""}`}>
           {toneUnavailable && <b role="status">PAR sound unavailable on this device</b>}
           <span role="status">{!online || !readHealthy ? "Updates interrupted · Last known incident shown" : data.connection.label}</span>
@@ -831,7 +924,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           {!data.canManage && <b>Read only</b>}
         </div>
       </div>
-      <CommandReviewTools state={state} incidentId={data.incident.incidentId} onRefresh={() => void load()} refreshing={loading} incidentSource={`${data.incident.source} · Received ${formatTime(data.incident.receivedAt)}`} />
+      <CommandReviewTools key={editorScope} state={state} incidentId={data.incident.incidentId} onRefresh={() => void load()} refreshing={loading} incidentSource={`${data.incident.source} · Received ${formatTime(data.incident.receivedAt)}`} />
       <div className="icb-header-par"><span>PAR COUNTDOWN</span><strong className={parSeconds === 0 ? "due" : ""}>{parSeconds === 0 ? "DUE" : parText}</strong></div>
       <label className="icb-interval"><span>INTERVAL</span><select disabled={criticalDisabled} value={state.par.intervalMinutes} onChange={(event) => void mutate({ action: "set-par-interval", intervalMinutes: Number(event.target.value) })}>{[10, 15, 20, 30].map((minutes) => <option key={minutes} value={minutes}>{minutes}</option>)}</select></label>
       <button className="icb-header-action" disabled={criticalDisabled} onClick={() => { void armAlertTone(); void mutate({ action: "toggle-par" }); }}>{state.par.status === "running" ? "Pause" : "Start"}</button>
@@ -870,7 +963,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     {isFullscreen && <select className={styles.sectionPicker} aria-label="Board section" value={screenSection} onChange={event => setScreenSection(event.target.value)}>
       {["Building Profile", "Units on Scene", "Assignment Status", "Command Positions", "Search Progress", "Units in Rehab", "Rehab Sector", "RIT Team", "Utilities & Support"].map(name => <option key={name}>{name}</option>)}
     </select>}
-    <div className={`icb-reference-grid ${styles.boardGrid}`}>
+    <div key={editorScope} className={`icb-reference-grid ${styles.boardGrid}`}>
       <aside className="icb-reference-left">
         <section {...panelProps("Command Positions")} className="icb-dark-panel icb-command-positions">
           <header><span>COMMAND POSITIONS</span><small>{commandPositions.filter((position) => state.positions[position]).length} ROLES</small>{panelButton("Command Positions")}</header>
@@ -931,7 +1024,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             <div className="icb-building-settings">
               <button type="button" className={styles.callPar} disabled={criticalDisabled}
                 onClick={() => setConfirm({ kind: "call-par", scope: editorScope, revision: state.revision })}>Call for PAR</button>
-              <label><span>BUILDING HEIGHT</span><select disabled={commandDisabled} value={floorCount} onChange={(event) => void mutate({ action: "set-building", floorCount: Number(event.target.value), basement: state.building.basement })}>{Array.from({ length: 20 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} {count === 1 ? "Floor" : "Floors"}</option>)}</select></label>
+              <label><span>BUILDING HEIGHT</span><select disabled={commandDisabled} value={state.building.floorCount || data.preplan?.floorCount || ""} onChange={(event) => void mutate({ action: "set-building", floorCount: Number(event.target.value), basement: state.building.basement })}><option value="" disabled aria-label="Height unconfirmed"></option>{Array.from({ length: 20 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} {count === 1 ? "Floor" : "Floors"}</option>)}</select></label>
               <label className="icb-basement"><input type="checkbox" disabled={commandDisabled} checked={state.building.basement === "present"} onChange={(event) => void mutate({ action: "set-building", floorCount, basement: event.target.checked ? "present" : "none" })} /><span>BASEMENT</span></label>
               <button type="button" className="icb-add-hazard" disabled={commandDisabled} onClick={() => { setHazardDraft({ label: "", floor: activeLevel, side: "" }); setHazardEditorOpen(true); }}>+ HAZARD</button>{panelButton("Building Profile")}
             </div>
@@ -943,7 +1036,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             <span>Alarm upgraded {emergency.alarmUpgraded} · Extra ambulance {emergency.extraAmbulance}</span>
           </button>}
           {retainedLevels.length > 0 && <p className={styles.retainedLevels} role="status">Recorded crews, hazards or search results keep {retainedLevels.join(", ")} visible despite the current building profile. Review these levels before clearing any record.</p>}
-          {data.canManage && <div className={styles.placement}>
+          {data.canManage && panel === "Building Profile" && <div className={styles.placement}>
             <select aria-label="Unit to place" value={selectedUnit} disabled={commandDisabled} onChange={event => setSelectedUnit(event.target.value)}>
               <option value="">Select unit</option>
               {onSceneUnits.map(id => <option key={id} value={id}>{id} — {state.units[id]?.assignment || "Unassigned"}</option>)}
@@ -960,11 +1053,11 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
               {hazard.label} · {sentence(hazard.status)}
             </button>)}
           </section>}
-          <nav className="icb-floor-tabs" aria-label="Building floors">{levels.map((level) => <button type="button" key={level} data-mayday-floor={emergency?.floor === level || undefined} aria-pressed={activeLevel === level} className={activeLevel === level ? "active" : ""} onClick={() => selectFloor(level)}>{level}</button>)}</nav>
+          {levels.length > 1 && <nav className="icb-floor-tabs" aria-label="Building floors">{levels.map((level) => <button type="button" key={level} data-mayday-floor={emergency?.floor === level || undefined} aria-pressed={activeLevel === level} className={activeLevel === level ? "active" : ""} onClick={() => selectFloor(level)}>{level}</button>)}</nav>}
 
           {hazardEditorOpen && <form className="icb-hazard-editor" onSubmit={(event) => { event.preventDefault(); if (!hazardDraft.label.trim()) return setNotice("Select or type a hazard."); setHazardEditorOpen(false); void mutate({ action: "add-hazard", ...hazardDraft }); }}>
             <label><span>HAZARD</span><input autoFocus list="icb-hazard-options" value={hazardDraft.label} onChange={(event) => setHazardDraft((current) => ({ ...current, label: event.target.value }))} placeholder="Select or type a hazard" /><datalist id="icb-hazard-options">{hazardOptions.map((hazard) => <option key={hazard}>{hazard}</option>)}</datalist></label>
-            <label><span>PLACE IT</span><select value={hazardDraft.side ? `side:${hazardDraft.side}` : `floor:${hazardDraft.floor}`} onChange={(event) => { const [kind, value] = event.target.value.split(":"); setHazardDraft((current) => kind === "side" ? { ...current, floor: "", side: value as TacticalHazard["side"] } : { ...current, floor: value, side: "" }); }}><optgroup label="Inside building">{levels.map((level) => <option key={level} value={`floor:${level}`}>{level}</option>)}</optgroup><optgroup label="Outside building"><option value="floor:Roof">Roof</option>{["A", "B", "C", "D"].map((side) => <option key={side} value={`side:${side}`}>Side {side}</option>)}</optgroup></select></label>
+            <label><span>PLACE IT</span><select value={hazardDraft.side ? `side:${hazardDraft.side}` : `floor:${hazardDraft.floor}`} onChange={(event) => { const [kind, value] = event.target.value.split(":"); setHazardDraft((current) => kind === "side" ? { ...current, floor: "", side: value as TacticalHazard["side"] } : { ...current, floor: value, side: "" }); }}><optgroup label="Inside building">{levels.map((level) => <option key={level} value={`floor:${level}`}>{singleUnconfirmed ? "Inside / floor unconfirmed" : level}</option>)}</optgroup><optgroup label="Outside building"><option value="floor:Roof">Roof</option>{["A", "B", "C", "D"].map((side) => <option key={side} value={`side:${side}`}>Side {side}</option>)}</optgroup></select></label>
             <button type="submit">Place Hazard</button><button type="button" onClick={() => setHazardEditorOpen(false)}>Cancel</button>
           </form>}
 
@@ -974,9 +1067,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             <div className="icb-building-stack" aria-label="Selectable stacked building floors">
               {levels.map((level, index) => {
                 const floorUnits = unitsAtLevel(level);
-                return <div role="button" tabIndex={0} aria-pressed={activeLevel === level} data-mayday-floor={emergency?.floor === level || undefined} key={level} className={`icb-building-floor${activeLevel === level ? " active" : ""}`} style={{ "--floor-order": index } as CSSProperties} onDragOver={(event) => { if (!commandDisabled) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } }} onDrop={(event) => dropUnitOnFloor(event, level)} onClick={() => selectFloor(level)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectFloor(level); } }}>
-                  <span>LEVEL {levels.length - index}</span>
-                  <strong>{level}{emergency?.floor === level && <small className={styles.floorAlert}>MAYDAY</small>}</strong>
+                return <div role="button" tabIndex={0} aria-label={singleUnconfirmed ? "Inside building, floor unconfirmed" : undefined} aria-pressed={activeLevel === level} data-mayday-floor={emergency?.floor === level || undefined} key={level} className={`icb-building-floor${activeLevel === level ? " active" : ""}`} style={{ "--floor-order": index } as CSSProperties} onDragOver={(event) => { if (!commandDisabled) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } }} onDrop={(event) => dropUnitOnFloor(event, level)} onClick={() => selectFloor(level)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectFloor(level); } }}>
+                  <span>{!singleUnconfirmed && `LEVEL ${levels.length - index}`}</span>
+                  <strong>{!singleUnconfirmed && level}{emergency?.floor === level && <small className={styles.floorAlert}>MAYDAY</small>}</strong>
                   <div>{floorUnits.length ? floorUnits.map(([unitId, unit]) => <span role="button" tabIndex={0} draggable={!commandDisabled} className="icb-floor-unit" key={unitId} title={`${unit.assignment} · Side ${unit.side || "unassigned"} · drag or tap to reassign`} onDragStart={(event) => startUnitDrag(event, unitId)} onClick={(event) => { event.stopPropagation(); openAssignmentEditor(unitId); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); openAssignmentEditor(unitId); } }}>{unitId}<small>{unit.side || "—"}</small></span>) : <em>No crews assigned</em>}{state.hazards.filter((hazard) => hazard.floor === level && !hazard.side).map((hazard) => <span role="button" tabIndex={0} className={`icb-hazard-chip ${hazard.status}`} key={hazard.id} title={`${hazard.label} · ${hazard.status}${hazard.mitigationNote ? ` · ${hazard.mitigationNote}` : ""} · updated ${formatTime(hazard.updatedAt)}`} onClick={(event) => { event.stopPropagation(); openHazardStatusEditor(hazard); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); openHazardStatusEditor(hazard); } }}>{hazard.status === "active" ? "⚠" : hazard.status === "mitigated" ? "◐" : "✓"} {hazard.label}</span>)}</div>
                 </div>;
               })}
@@ -1047,7 +1140,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
         <section {...panelProps("Search Progress")} className={`icb-dark-panel icb-search-panel ${styles.searchPanel}${searchExpanded ? ` ${styles.expanded}` : ""}`}>
           <header><button type="button" className={styles.searchToggle} disabled={!canExpand} data-panel-toggle aria-label={searchExpanded ? "Minimize Search Progress" : "Expand Search Progress"} aria-expanded={searchExpanded} title={searchExpanded ? "Return Search Progress to the board" : "Expand Search Progress"} onClick={() => togglePanel("Search Progress")}><span>SEARCH PROGRESS</span><small>{searchExpanded ? "MINIMIZE ↙" : "EXPAND ↗"}</small></button>{searchExpanded && panelMayday}</header>
           <div className="icb-search-head"><span>LEVEL</span>{searchPhases.map((phase) => <span key={phase}>{phase.toUpperCase()}</span>)}</div>
-          <div className="icb-search-grid">{levels.map((level) => <div className="icb-search-row" key={level} data-mayday-floor={emergency?.floor === level || undefined}><strong>{level}</strong>{searchPhases.map((phase) => {
+          <div className="icb-search-grid">{levels.map((level) => <div className="icb-search-row" key={level} data-mayday-floor={emergency?.floor === level || undefined}><strong>{!singleUnconfirmed && level}</strong>{searchPhases.map((phase) => {
             const status = searchStatus(level, phase);
             return <button key={phase} aria-label={`${level} ${phase} search, ${status.replaceAll("_", " ")}`} className={status} disabled={criticalDisabled || status === "confirmed"} onClick={() => changeSearch(level, phase)}><i />{status === "not_started" ? "—" : status === "in_progress" ? "ACTIVE" : "CLEAR"}</button>;
           })}</div>)}</div>

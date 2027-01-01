@@ -88,6 +88,33 @@ test('verified incident selection stays on the chosen call and does not fall bac
   assert.equal((await h.api.POST(h.request(h.body()))).status,409);
   assert.equal((await(await h.get("fixture-call' OR 1=1 --")).json()).incident,null);
 }finally{await h.close();}});
+test('call picker is read-only, scoped, deduplicated and never mixes call records',async()=>{const h=await harness();try{
+  const packet=async id=>(await h.get(id)).json();
+  const {chicagoOperationalContext}=load('app/operational-day.ts');
+  const date=chicagoOperationalContext().operationalDate;
+  await h.pg.exec(`INSERT INTO firehouse.daily_log_calls VALUES
+    ('fixture-call','Linked','Same address','','${date}','0900','',1),
+    ('log-1','Medical','Fictional address','','${date}','0901','',2),
+    ('closed','Closed','Closed','','${date}','0902','0905',3),
+    ('assigned','No time out','Pending','','${date}','','',4);
+    INSERT INTO firehouse.dispatch_incidents VALUES ('closed','Closed','Closed','','',null,null,'2020-01-01','CIS CAD','2020-01-01',1,null);`);
+  const logId='daily-log:'+date+':log-1';
+  const calls=(await packet()).activeCalls;
+  assert.deepEqual(calls.map(c=>c.incidentId),['fixture-newer','fixture-call',logId]);
+  assert.deepEqual(Object.keys(calls[0]).sort(),['address','callType','city','incidentId','reportNumber']);
+  assert.equal((await packet('log-1')).incident.incidentId,logId);
+  assert.equal((await packet(logId)).incident.incidentId,logId);
+  assert.equal((await h.pg.query("SELECT active FROM firehouse.dispatch_incidents WHERE incident_id='closed'")).rows[0].active,1);
+  assert.equal((await h.pg.query('SELECT * FROM firehouse.incident_command_events')).rows.length,0);
+  assert.equal((await h.api.POST(h.request(h.body()))).status,200);
+  assert.equal((await packet('fixture-call')).state.radioChannel,'Fictional channel');
+  assert.equal((await packet('fixture-newer')).state.radioChannel,'');
+  assert.equal((await packet(logId)).events.length,0);
+  h.department({id:'other-department',isolated:true});
+  assert.equal((await packet()).activeCalls.length,2);
+  h.permission(false);
+  assert.equal((await h.get()).status,403);
+}finally{await h.close();}});
 test('lost-response retries confirm one event, while request reuse and receipt-only checks cannot write',async()=>{const h=await harness();try{
   const b=h.body(),r=await h.api.POST(h.request(b));assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).savedRevision,1);
   const retry=await h.api.POST(h.request(b));assert.equal(retry.status,200);assert.equal((await retry.json()).replayed,true);

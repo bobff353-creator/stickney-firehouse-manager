@@ -25,14 +25,19 @@ function parseJson<T>(value: unknown, fallback: T): T {
   try { return JSON.parse(String(value || "")) as T; } catch { return fallback; }
 }
 
-async function activeIncident(db: Db, selected = ""): Promise<ActiveIncident | null> {
-  await db.prepare("UPDATE dispatch_incidents SET active=0,cleared_at=COALESCE(cleared_at,CURRENT_TIMESTAMP) WHERE active=1 AND EXISTS (SELECT 1 FROM daily_log_calls WHERE trim(daily_log_calls.report_number)=trim(dispatch_incidents.incident_id) AND trim(daily_log_calls.time_in)<>'')").run();
-  const dispatch = await db.prepare("SELECT incident_id incidentId,incident_id reportNumber,call_type callType,address,city,responding_units respondingUnits,longitude,latitude,dispatched_at dispatchedAt,source_system source,received_at receivedAt FROM dispatch_incidents WHERE active=1 AND cleared_at IS NULL AND (source_system='CIS CAD' OR datetime(dispatched_at)>=datetime('now','-12 hours')) AND (?='' OR incident_id=?) AND NOT EXISTS (SELECT 1 FROM daily_log_calls WHERE trim(daily_log_calls.report_number)=trim(dispatch_incidents.incident_id) AND trim(daily_log_calls.time_in)<>'') ORDER BY datetime(dispatched_at) DESC LIMIT 1").bind(selected, selected).first<ActiveIncident>();
-  if (dispatch) return dispatch;
+async function activeIncidents(db: Db, selected = ""): Promise<ActiveIncident[]> {
+  // Both the picker and board use the same open-call rules. Reading a call never closes another one.
+  const dispatch = db.prepare("SELECT incident_id incidentId,incident_id reportNumber,call_type callType,address,city,responding_units respondingUnits,longitude,latitude,dispatched_at dispatchedAt,source_system source,received_at receivedAt FROM dispatch_incidents WHERE active=1 AND cleared_at IS NULL AND (source_system='CIS CAD' OR datetime(dispatched_at)>=datetime('now','-12 hours')) AND (?='' OR incident_id=?) AND NOT EXISTS (SELECT 1 FROM daily_log_calls WHERE trim(daily_log_calls.report_number)=trim(dispatch_incidents.incident_id) AND trim(daily_log_calls.time_in)<>'') ORDER BY datetime(dispatched_at) DESC, incident_id").bind(selected, selected).all<ActiveIncident>();
   const date = chicagoOperationalContext().operationalDate;
   const report = selected.startsWith(`daily-log:${date}:`) ? selected.slice(`daily-log:${date}:`.length) : selected;
-  const logCall = await db.prepare("SELECT report_number reportNumber,call_type callType,address,'' city,responding_units respondingUnits,NULL longitude,NULL latitude,log_date dispatchedAt,'Daily Log' source,log_date receivedAt FROM daily_log_calls WHERE log_date=? AND trim(time_out)<>'' AND trim(time_in)='' AND (?='' OR report_number=?) AND NOT EXISTS (SELECT 1 FROM dispatch_incidents WHERE trim(dispatch_incidents.incident_id)=trim(daily_log_calls.report_number)) ORDER BY sort_order DESC LIMIT 1").bind(date, report, report).first<Omit<ActiveIncident, "incidentId">>();
-  return logCall ? { ...logCall, incidentId: `daily-log:${date}:${logCall.reportNumber || "unreported"}` } : null;
+  const logCalls = db.prepare("SELECT report_number reportNumber,call_type callType,address,'' city,responding_units respondingUnits,NULL longitude,NULL latitude,log_date dispatchedAt,'Daily Log' source,log_date receivedAt FROM daily_log_calls WHERE log_date=? AND trim(time_out)<>'' AND trim(time_in)='' AND (?='' OR report_number=?) AND NOT EXISTS (SELECT 1 FROM dispatch_incidents WHERE trim(dispatch_incidents.incident_id)=trim(daily_log_calls.report_number)) ORDER BY sort_order DESC, report_number").bind(date, report, report).all<Omit<ActiveIncident, "incidentId">>();
+  const [cad, log] = await Promise.all([dispatch, logCalls]);
+  const calls = new Map(cad.results.map(call => [call.incidentId, call]));
+  for (const call of log.results) {
+    const incidentId = `daily-log:${date}:${call.reportNumber || "unreported"}`;
+    if (!calls.has(incidentId)) calls.set(incidentId, { ...call, incidentId });
+  }
+  return [...calls.values()];
 }
 
 async function personnel(db: Db) {
@@ -65,15 +70,20 @@ function stale(receivedAt: string) {
 
 async function responseData(request: Request, db: Db) {
   const selected = new URL(request.url).searchParams.get("incident")?.trim() ?? "";
-  const incident = await activeIncident(db, selected);
+  const calls = await activeIncidents(db);
+  const activeCalls = calls.map(({incidentId, reportNumber, address, city, callType}) =>
+    ({incidentId, reportNumber, address, city, callType}));
+  // Respond links may supply the report number instead of the Daily Log key.
+  const incident = selected ? calls.find(call => call.incidentId === selected) ??
+    calls.find(call => call.source === "Daily Log" && call.reportNumber === selected) : calls[0];
   const department = await getPortalDepartment();
   const draftScope = createHash("sha256").update(`${department.id}:${request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase() ?? ""}`).digest("hex");
   const [people, canManage] = await Promise.all([personnel(db), hasPermission(request, db, "incident_command.manage")]);
   if (!incident) {
     return {
-      departmentId: department.id, draftScope, selectedIncident: selected,
+      departmentId: department.id, draftScope, selectedIncident: selected, activeCalls,
       incident: null, preplan: null, personnel: people, cadUnits: [], state: null, events: [], canManage,
-      connection: { status: "awaiting_incident", label: selected ? "Selected incident is no longer active. Choose another call in Response." : "Awaiting stored incident data", stale: false, lastUpdatedAt: null },
+      connection: { status: "awaiting_incident", label: selected ? "The selected call is no longer open." : "Awaiting stored incident data", stale: false, lastUpdatedAt: null },
       generatedAt: new Date().toISOString(),
     };
   }
@@ -88,7 +98,7 @@ async function responseData(request: Request, db: Db) {
   state.updatedAt = boardRow?.updatedAt ? String(boardRow.updatedAt) : state.updatedAt;
   const isStale = stale(incident.receivedAt);
   return {
-    departmentId: department.id, draftScope, selectedIncident: selected,
+    departmentId: department.id, draftScope, selectedIncident: selected, activeCalls,
     incident,
     preplan,
     personnel: people,
@@ -133,7 +143,7 @@ export async function POST(request: Request) {
       return Response.json({ ok: true, replayed: true, incidentId: body.incidentId, requestId: body.requestId, savedRevision: Number(previous.revision) });
     }
     if (body.receiptOnly) return Response.json({ error: "No confirmed save receipt exists for this draft. Review and send it only against the current revision." }, { status: 409 });
-    const incident = await activeIncident(db, body.incidentId);
+    const incident = (await activeIncidents(db, body.incidentId)).find(call => call.incidentId === body.incidentId);
     if (!incident || body.incidentId !== incident.incidentId) return Response.json({ error: "The active incident changed. Refresh the board before continuing." }, { status: 409 });
     if (!body.mutation || typeof body.mutation !== "object") return Response.json({ error: "Select a valid command-board action." }, { status: 400 });
 

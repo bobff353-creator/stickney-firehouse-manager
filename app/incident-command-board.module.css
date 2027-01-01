@@ -909,7 +909,6 @@
   .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-building-heading) { flex-direction:row; justify-content:space-between; }
   .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-building-settings) { width:auto; }
   .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-floor-tabs) { padding:3px 4px; }
-  .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel])) .placement { padding:4px; gap:4px; }
   .activeBoard[data-fit-screen] .retainedLevels { padding:4px; margin:3px; line-height:1.3; }
   .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-building-floor) { min-height:46px; padding-block:1px; }
   .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-building-stack) { gap:3px; padding:3px; }
@@ -956,11 +955,6 @@
       grid-template-rows:minmax(0,1fr) !important;
     }
   }
-  /* The unit cards provide selection and deselection on the full board.
-     Keep the picker when only the worksheet is visible. */
-  @media (min-width:960px) and (min-height:581px), (min-width:720px) and (min-height:950px) {
-    .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel])) .placement { display:none; }
-  }
   @media (max-width:719px), (max-width:959px) and (max-height:949px), (max-height:580px) {
     .sectionPicker { display:block; width:100%; min-height:44px; flex:none; }
     .activeBoard[data-fit-screen] > .boardGrid { grid-template-columns:minmax(0,1fr) !important; }
@@ -1006,12 +1000,10 @@
     .activeBoard[data-fit-screen] :global(.command-custom-view > summary) { font-size:11px; }
     .activeBoard[data-fit-screen] :global(.icb-building-settings label:first-of-type) { width:77px; min-width:0; }
     .activeBoard[data-fit-screen] :global(.icb-building-settings label:first-of-type select) { width:100%; font-size:12px; }
-    .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-floor-tabs),
-    .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel])) .placement { display:none; }
+    .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-floor-tabs) { display:none; }
     .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-building-stack) { padding:0; gap:0; }
     .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-building-floor) { min-height:44px; }
     .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel])) .outsideOrientation { margin:0; }
-    .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel])) .placement { padding-block:1px; }
     .activeBoard[data-fit-screen] :global(.icb-radio) { flex:1 1 106px; }
     .activeBoard[data-fit-screen] :global(.icb-building-panel:not([data-large-panel]) .icb-building-settings) { gap:3px; flex-wrap:wrap; }
   }
@@ -1247,3 +1239,73 @@
 }
 .extraRit > button { background:#34462a; color:#d7ff6c; border-color:#c9ff2f; }
 .activeBoard :global(.icb-rit-fields) > .editorHint { grid-column:1/-1; }
+
+.activeBoard :global(.icb-address) .callAddress {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:2px 6px;
+  align-items:center;
+  width:100%;
+  min-width:0;
+  min-height:44px;
+  text-align:left;
+  background:#203952;
+  color:#fff;
+  border:1px solid #6394b8;
+  border-radius:6px;
+  padding:3px 6px;
+  cursor:pointer;
+}
+.activeBoard :global(.icb-address) .callAddress strong {
+  white-space:normal;
+  overflow-wrap:anywhere;
+  line-height:1.15;
+}
+.activeBoard :global(.icb-address) .callAddress > span { color:#d3e3f7; overflow-wrap:anywhere; }
+.callAddress > b {
+  grid-column:2;
+  grid-row:1/3;
+  color:#aee4ff;
+  font-size:13px;
+  white-space:nowrap;
+}
+.callPicker {
+  width:min(510px,94vw);
+  max-height:85dvh;
+  box-sizing:border-box;
+  margin:auto;
+  padding:16px;
+  overflow:auto;
+  background:#142134;
+  border:1px solid #6383a0;
+  border-radius:14px;
+  color:white;
+  overscroll-behavior:contain;
+}
+.callPicker::backdrop { background:#030c19cc; }
+.callPicker header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.callPicker h2 { font-size:22px; font-weight:800; margin:0; }
+.callPicker button, .chooseCall {
+  min-height:44px;
+  background:#213955;
+  color:white;
+  border:1px solid #7194b7;
+  border-radius:7px;
+  padding:8px 14px;
+  cursor:pointer;
+}
+.callPicker > button {
+  display:grid;
+  gap:4px;
+  width:100%;
+  margin-top:10px;
+  text-align:left;
+  overflow-wrap:anywhere;
+}
+.callPicker > button strong { font-size:18px; line-height:1.3; }
+.callPicker > button span { font-size:14px; color:#d2e3f7; }
+.callPicker > button[aria-current]:disabled { opacity:1 !important; border-color:#baf333; background:#243832; color:white; cursor:default; }
+.callPicker > button b { color:#d2ff70; font-size:14px; }
+.callPicker [role=alert] { background:#9a1320; color:white; border-radius:5px; padding:8px; }
+.callPicker button:focus-visible,.callAddress:focus-visible,.chooseCall:focus-visible { outline:3px solid #baf333; outline-offset:2px; }
+@media print { .callPicker,.chooseCall { display:none; } }

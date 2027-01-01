@@ -31,12 +31,30 @@ const data = {
   state, events:[], canManage:!params.has('reader'),
   connection:{status:'stale',label:'Older stored incident · Upstream CAD connection not independently verified',stale:true,lastUpdatedAt:now}, generatedAt:now
 };
+const other=structuredClone(data);
+other.incident={...data.incident,incidentId:'other & call',reportNumber:'SECOND',callType:'Second response'};
+other.state.radioChannel='Second channel';
+other.state.par.remainingSeconds=600;
+other.state.par.intervalMinutes=10;
+other.cadUnits=['Other truck'];
+const calls=[data,other];
 let fail = params.has('retry');
 let requests = 0;
 const root = document.getElementById('root')!;
 window.fetch=async(input,options)=>{
   if (String(input).startsWith('/api/incident-command')) {
-    if(!options?.method || options.method==='GET') return Response.json(data);
+    if(!options?.method || options.method==='GET') {
+      if (!params.has('multiple')) return Response.json(data);
+      const id=new URL(String(input),location.origin).searchParams.get('incident');
+      const available=calls.filter(call=>call.incident.incidentId!==root.dataset.cleared);
+      if(root.dataset.failSwitch===id){
+        delete root.dataset.failSwitch;
+        return Response.json({error:"Failed switch"},{status:503});
+      }
+      const selected=id ? available.find(call=>call.incident.incidentId===id) : available[0];
+      const activeCalls=available.map(call=>call.incident);
+      return Response.json({...selected || {...data,incident:null,state:null},selectedIncident:id,activeCalls});
+    }
     if(params.has('touch') && options.method==='POST' && data.canManage) {
       const entry = JSON.parse(String(options.body));
       root.dataset.requests = String(++requests);
