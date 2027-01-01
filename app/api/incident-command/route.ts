@@ -25,6 +25,29 @@ function parseJson<T>(value: unknown, fallback: T): T {
   try { return JSON.parse(String(value || "")) as T; } catch { return fallback; }
 }
 
+// Project only the fields used in the incident drawer. Never expose raw save receipts
+// or put names and free text in the summary shared with email and printed reports.
+function historyFields(eventType: unknown, action?: CommandAction) {
+  if (eventType === "add-note" && action?.action === "add-note" && typeof action.note === "string") return { incidentNote: action.note.trim() };
+  const details = eventType === "mayday-details" && action?.action === "mayday-details" ? action.details : undefined;
+  const resolution = eventType === "mayday-resolved" && action?.action === "set-mayday" && action.active === false ? action.resolution : undefined;
+  if (!details && !resolution) return {};
+  const names = details?.names ?? resolution?.confirmedNames;
+  const notes = details?.notes ?? resolution?.notes;
+  return {
+    firefighterNames: typeof names === "string" ? names.trim().replace(/\s+/g, " ") : undefined,
+    maydayNotes: typeof notes === "string" ? notes.trim() : undefined,
+    transported: resolution?.transported,
+  };
+}
+
+function historyEntry({ eventPayload, ...event }: Row) {
+  if (!eventPayload) return event;
+  const stored = parseJson<{ mutation: CommandAction } | CommandAction | null>(eventPayload, null);
+  if (!stored || typeof stored !== "object") return event;
+  return { ...event, ...historyFields(event.eventType, "mutation" in stored ? stored.mutation : stored) };
+}
+
 async function activeIncidents(db: Db, selected = ""): Promise<ActiveIncident[]> {
   // Both the picker and board use the same open-call rules. Reading a call never closes another one.
   const dispatch = db.prepare("SELECT incident_id incidentId,incident_id reportNumber,call_type callType,address,city,responding_units respondingUnits,longitude,latitude,dispatched_at dispatchedAt,source_system source,received_at receivedAt FROM dispatch_incidents WHERE active=1 AND cleared_at IS NULL AND (source_system='CIS CAD' OR datetime(dispatched_at)>=datetime('now','-12 hours')) AND (?='' OR incident_id=?) AND NOT EXISTS (SELECT 1 FROM daily_log_calls WHERE trim(daily_log_calls.report_number)=trim(dispatch_incidents.incident_id) AND trim(daily_log_calls.time_in)<>'') ORDER BY datetime(dispatched_at) DESC, incident_id").bind(selected, selected).all<ActiveIncident>();
@@ -90,7 +113,7 @@ async function responseData(request: Request, db: Db) {
   const [preplan, boardRow, eventRows] = await Promise.all([
     matchedPreplan(db, incident),
     db.prepare("SELECT board_state boardState,revision,updated_by updatedBy,updated_at updatedAt FROM incident_command_boards WHERE incident_id=?").bind(incident.incidentId).first<Row>(),
-    db.prepare("SELECT id,revision,event_type eventType,summary,actor,created_at createdAt FROM incident_command_events WHERE incident_id=? ORDER BY revision DESC").bind(incident.incidentId).all<Row>(),
+    db.prepare("SELECT id,revision,event_type eventType,summary,actor,created_at createdAt,CASE WHEN event_type IN ('mayday-details','mayday-resolved','add-note') THEN event_payload END eventPayload FROM incident_command_events WHERE incident_id=? ORDER BY revision DESC").bind(incident.incidentId).all<Row>(),
   ]);
   const state = normalizeIncidentCommandState(boardRow ? parseJson(boardRow.boardState, emptyIncidentCommandState()) : emptyIncidentCommandState());
   state.revision = Number(boardRow?.revision ?? state.revision);
@@ -104,7 +127,7 @@ async function responseData(request: Request, db: Db) {
     personnel: people,
     cadUnits: parseRespondingUnits(incident.respondingUnits),
     state,
-    events: eventRows.results,
+    events: eventRows.results.map(historyEntry),
     canManage,
     connection: {
       status: isStale ? "stale" : "stored",
@@ -185,7 +208,7 @@ export async function POST(request: Request) {
       writes.unshift(db.prepare("UPDATE daily_log_calls SET time_out=time_out WHERE log_date=? AND report_number=? AND trim(time_out)<>'' AND trim(time_in)=''").bind(chicagoOperationalContext().operationalDate, incident.reportNumber).expectChanges(1));
     }
     await db.batch(writes);
-    return Response.json({ ok: true, incidentId: incident.incidentId, requestId: body.requestId, savedRevision: result.state.revision, state: result.state, event: { id: eventId, revision: result.state.revision, eventType: result.eventType, summary: result.summary, actor, createdAt: now } });
+    return Response.json({ ok: true, incidentId: incident.incidentId, requestId: body.requestId, savedRevision: result.state.revision, state: result.state, event: { id: eventId, revision: result.state.revision, eventType: result.eventType, summary: result.summary, actor, createdAt: now, ...historyFields(result.eventType, body.mutation) } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to update the Incident Command Board.";
     const status = /SAVE_CONFLICT|duplicate key/i.test(message) ? 409 : /Portal transaction failed|Portal database query failed/.test(message) ? 503 : 400;

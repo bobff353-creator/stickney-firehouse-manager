@@ -5,7 +5,7 @@ export const unitStatuses = ["Responding", "Staged", "On scene", "Rehab", "Relea
 export const searchPhases = ["primary", "secondary", "final"] as const;
 export const searchStatuses = ["not_started", "in_progress", "confirmed"] as const;
 export const supportResources = ["Water", "Gas", "Electric", "Board up"] as const;
-export const supportStatuses = ["not_reported", "needed", "called", "en_route", "on_scene"] as const;
+export const supportStatuses = ["not_reported", "needed", "called", "en_route", "on_scene", "secured"] as const;
 export const benchmarkLabels = ["Command established", "Water supply established", "Primary search complete", "Secondary search complete", "Fire control", "All clear", "Incident terminated"] as const;
 
 export type CommandPosition = typeof commandPositions[number];
@@ -40,7 +40,14 @@ export type TacticalHazard = {
 };
 
 export const maydayAnswers = ["Unknown", "Yes", "No"] as const;
+export const commandNoteLimit = 1000;
+export type MaydayResolution = {
+  confirmedNames: string;
+  transported: typeof maydayAnswers[number];
+  notes: string;
+};
 export type MaydayDetails = {
+  notes?: string;
   names: string;
   crew: string;
   floor: string;
@@ -49,7 +56,7 @@ export type MaydayDetails = {
   extraAmbulance: typeof maydayAnswers[number];
 };
 export const blankMayday: MaydayDetails = {
-  names: "", crew: "", floor: "", channel: "", alarmUpgraded: "Unknown", extraAmbulance: "Unknown",
+  notes: "", names: "", crew: "", floor: "", channel: "", alarmUpgraded: "Unknown", extraAmbulance: "Unknown",
 };
 
 export type IncidentCommandState = {
@@ -72,7 +79,7 @@ export type IncidentCommandState = {
   hazards: TacticalHazard[];
   support: Record<SupportResource, SupportStatus>;
   benchmarks: Record<string, { recordedAt: string; recordedBy: string }>;
-  mayday: { details?: MaydayDetails; active: boolean; activatedAt: string | null; activatedBy: string; resolvedAt: string | null; resolvedBy: string };
+  mayday: { details?: MaydayDetails; resolution?: MaydayResolution; active: boolean; activatedAt: string | null; activatedBy: string; resolvedAt: string | null; resolvedBy: string };
   closeout: { endedAt: string | null; endedBy: string };
   updatedAt: string | null;
   updatedBy: string;
@@ -99,8 +106,9 @@ export type CommandAction =
   | { action: "remove-hazard"; hazardId: string }
   | { action: "set-support"; resource: SupportResource; status: SupportStatus }
   | { action: "record-benchmark"; benchmark: typeof benchmarkLabels[number] }
+  | { action: "add-note"; note: string }
   | { action: "mayday-details"; activatedAt: string | null; details: MaydayDetails }
-  | { action: "set-mayday"; active: boolean; confirmation: string }
+  | { action: "set-mayday"; active: boolean; confirmation: string; resolution?: MaydayResolution }
   | { action: "end-call"; confirmation: string };
 
 const emptyPositions = () => Object.fromEntries(commandPositions.map((position) => [position, ""])) as Record<CommandPosition, string>;
@@ -267,6 +275,13 @@ export function availableForRit(state: IncidentCommandState, id: string) {
   const unit = state.units[id];
   return !!unit && (unit.status === "Staged" || (unit.status === "On scene" && unit.assignment === "Staging")) &&
     unit.assignment !== "Rehab" && !state.rehab.unitIds.includes(id) && state.rehab.providerUnitId !== id;
+}
+
+function commandNote(value: unknown, label = "MAYDAY notes"): string {
+  if (typeof value !== "string" || value.length > commandNoteLimit || /\p{Cc}/u.test(value.replace(/[\r\n]/g, ""))) {
+    throw new Error(`Check the ${label} and its length.`);
+  }
+  return value.replace(/\r\n?/g, "\n").trim();
 }
 
 export function reduceIncidentCommandState(current: IncidentCommandState, mutation: CommandAction, context: ReduceContext): ReduceResult {
@@ -468,6 +483,9 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     const benchmark = oneOf(benchmarkLabels, mutation.benchmark, "incident benchmark");
     state.benchmarks[benchmark] = { recordedAt: context.now, recordedBy: context.actor };
     summary = `${benchmark} recorded`;
+  } else if (mutation.action === "add-note") {
+    if (!commandNote(mutation.note, "incident note")) throw new Error("Enter an incident note.");
+    summary = "Incident note";
   } else if (mutation.action === "mayday-details") {
     if (!state.mayday.active || mutation.activatedAt !== state.mayday.activatedAt) throw new Error("Review the current MAYDAY before updating details.");
     const details = mutation.details;
@@ -478,6 +496,8 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     const floor = field(details?.floor, 32);
     if (floor && floor !== "Roof" && !context.validLevels.has(floor)) throw new Error("Select a current building level.");
     state.mayday.details = {
+      // A client opened before notes were added must not clear a newer note.
+      notes: details.notes === undefined ? state.mayday.details?.notes ?? "" : commandNote(details.notes),
       floor, names: field(details.names, 240), crew: field(details.crew, 80), channel: field(details.channel, 80),
       alarmUpgraded: oneOf(maydayAnswers, details.alarmUpgraded, "alarm upgrade answer"),
       extraAmbulance: oneOf(maydayAnswers, details.extraAmbulance, "extra ambulance answer"),
@@ -491,7 +511,16 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
       state.mayday = { active: true, activatedAt: context.now, activatedBy: context.actor, resolvedAt: null, resolvedBy: "" };
       summary = "MAYDAY / emergency traffic activated";
     } else {
-      state.mayday = { ...state.mayday, active: false, resolvedAt: context.now, resolvedBy: context.actor };
+      const confirmedNames = state.mayday.details?.names || "";
+      if ((mutation.resolution?.confirmedNames ?? "") !== confirmedNames) {
+        throw new Error("Confirm the recorded firefighter names before resolving this MAYDAY.");
+      }
+      const resolution: MaydayResolution = {
+        confirmedNames,
+        transported: oneOf(maydayAnswers, mutation.resolution?.transported ?? "Unknown", "transport answer"),
+        notes: commandNote(mutation.resolution?.notes ?? ""),
+      };
+      state.mayday = { ...state.mayday, resolution, active: false, resolvedAt: context.now, resolvedBy: context.actor };
       summary = "MAYDAY / emergency traffic resolved";
     }
     eventType = mutation.active ? "mayday-activated" : "mayday-resolved";

@@ -80,6 +80,58 @@ async function harness(){
   return{pg,api,request,body,get,close:()=>pg.close(),permission(v){permission=v;},department(v){department=v;},fail(){failEvent=true;},race(cb){beforeBatch=cb;}};
 }
 
+test('incident notes require a nonblank entry, retain their author and do not duplicate on retry',async()=>{
+  const h=await harness();
+  try {
+    const send=async body=>h.api.POST(h.request(body));
+    for (const note of [" ","x".repeat(1001),123,"bad\u0000note"]) {
+      const response=await send({...h.body(),mutation:{action:"add-note",note}});
+      assert.equal(response.status,400);
+    }
+    const body={...h.body(),mutation:{action:"add-note",note:"Fixture note\nLine two"}};
+    const result=await (await send(body)).json();
+    assert.equal(result.event.incidentNote,body.mutation.note);
+    assert.equal((await (await send(body)).json()).replayed,true);
+    const packet=await (await h.get(body.incidentId)).json();
+    assert.equal(packet.events.length,1);
+    assert.ok(packet.events[0].actor && packet.events[0].createdAt);
+    assert.equal(packet.events[0].incidentNote,body.mutation.note);
+    assert.equal(packet.events[0].summary,"Incident note");
+    assert.equal((await (await h.get("fixture-newer")).json()).events.length,0);
+  } finally { await h.close(); }
+});
+
+test('MAYDAY history uses each event’s names and separate notes without exposing receipts or changing summaries',async()=>{
+  const h=await harness();
+  try {
+    const send=async(expectedRevision,mutation,legacy=false)=>{
+      const response=await h.api.POST(h.request({...h.body(),expectedRevision,mutation,...legacy && {requestId:undefined}}));
+      const packet=await response.json();
+      assert.equal(response.status,200,packet.error);
+      return packet;
+    };
+    const active=await send(0,{action:'set-mayday',active:true,confirmation:'CONFIRM MAYDAY'});
+    const update={action:'mayday-details',activatedAt:active.state.mayday.activatedAt,details:{...state.blankMayday,names:'First',notes:'Entry\nline two'}};
+    const older=await send(1,update,true);
+    assert.equal(older.event.firefighterNames,'First');
+    await send(2,{...update,details:{...update.details,names:'Second, Third'}});
+    const resolution={confirmedNames:'Second, Third',transported:'Yes',notes:'Separate resolution'};
+    const result=await send(3,{action:'set-mayday',active:false,confirmation:'RESOLVE MAYDAY',resolution});
+    assert.equal(result.event.transported,'Yes');
+    const board=await (await h.get('fixture-call')).json();
+    assert.deepEqual(board.state.mayday.resolution,resolution);
+    assert.equal(board.state.mayday.details.notes,update.details.notes);
+    assert.deepEqual(board.events.map(e=>e.firefighterNames),['Second, Third','Second, Third','First',undefined]);
+    assert.equal(board.events[0].maydayNotes,resolution.notes);
+    assert.equal(board.events[1].maydayNotes,update.details.notes);
+    for(const event of board.events){
+      assert.doesNotMatch(event.summary,/First|Second|Entry|Separate/);
+      assert.doesNotMatch(JSON.stringify(event),/eventPayload|event_payload|expectedRevision|mutation/);
+    }
+    assert.equal((await (await h.get('fixture-newer')).json()).events.length,0);
+  } finally { await h.close(); }
+});
+
 test('verified incident selection stays on the chosen call and does not fall back when it clears',async()=>{const h=await harness();try{
   assert.equal((await(await h.get()).json()).incident.incidentId,'fixture-newer');
   const packet=await(await h.get('fixture-call')).json();assert.equal(packet.incident.incidentId,'fixture-call');assert.equal(packet.preplan,null);assert.match(packet.connection.label,/not independently verified/);assert.equal(packet.connection.status,'stale');

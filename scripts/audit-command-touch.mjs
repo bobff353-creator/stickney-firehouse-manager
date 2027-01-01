@@ -39,6 +39,66 @@ const save=async()=>{
   return await saved();
 };
 const field=name=>dialog.getByRole(name==="Crew count"?"spinbutton":"combobox",{name,exact:true});
+// Unit names in Assignment Status work independently from their edit and PAR buttons.
+await page.setViewportSize({width:1180,height:820});
+await open("staging");
+const fromStatus=page.locator('.icb-assignment-list [data-drag-unit="Engine A"]');
+const targetFloor=page.locator('[data-drop-floor="Floor 2"]');
+const sideB=page.locator('[data-side="B"] .icb-side');
+await fromStatus.tap();
+await targetFloor.tap();
+assert.equal(await field("Level").inputValue(),"Floor 2");
+await close();
+assert.equal(await saved(),null);
+if (!safari) {
+  await fromStatus.dragTo(targetFloor);
+  assert.equal(await field("Level").inputValue(),"Floor 2");
+  await close();
+  await fromStatus.dragTo(sideB);
+  assert.equal(await field("Side").inputValue(),"B");
+  await close();
+  await fromStatus.dragTo(page.locator(".icb-rehab-list"));
+  assert.equal(await field("Assignment").inputValue(),"Rehab");
+  await close();
+  assert.equal(await saved(),null);
+
+  // Chromium generates a real touch stream, including scroll arbitration.
+  await button("FULL SCREEN").tap();
+  await page.locator("[data-fit-screen]").waitFor();
+  const cdp=await page.context().newCDPSession(page);
+  const point=async loc=>{
+    const b=await loc.boundingBox();
+    assert.ok(b && b.x>=0 && b.y>=0 && b.y+b.height/2<820,JSON.stringify(b));
+    return {x:b.x+b.width/2,y:b.y+b.height/2};
+  };
+  const touch=(type,p)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:p?[p]:[]});
+  const drag=async (source,destination,cancel=false)=>{
+    const start=await point(source),end=await point(destination);
+    await touch("touchStart",start);
+    await page.waitForTimeout(375);
+    await touch("touchMove",end);
+    await page.locator("[data-drop-target]").waitFor();
+    await touch(cancel?"touchCancel":"touchEnd");
+    assert.equal(await page.locator("[data-drop-target]").count(),0);
+  };
+  await drag(fromStatus,sideB,true);
+  assert.equal(await dialog.count(),0);
+  await drag(fromStatus,targetFloor);
+  assert.equal(await field("Level").inputValue(),"Floor 2");
+  await field("Assignment").selectOption("Ventilation");
+  assert.equal((await save()).units["Engine A"].floor,"Floor 2");
+  await drag(targetFloor.locator(".icb-floor-unit").first(),sideB);
+  assert.equal(await field("Side").inputValue(),"B");
+  assert.equal((await save()).units["Engine A"].side,"B");
+  await drag(card,page.locator(".icb-rehab-list"));
+  assert.equal(await field("Assignment").inputValue(),"Rehab");
+  await close();
+  await button("EXIT FULL SCREEN").tap();
+}
+await open("reader");
+assert.equal(await fromStatus.getAttribute("draggable"),"false");
+assert.deepEqual(errors,[]);
+console.log("Assignment status selection and movement passed",safari?"WebKit taps":"Chromium taps, drags and touch cancellation");
 await page.setViewportSize({width:1440,height:721});
 await open("stickney");
 await page.evaluate(()=>{
@@ -451,9 +511,27 @@ await dialog.getByText("Cancel",{exact:true}).tap();
 await button("Expand Building Profile").tap();
 assert.ok(await unit.isVisible());
 await button("Minimize Building Profile").tap();
+for(const [width,height] of [[1440,721],[820,1180],[1024,768]]){
+  await page.setViewportSize({width,height});
+  for(const sector of ["rehab-sector","rit-team"]){
+    const section=page.locator(".icb-"+sector);
+    const toggle=section.locator(".icb-panel-toggle");
+    const before=await section.boundingBox();
+    await toggle.tap();
+    assert.equal(await large.count(),0);
+    assert.equal(await toggle.getAttribute("aria-expanded"),"true");
+    const after=await section.boundingBox();
+    assert.ok(after.height>before.height+45 && after.height<=230,JSON.stringify({width,sector,before,after}));
+    assert.ok(await section.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await checkFit(false);
+    if(width===1440)await page.screenshot({path:out+"/"+(safari?"webkit-":"")+"inline-"+sector+".png"});
+    await toggle.tap();
+    assert.equal((await section.boundingBox()).height,before.height);
+  }
+}
 await page.locator(".icb-rehab-sector .icb-panel-toggle").tap();
-await large.locator("#icb-rehab-fields select").selectOption("Medic C");
-await button("Minimize Rehab Sector").tap();
+await provider.selectOption("Medic C");
+await page.locator(".icb-rehab-sector .icb-panel-toggle").tap();
 await button("Expand Rehab Sector").tap();
 assert.equal(await large.locator("#icb-rehab-fields select").inputValue(),"Medic C");
 await button("Minimize Rehab Sector").tap();
@@ -517,6 +595,28 @@ await open("reader");
 assert.ok(await callPar.isDisabled());
 console.log("PAR round cancel, clear, running timer, recheck and read-only controls passed");
 
+assert.ok(await button("Add Note").isDisabled());
+await open();
+await enterFit();
+const addNoteButton=button("Add Note");
+await addNoteButton.tap();
+const noteDialog=page.getByRole("dialog",{name:"Add note",exact:true});
+assert.ok(await button("Save note").isDisabled());
+await noteDialog.getByText("Cancel",{exact:true}).tap();
+assert.equal(await saved(),null);
+await addNoteButton.tap();
+await noteDialog.getByLabel("Incident note").fill("Fixture command note");
+await record(()=>button("Save note").tap());
+await page.getByRole("button",{name:/^History ·/}).tap();
+const noteDrawer=page.locator(".icb-history-drawer");
+await noteDrawer.getByText("Fixture command note",{exact:true}).waitFor();
+await noteDrawer.getByText("Command tools",{exact:true}).tap();
+await noteDrawer.getByText("Refresh board",{exact:true}).tap();
+await noteDrawer.getByText("Fixture command note",{exact:true}).waitFor();
+await button("Close history").tap();
+await leaveFit();
+console.log("Add Note, cancel, save, History, refresh and read-only controls passed");
+
 // The perimeter and warning follow confirmed shared state, including
 // cancellation, refresh, and a failed attempt to resolve the emergency.
 await open();
@@ -549,6 +649,8 @@ assert.equal(await emergencyForm.locator('button[aria-pressed="true"]').count(),
 await emergencyForm.getByLabel("Firefighter name(s)").fill("Fixture One, Fixture Two");
 await emergencyForm.getByLabel("Crew / unit").fill("Truck B");
 await emergencyForm.getByLabel("MAYDAY channel").fill("Fixture 2");
+const initialNote="Fixture line one\nFixture line two";
+await emergencyForm.getByLabel("Notes (optional)").fill(initialNote);
 await emergencyForm.getByRole("combobox",{name:"Floor",exact:true}).selectOption("Floor 2");
 await emergencyForm.getByRole("group",{name:"Alarm upgraded?"}).getByText("Yes").tap();
 await emergencyForm.getByRole("group",{name:"Extra ambulance obtained?"}).getByText("No",{exact:true}).tap();
@@ -556,12 +658,14 @@ await page.screenshot({path:out+(safari?"/webkit-details.png":"/details.png")});
 const withDetails=await record(()=>button("Save MAYDAY details").tap());
 await emergencyForm.waitFor({state:"detached"});
 assert.equal(withDetails.mayday.details.floor,"Floor 2");
+assert.equal(withDetails.mayday.details.notes,initialNote);
 assert.equal(withDetails.mayday.details.extraAmbulance,"No");
 assert.equal(await page.locator("[data-mayday-floor]").count(),3);
 assert.equal(await page.locator(".icb-notice").count(),0);
 await checkFit(false);
 await button("MAYDAY Details").tap();
 assert.equal(await emergencyForm.getByLabel("MAYDAY channel").inputValue(),"Fixture 2");
+assert.equal(await emergencyForm.getByLabel("Notes (optional)").inputValue(),initialNote);
 await emergencyForm.getByText("Close",{exact:true}).tap();
 await page.screenshot({path:out+(safari?"/webkit-mayday.png":"/mayday.png")});
 const exerciseMaydayPanel=async name=>{
@@ -594,6 +698,16 @@ for(const [width,height] of [[1440,721],[820,1180],[390,844]]){
   await exerciseMaydayPanel("Units on Scene");
   await exerciseMaydayPanel("RIT Team");
   await exerciseMaydayPanel("Building Profile");
+  await button("MAYDAY Details").tap();
+  assert.ok(await emergencyForm.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await emergencyForm.getByText("Close",{exact:true}).tap();
+  await resolveMayday.tap();
+  const prompt=page.getByRole("alertdialog");
+  assert.ok(await prompt.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.ok(await prompt.getByText("Fixture One, Fixture Two",{exact:true}).isVisible());
+  assert.ok(await prompt.getByText("Resolve MAYDAY",{exact:true}).isDisabled());
+  assert.equal(await prompt.getByText("Unknown",{exact:true}).getAttribute("aria-pressed"),"true");
+  await cancelAlert();
 }
 await page.setViewportSize({width:1440,height:721});
 console.log("MAYDAY panels expanded and minimized with a visible warning and no incident changes");
@@ -608,12 +722,35 @@ await page.evaluate(()=>{
   };
 });
 await resolveMayday.tap();
-await page.getByRole("alertdialog").getByText("Resolve MAYDAY",{exact:true}).tap();
-await page.getByText("Test resolution failed").waitFor();
+const resolutionDialog=page.getByRole("alertdialog");
+await resolutionDialog.getByRole("checkbox").check();
+await resolutionDialog.getByText("Yes",{exact:true}).tap();
+await resolutionDialog.getByLabel("Resolution notes").fill("Resolution fixture");
+await page.screenshot({path:out+(safari?"/webkit-resolve.png":"/resolve.png")});
+const finishMayday=resolutionDialog.getByText("Resolve MAYDAY",{exact:true});
+await finishMayday.tap();
+await resolutionDialog.getByText(/Resolution unconfirmed/).waitFor();
 assert.ok(await alertText.isVisible());
-await button("Dismiss").tap();
-await resolveMayday.tap();
-await record(()=>page.getByRole("alertdialog").getByText("Resolve MAYDAY",{exact:true}).tap());
+assert.equal(await resolutionDialog.getByLabel("Resolution notes").inputValue(),"Resolution fixture");
+const resolved=await record(()=>finishMayday.tap());
+assert.equal(resolved.mayday.resolution.transported,"Yes");
+assert.equal(resolved.mayday.resolution.notes,"Resolution fixture");
+assert.equal(resolved.mayday.details.notes,initialNote);
+await page.getByRole("button",{name:/^History ·/}).tap();
+const drawer=page.locator(".icb-history-drawer");
+assert.equal(await drawer.getByText(/Firefighter\(s\) · Fixture One, Fixture Two/).count(),2);
+await drawer.getByText("Firefighter transported · Yes").waitFor();
+assert.equal(await drawer.getByText("Resolution fixture").isVisible(),false);
+await drawer.getByText("View resolution notes").tap();
+await drawer.getByText("Resolution fixture").waitFor();
+await button("Close history").tap();
+for(const resource of ["Water","Gas","Electric","Board up"]){
+  const menu=page.getByLabel(resource+" status",{exact:true});
+  assert.deepEqual((await menu.locator("option").allTextContents()).slice(-2),["On Scene","Secured"]);
+  const savedSupport=await record(()=>menu.selectOption("secured"));
+  assert.equal(savedSupport.support[resource],"secured");
+}
+console.log("Verified resolution name check, notes, recovery, History and Secured in all four menus");
 assert.equal(await alertText.count(),0);
 assert.equal(await page.locator(".mayday-active").count(),0);
 assert.equal(await page.locator("[data-mayday-floor]").count(),0);

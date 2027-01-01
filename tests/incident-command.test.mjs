@@ -109,7 +109,7 @@ test("MAYDAY information belongs to its activation and retains a reported floor"
   const initial=emptyIncidentCommandState(), ctx=context();
   const activate={action:"set-mayday",active:true,confirmation:"CONFIRM MAYDAY"};
   const active=reduce(initial,activate,ctx).state;
-  const update={action:"mayday-details",activatedAt:ctx.now,details:{...blankMayday,floor:"Floor 2",crew:"E1201",names:"Fixture One",channel:"Red",extraAmbulance:"No"}};
+  const update={action:"mayday-details",activatedAt:ctx.now,details:{...blankMayday,floor:"Floor 2",crew:"E1201",names:"Fixture One",channel:"Red",extraAmbulance:"No",notes:"First line\nSecond line"}};
   assert.throws(()=>reduce(initial,update,ctx),/current MAYDAY/);
   assert.throws(()=>reduce(active,{...update,activatedAt:"stale"},ctx),/current MAYDAY/);
   assert.throws(()=>reduce(active,{...update,details:{...update.details,floor:"Floor 5"}},ctx),/building level/);
@@ -119,7 +119,22 @@ test("MAYDAY information belongs to its activation and retains a reported floor"
   assert.ok(!saved.summary.includes("Fixture One"));
   assert.equal(saved.state.radioChannel,"");
   assert.ok(tacticalLevels(saved.state).includes("Floor 2"));
-  const closed=reduce(saved.state,{action:"set-mayday",active:false,confirmation:"RESOLVE MAYDAY"},ctx).state;
+  const resolve={action:"set-mayday",active:false,confirmation:"RESOLVE MAYDAY"};
+  assert.throws(()=>reduce(saved.state,resolve,ctx),/Confirm the recorded/);
+  const resolution={confirmedNames:"Fixture One",transported:"No",notes:"Separate note"};
+  assert.throws(()=>reduce(saved.state,{...resolve,resolution:{...resolution,confirmedNames:"Another"}},ctx),/Confirm the recorded/);
+  assert.throws(()=>reduce(saved.state,{...resolve,resolution:{...resolution,transported:"maybe"}},ctx),/transport answer/);
+  for (const notes of ["a".repeat(1001),"bad\u0000text",42]) {
+    assert.throws(()=>reduce(active,{...update,details:{...update.details,notes}},ctx),/notes/);
+    assert.throws(()=>reduce(saved.state,{...resolve,resolution:{...resolution,notes}},ctx),/notes/);
+  }
+  const older=reduce(saved.state,{...update,details:{...update.details,notes:undefined}},ctx);
+  assert.equal(older.state.mayday.details.notes,update.details.notes);
+  assert.equal(reduce(saved.state,{...update,details:{...update.details,notes:""}},ctx).state.mayday.details.notes,"");
+  assert.equal(reduce(active,resolve,ctx).state.mayday.resolution.transported,"Unknown");
+  const closed=reduce(saved.state,{...resolve,resolution},ctx).state;
+  assert.deepEqual(closed.mayday.resolution,resolution);
+  assert.equal(reduce(closed,activate,ctx).state.mayday.resolution,undefined);
   assert.deepEqual(closed.mayday.details,update.details);
   assert.throws(()=>reduce(closed,update,ctx),/current MAYDAY/);
   assert.equal(reduce(closed,activate,ctx).state.mayday.details,undefined);

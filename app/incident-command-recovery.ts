@@ -10,7 +10,7 @@ export type CommandDraft = {
 };
 
 // These are proposed changes only. Timed/critical confirmations must be live.
-const draftActions = new Set(["set-radio", "assign-position", "add-manual-unit", "return-unit", "assign-unit", "set-building", "set-rit", "set-rehab", "set-rehab-sector", "add-hazard", "update-hazard", "remove-hazard", "set-support"]);
+const draftActions = new Set(["add-note", "set-radio", "assign-position", "add-manual-unit", "return-unit", "assign-unit", "set-building", "set-rit", "set-rehab", "set-rehab-sector", "add-hazard", "update-hazard", "remove-hazard", "set-support"]);
 export function canDraftCommand(mutation: CommandAction) { return draftActions.has(mutation.action); }
 export function commandDraftKey(scope: string) { return `firehouse:command-draft:v1:${scope}`; }
 
@@ -45,6 +45,7 @@ export function commandDraftSummary(change: CommandAction, person: (id:string) =
       return [change.unitId, change.assignment === "write-in" ? change.customAssignment : change.assignment,
         location(change.floor, change.side), change.status !== change.assignment && change.status,
         change.crewStrength === null ? "Crew count unknown" : change.crewStrength && `Crew of ${change.crewStrength}`, change.crewNames].filter(Boolean).join(" · ");
+    case "add-note": return `Incident note · ${change.note}`;
     case "set-radio": return change.radioChannel ? `Radio channel · ${change.radioChannel}` : "Clear radio channel";
     case "assign-position": return `${change.position} · ${change.assignee ? person(String(change.assignee)) : "Clear assignment"}`;
     case "add-manual-unit": return `Add ${change.unitId} on scene`;

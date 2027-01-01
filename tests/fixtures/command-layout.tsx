@@ -28,7 +28,7 @@ const data = {
   departmentId:'fixture', draftScope:'fixture-layout', selectedIncident:'fixture-incident',
   incident:{incidentId:'fixture-incident',reportNumber:'FICTIONAL',callType:'Fictional training call',address:'100 Example Street',city:'Test City',dispatchedAt:now,source:'Local fixture',receivedAt:now},
   preplan:null, personnel:[], cadUnits:params.has('stickney') ? ['STIF'] : params.has('touch') ? ['Engine A','Truck B','Medic C','Engine D'] : ['Fixture Engine'],
-  state, events:[], canManage:!params.has('reader'),
+  state, events:[] as Record<string,unknown>[], canManage:!params.has('reader'),
   connection:{status:'stale',label:'Older stored incident · Upstream CAD connection not independently verified',stale:true,lastUpdatedAt:now}, generatedAt:now
 };
 const other=structuredClone(data);
@@ -68,6 +68,16 @@ window.fetch=async(input,options)=>{
         validLevels:new Set(tacticalLevels(data.state)),validPersonnel:new Set<string>()
       });
       data.state=result.state;
+      if (entry.mutation.action === "add-note") {
+        data.events.unshift({id:String(result.state.revision),revision:result.state.revision,eventType:result.eventType,
+          actor:"Test officer",createdAt:now,summary:result.summary,incidentNote:entry.mutation.note});
+      }
+      if (result.eventType === "mayday-details" || result.eventType === "mayday-resolved") {
+        const {details,resolution}=result.state.mayday;
+        data.events.unshift({id:String(result.state.revision),revision:result.state.revision,eventType:result.eventType,
+          actor:"Test officer",createdAt:now,summary:result.summary,firefighterNames:details?.names,
+          maydayNotes:resolution?.notes ?? details?.notes,transported:resolution?.transported});
+      }
       root.dataset.saved=JSON.stringify(result.state);
       return Response.json({ok:true,incidentId:entry.incidentId,requestId:entry.requestId,savedRevision:data.state.revision,state:data.state});
     }
