@@ -23,6 +23,7 @@ export default function PublishedBrief({
   command?: {
     address: string;
     nearbyFeet?: number;
+    buildingMatch?: boolean;
     mayday: boolean;
     parDue: boolean;
     interrupted: boolean;
@@ -104,6 +105,9 @@ export default function PublishedBrief({
             )}
           </div>
           {command && <p>Call · {command.address}</p>}
+          {command?.buildingMatch && (
+            <p className="crew-alert" role="alert">Possible building match · Verify the address and unit before use.</p>
+          )}
           {command?.nearbyFeet !== undefined && (
             <p className="crew-alert" role="alert">Nearby GPS match · {command.nearbyFeet} ft away. Verify the building and address before use.</p>
           )}

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Camera, MapPin, MessageSquarePlus, X } from "lucide-react";
+import StreetView, { referenceSide, streetAddress } from "./street-view";
+import { Camera, Globe, MapPin, MessageSquarePlus, X } from "lucide-react";
 import {
   formatDate,
   systemLabels,
@@ -92,12 +93,15 @@ function Inspect({
           </a>
         ),
       )}
+      {choice.kind === "side" && referenceSide(p) === choice.side && (
+        <StreetView key={streetAddress(p)} plan={p} opened />
+      )}
       {!photos.length && (
         <p>
           {choice.kind === "plans"
             ? "No attached floor plans for this building."
             : choice.kind === "side"
-              ? "No photo assigned to this side."
+              ? "No department photo assigned to this side."
               : "No photo linked to this symbol."}
         </p>
       )}
@@ -224,7 +228,7 @@ export default function CrewBrief({
               <Picture key={photo.id} photo={photo} />
             ) : (
               <span>
-                <Camera size={26} /> No Side A photo
+                {referenceSide(p) === "A" ? <><Globe size={26}/> Street View · Online</> : <><Camera size={26} /> No Side A photo</>}
               </span>
             )}
             <b>Side A · Front</b>
@@ -238,6 +242,7 @@ export default function CrewBrief({
                 onClick={() => setChoice({ kind: "side", side })}
               >
                 {side}
+                {referenceSide(p) === side && <Globe size={15} aria-label="Street View reference" />}
                 {p.photos.some((x) => x.side === side) && (
                   <Camera size={15} aria-label="Photo saved" />
                 )}

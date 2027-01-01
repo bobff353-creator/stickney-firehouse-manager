@@ -34,7 +34,7 @@ import { Sketch } from "./roof-sketch";
 import CrewBrief from "./crew-brief";
 import {missingItems} from "../lib/crew";
 import { FootprintReadout } from "./footprint";
-import StreetView from "./street-view";
+import StreetView, { referenceSide, streetAddress } from "./street-view";
 import {ImportedSource,HydrantLibrary} from "./import-tools";
 import { BuildingDetailReadout } from "./record-deep";
 import { Pill, Field } from "./ui";
@@ -619,7 +619,10 @@ export default function RecordView({
       )}
       {tab === "building" && <><BuildingDetailReadout data={p}/>{p.imported&&<ImportedSource recordId={p.imported.recordId}/>}</>}
       {tab === "arrival" && p.imported && p.imported.linkedHydrantIds.length>0 && <details className="panel"><summary>Source-linked hydrants · {p.imported.linkedHydrantIds.length} records</summary><HydrantLibrary planId={record.id} ownerId={userId||""}/></details>}
-      {(tab === "arrival" || tab === "building") && <StreetView key={record.id} address={[p.address,p.city,p.region].filter(Boolean).join(", ")}/>}
+      {(tab === "arrival" || tab === "building" || tab === "photos") && (
+        <StreetView key={record.id + streetAddress(p)} plan={p}
+          edit={canEdit && onEditDetails ? () => onEditDetails(record, "Street View") : undefined}/>
+      )}
       {tab === "building" && p.footprint && (
         <FootprintReadout value={p.footprint} />
       )}
@@ -671,6 +674,7 @@ export default function RecordView({
                         ][i]
                       }
                     </b>
+                    {referenceSide(p) === side && <p>Street View reference above · Online only</p>}
                     <p>{photo?.caption || "No caption recorded"}</p>
                   </figcaption>
                 </figure>

@@ -10,7 +10,7 @@ import {
   type CommandAction,
 } from "../../incident-command-state";
 import { chicagoOperationalContext } from "../../operational-day";
-import { rankPreplanMatch } from "../../respond-match";
+import { rankCommandPreplan } from "../../respond-match";
 import { hasPermission } from "../../server-permissions";
 import { getPortalDepartment } from "../../department-portal";
 import { createHash } from "node:crypto";
@@ -115,16 +115,26 @@ async function actorName(request: Request, db: Db) {
   return employee?.name || email || "Authenticated user";
 }
 
-async function matchedPreplan(db: Db, incident: ActiveIncident) {
-  const rows = await db.prepare("SELECT id,business_name businessName,address,latitude,longitude,floor_count floorCount,construction,access_info accessInfo,knox_box knoxBox,alarm_system alarmSystem,riser,fdc,sprinkler_system sprinklerSystem,status,updated_at updatedAt FROM field_preplans WHERE COALESCE(publication_status,'published')='published' ORDER BY updated_at DESC").all<Row>();
+async function matchedPreplan(request: Request, db: Db, incident: ActiveIncident) {
+  if (!await hasPermission(request, db, "field_preplans.view")) return null;
+  // A plan published without coordinates has an approved snapshot but no map row.
+  // Project just the approved address, never the working copy or private files.
+  const rows = await db.prepare(`SELECT id,address,latitude,longitude,floor_count floorCount
+    FROM field_preplans WHERE COALESCE(publication_status,'published')='published'
+    UNION ALL
+    SELECT a.id,concat_ws(', ',approved->>'address',approved->>'city',approved->>'region'),NULL,NULL,NULL
+    FROM (SELECT id,payload::jsonb->'published' approved FROM arrival_preplan_records WHERE kind='plan') a
+    WHERE NULLIF(trim(approved->>'address'),'') IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM field_preplans f WHERE f.id=a.id)`).all<Row>();
   const plans: Array<Row & { address: string; latitude: number; longitude: number; floorCount?: unknown }> = rows.results.map((row) => ({
     ...row,
     address: String(row.address || ""),
-    latitude: Number(row.latitude),
-    longitude: Number(row.longitude),
+    latitude: row.latitude == null ? NaN : Number(row.latitude),
+    longitude: row.longitude == null ? NaN : Number(row.longitude),
   }));
-  const match = rankPreplanMatch({ address: incident.address, latitude: incident.latitude, longitude: incident.longitude }, plans);
-  return match ? { ...match.plan, match: { method: match.method, distanceFeet: Math.round(match.distanceFeet) } } : null;
+  const match = rankCommandPreplan({ city: incident.city, address: incident.address, latitude: incident.latitude, longitude: incident.longitude }, plans);
+  // A suggested building is for review only. Do not change the tactical worksheet.
+  return match ? { ...match.plan, floorCount: match.method === "building" ? null : match.plan.floorCount, match: { method: match.method, distanceFeet: Math.round(match.distanceFeet) } } : null;
 }
 
 function stale(receivedAt: string) {
@@ -152,7 +162,7 @@ async function responseData(request: Request, db: Db) {
     };
   }
   const [preplan, boardRow, eventRows] = await Promise.all([
-    matchedPreplan(db, incident),
+    matchedPreplan(request, db, incident),
     db.prepare("SELECT board_state boardState,revision,updated_by updatedBy,updated_at updatedAt FROM incident_command_boards WHERE incident_id=?").bind(incident.incidentId).first<Row>(),
     db.prepare(`SELECT id,revision,event_type eventType,summary,actor,created_at createdAt,CASE WHEN event_type IN ('mayday-details','mayday-resolved','add-note',${placementEvents.map(type => `'${type}'`).join(",")}) THEN event_payload END eventPayload FROM incident_command_events WHERE incident_id=? ORDER BY revision DESC`).bind(incident.incidentId).all<Row>(),
   ]);
@@ -214,7 +224,7 @@ export async function POST(request: Request) {
 
     const [people, preplan, boardRow] = await Promise.all([
       personnel(db),
-      matchedPreplan(db, incident),
+      matchedPreplan(request, db, incident),
       db.prepare("SELECT board_state boardState,revision FROM incident_command_boards WHERE incident_id=?").bind(incident.incidentId).first<Row>(),
     ]);
     const state = normalizeIncidentCommandState(boardRow ? parseJson(boardRow.boardState, emptyIncidentCommandState()) : emptyIncidentCommandState());

@@ -54,6 +54,7 @@ async function harness(){
     CREATE TABLE pay_scales(id text primary key,label text);
     CREATE TABLE employee_profiles(employee_id text);
     CREATE FUNCTION employee_id_for_login(text) RETURNS text LANGUAGE sql AS $$SELECT 'fixture-person'::text$$;
+    CREATE TABLE arrival_preplan_records(id text,kind text,payload text);
     CREATE TABLE field_preplans(id text,business_name text,address text,latitude float,longitude float,floor_count bigint,construction text,access_info text,knox_box text,alarm_system text,riser text,fdc text,sprinkler_system text,status text,updated_at text,publication_status text);
     INSERT INTO field_preplans(id,address,publication_status) VALUES ('unapproved','Fictional address','draft');
     CREATE TABLE incident_command_boards(incident_id text primary key,board_state text,revision bigint,updated_by text,updated_at text);
@@ -79,6 +80,46 @@ async function harness(){
   const get=(selected='')=>api.GET(new Request(`http://localhost/api/incident-command${selected?'?incident='+encodeURIComponent(selected):''}`,{headers:{'oai-authenticated-user-email':'officer@example.invalid'}}));
   return{pg,api,request,body,get,close:()=>pg.close(),permission(v){permission=v;},department(v){department=v;},fail(){failEvent=true;},race(cb){beforeBatch=cb;}};
 }
+
+test('Command identifies a unique published building without crossing apartment or town boundaries', () => {
+  const { rankCommandPreplan } = load('app/respond-match.ts');
+  const call = { address:'4319 S Harlem Ave #4, Stickney', latitude:41.81, longitude:-87.78 };
+  const building = { id:'building', address:'4319 Harlem, STICKNEY, IL', latitude:41.81, longitude:-87.78 };
+  const find = (...addresses) => rankCommandPreplan(call, addresses.map(address => ({...building,address})));
+  assert.equal(find(building.address)?.method, 'building');
+  assert.equal(find('4319 South Harlem Avenue, Stickney IL')?.method,'building');
+  const unit = '4319 South Harlem Avenue, Apt. 4, Stickney, IL';
+  assert.equal(find(building.address, unit)?.plan.address,unit);
+  assert.equal(find(unit)?.method,'address');
+  assert.equal(find(unit,unit),null);
+  assert.equal(find(building.address,building.address),null);
+  for(const addr of ['4319 N Harlem Ave, Stickney','4319 Harlem Rd, Stickney','4319 S Harlem Ave #5, Stickney','4319 S Harlem Ave Unit 5, Stickney','4319 Harlem, Lyons','4319 Harlem','4319A Harlem, Stickney','4321 Harlem, Stickney','4319 Harlem, Stickney, IN']) assert.equal(find(addr),null,addr);
+  assert.equal(rankCommandPreplan({...call,city:'Lyons'},[building]),null);
+  assert.equal(rankCommandPreplan({address:'4319 South Harlem Avenue Suite 4',city:'Stickney'},[building])?.method,'building');
+});
+
+test('Command can open an approved plan with no map pin and ignores working addresses', async () => {
+  const h=await harness();
+  try {
+    const read=async()=>{const res=await h.get("fixture-call");const body=await res.json();assert.equal(res.status,200,body.error);return body.preplan;};
+    await h.pg.exec(`UPDATE firehouse.dispatch_incidents SET address='100 S Example Ave #4, Test City' WHERE incident_id='fixture-call';
+      INSERT INTO firehouse.arrival_preplan_records VALUES
+      ('draft','plan','{"working":{"address":"100 Example","city":"Test City"},"published":null}'),
+      ('changed','plan','{"working":{"address":"100 Example","city":"Test City"},"published":{"address":"200 Example","city":"Test City"}}');`);
+    assert.equal(await read(),null);
+    await h.pg.exec(`INSERT INTO firehouse.arrival_preplan_records VALUES
+      ('approved','plan','{"working":{"address":"300 Example","city":"Test City"},"published":{"address":"100 Example","city":"Test City","region":"IL"}}');`);
+    const match=await read();
+    assert.equal(match.id,'approved');
+    assert.equal(match.match.method,'building');
+    assert.equal(match.floorCount,null);
+    assert.doesNotMatch(JSON.stringify(match),/300 Example/);
+    await h.pg.exec("INSERT INTO firehouse.field_preplans(id,address,publication_status,floor_count) VALUES ('approved','100 Example, Test City, IL','published',9)");
+    assert.equal((await read()).floorCount,null);
+    await h.pg.exec("UPDATE firehouse.field_preplans SET publication_status='draft' WHERE id='approved'");
+    assert.equal(await read(),null);
+  } finally {await h.close();}
+});
 
 test('older assignment clocks use verified moves, not resaves, and never rewrite the saved call',async()=>{
   const h=await harness();

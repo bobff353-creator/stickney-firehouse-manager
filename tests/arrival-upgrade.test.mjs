@@ -116,7 +116,7 @@ test('actual migration and API preserve published records, reject conflicts, and
     assert.equal(queued.body.plan.working.entrance,"");
     assert.equal(queued.body.plan.published.entrance,draft.entrance);
     assert.equal((await transition(6,"publish",false)).status,422);
-    const complete={...partial,name:"QA Confirmed"};
+    const complete={...partial,name:"QA Confirmed",streetViewReference:{side:"C",location:[partial.address,partial.city,partial.region].filter(Boolean).join(", ")}};
     assert.equal((await call("PUT",path,{revision:6,data:complete})).status,200);
     permissions=new Set(["field_preplans.view","field_preplans.edit"]);
     assert.equal((await transition(7,"submit-and-publish")).status,403);
@@ -138,6 +138,9 @@ test('actual migration and API preserve published records, reject conflicts, and
     assert.equal(approved.status,200,JSON.stringify(approved.body.error));
     assert.equal(approved.body.plan.status,"published");
     assert.equal(approved.body.plan.publishedRevision,9);
+    assert.deepEqual(approved.body.plan.published.streetViewReference,complete.streetViewReference);
+    assert.deepEqual(approved.body.plan.published.photos,partial.photos);
+    assert.equal(domain.planSchema.safeParse({...complete,streetViewReference:{side:"E",location:partial.address}}).success,false);
     assert.equal((await call("GET",path)).body.plan.published.name,complete.name);
     assert.equal((await transition(7,"submit-and-publish")).status,409);
     assert.equal((await pg.query("SELECT count(*)::int n FROM arrival_preplan_records WHERE kind='event'")).rows[0].n,8);

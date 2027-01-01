@@ -1,5 +1,20 @@
 #portal-workspace .arrival-app.sfm-preplans{--bg:#f3f6f8;--surface:#fff;--surface-soft:#edf2f6;--ink:#142c45;--muted:#52677b;--line:#d6dfe7;--orange:#173f61;--orange-hover:#10283d;--green:#245879;--green-soft:#eaf1f7;--gold:#e5ad38;background:var(--bg);font-size:16px;line-height:1.5}
 #portal-workspace .arrival-app.sfm-preplans[data-theme=dark]{--bg:#101e2d;--surface:#192c40;--surface-soft:#22394f;--ink:#f0f5fa;--muted:#bccddd;--line:#49637b;--orange:#a5d5fb;--orange-hover:#cbe8ff;--green:#a5d5fb;--green-soft:#28445d}
+#portal-workspace .arrival-app .street-side-options {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  max-width:440px;
+  gap:8px;
+}
+@media (max-width:540px) {
+  #portal-workspace .arrival-app .street-side-options { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+#portal-workspace .arrival-app.sfm-preplans .sfm-street-view button { min-height:44px; margin-top:8px; scroll-margin-block:90px; }
+@media (max-width: 900px) {
+  body:has(.mobile-bottom-tabs) #portal-workspace .arrival-app.sfm-preplans .record-page:has(.sfm-street-view) {
+    padding-bottom:calc(90px + env(safe-area-inset-bottom, 0px));
+  }
+}
 #portal-workspace .arrival-app.sfm-preplans .app-content{margin-left:0!important;min-height:0;width:100%;display:block}
 #portal-workspace .arrival-app.sfm-preplans .app-shell{min-height:70vh;display:block!important;width:100%;grid-template-columns:none}
 #portal-workspace .arrival-app.sfm-preplans .main{max-width:1500px;padding:30px clamp(16px,3vw,38px) 60px}

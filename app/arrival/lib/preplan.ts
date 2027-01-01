@@ -133,6 +133,10 @@ export const planSchema = z.object({
   notes: z.string().max(4000),
   latitude: z.string().max(25),
   longitude: z.string().max(25),
+  streetViewReference: z.object({
+    location: z.string().trim().min(1).max(300),
+    side: z.enum(["A", "B", "C", "D"]),
+  }).optional(),
   photos: z.array(photoSchema).max(200),
   pins: z
     .array(

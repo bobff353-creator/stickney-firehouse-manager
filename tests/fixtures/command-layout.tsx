@@ -34,7 +34,7 @@ if (params.has("chiefs")) {
 const data = {
   departmentId:'fixture', draftScope:'fixture-layout', selectedIncident:'fixture-incident',
   incident:{incidentId:'fixture-incident',reportNumber:'FICTIONAL',callType:'Fictional training call',address:'100 Example Street',city:'Test City',dispatchedAt:now,source:'Local fixture',receivedAt:now},
-  preplan:params.has('plan') ? {id:"fixture-plan",match:params.has("near") ? {method:"gps",distanceFeet:130} : {method:"address",distanceFeet:0}} : null, personnel:params.has('roles') ? [{id:'employee-1',name:'Example, Sam',rank:'Officer'}] : [], cadUnits:params.has('stickney') ? ['STIF'] : params.has('touch') ? ['Engine A','Truck B','Medic C','Engine D'] : ['Fixture Engine'],
+  preplan:params.has('plan') ? {id:"fixture-plan",match:params.has("building") ? {method:"building",distanceFeet:0} : params.has("near") ? {method:"gps",distanceFeet:130} : {method:"address",distanceFeet:0}} : null, personnel:params.has('roles') ? [{id:'employee-1',name:'Example, Sam',rank:'Officer'}] : [], cadUnits:params.has('stickney') ? ['STIF'] : params.has('touch') ? ['Engine A','Truck B','Medic C','Engine D'] : ['Fixture Engine'],
   state, events:[] as Record<string,unknown>[], canManage:!params.has('reader'),
   connection:{status:'stale',label:'Older stored incident · Upstream CAD connection not independently verified',stale:true,lastUpdatedAt:now}, generatedAt:now
 };
@@ -63,7 +63,7 @@ window.fetch=async(input,options)=>{
       root.dataset.failedPlan="yes";
       return Response.json({error:"Preplan unavailable"},{status:503});
     }
-    return Response.json({plan:{...blankPlan(),name:"Training building",address:data.incident.address},revision:2,publishedAt:now});
+    return Response.json({plan:{...blankPlan(),name:"Training building",address:data.incident.address,...params.has("building") ? {streetViewReference:{side:"C",location:data.incident.address}} : {}},revision:2,publishedAt:now});
   }
   if (String(input).startsWith("/api/arrival/observations?")) return Response.json({observations:[],limited:false});
   if (String(input).startsWith('/api/incident-command')) {

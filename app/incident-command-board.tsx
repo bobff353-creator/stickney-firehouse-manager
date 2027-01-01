@@ -999,6 +999,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       id={data.preplan?.id || ""} close={()=>setPlanScope("")}
       command={{
         address:data.incident.address || data.incident.reportNumber,
+        buildingMatch:data.preplan?.match?.method === "building",
         nearbyFeet:data.preplan?.match?.method === "gps" ? data.preplan.match.distanceFeet : undefined,
         mayday:state.mayday.active, parDue:parSeconds === 0, interrupted:!online || !readHealthy,
       }}/>}

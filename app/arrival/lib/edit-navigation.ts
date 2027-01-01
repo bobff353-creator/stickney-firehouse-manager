@@ -5,7 +5,7 @@ export function preplanDetailDestination(label: string) {
   const photo = /^[ABCD]-side photo$/.test(label);
   const system = Object.values(systemLabels).some(name => label === name || label === `${name} location`);
   let step = 5;
-  if (photo || label==="Side A" || label==="Add location" || label==="Take photo" || label==="Photos & plans") step = 4;
+  if (photo || label === "Street View" || label==="Side A" || label==="Add location" || label==="Take photo" || label==="Photos & plans") step = 4;
   else if (system || label === "Hazards" || label === "Hazard locations") step = 3;
   else if (["Water supply", "Flow-test date", "Emergency contact", "Main entrance"].includes(label)) step = 2;
   else if (["Construction", "Roof", "Floor count", "Basement", "Occupancy", "Occupant / rescue considerations"].includes(label)) step = 1;

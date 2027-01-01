@@ -80,6 +80,55 @@ export function rankPreplanMatch<T extends GeoPoint & { address: string }>(
     : null;
 }
 
+// Keep the apartment and town separate. The general Respond normalizer drops
+// everything after an apartment marker, including the municipality.
+function commandAddress(raw: string, city = "") {
+  const units: string[] = [];
+  const [street, ...locality] = raw.replace(
+    /(?:\b(?:apartment|apt|suite|ste|unit)\b\.?\s*#?|#)\s*([\w-]+)/gi,
+    (_, id: string) => { units.push(id.toLowerCase()); return ""; },
+  ).split(",").map(part => part.trim()).filter(Boolean);
+  const town = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim()
+    .replace(/(?:^| )(?:illinois|il)(?: \d{5}(?:-\d{4})?)?$/, "").trim();
+  const towns = new Set([town(locality.join(" ")), town(city || "")].filter(Boolean));
+  if (units.length > 1 || towns.size > 1 || !street || /[&/]|^\d+\s*-/.test(street)) return null;
+  const parts = normalizeResponseAddress(street).split(" ");
+  const number = parts.shift();
+  if (!number || !/^\d+[a-z]?$/.test(number)) return null;
+  const direction = parts.length > 1 && /^[nsew]$/.test(parts[0]) ? parts.shift() : "";
+  const suffix = parts.length > 1 && Object.values(suffixes).includes(parts.at(-1)!) ? parts.pop() : "";
+  if (!parts.length) return null;
+  return { number, direction, street: parts.join(" "), suffix, town: [...towns][0], unit: units[0] };
+}
+
+export function rankCommandPreplan<T extends GeoPoint & { address: string }>(
+  call: { address: string; city?: string; latitude?: number | null; longitude?: number | null },
+  plans: T[],
+) {
+  if (!/^\s*\d/.test(call.address)) {
+    return rankPreplanMatch(call, plans.filter(p => Number.isFinite(p.latitude) && Number.isFinite(p.longitude)));
+  }
+  const site = commandAddress(call.address, call.city);
+  if (!site) return null;
+  const candidates = plans.flatMap(plan => {
+    const p = commandAddress(plan.address);
+    if (!p || p.number !== site.number || p.street !== site.street) return [];
+    if (p.unit && p.unit !== site.unit) return [];
+    if (p.town && site.town && p.town !== site.town) return [];
+    if (p.direction && site.direction && p.direction !== site.direction) return [];
+    if (p.suffix && site.suffix && p.suffix !== site.suffix) return [];
+    const shortened = p.direction !== site.direction || p.suffix !== site.suffix;
+    if (shortened && (!site.town || !p.town)) return [];
+    const building = shortened || site.unit !== p.unit;
+    return [{ plan, building, unit: !!p.unit, shortened }];
+  });
+  // Prefer a specific apartment, then a complete street. Never break a tie by recency.
+  const specific = candidates.some(c => c.unit) ? candidates.filter(c => c.unit) : candidates;
+  const best = specific.some(c => !c.shortened) ? specific.filter(c => !c.shortened) : specific;
+  if (best.length !== 1) return null;
+  return { plan: best[0].plan, method: best[0].building ? "building" as const : "address" as const, distanceFeet: 0 };
+}
+
 /** Read approved geometry and photo assignments without changing dispatch coordinates,
  * native feature attachments, or the department's existing calculation inputs. */
 export function approvedResponseVisuals<T extends Record<string,unknown>>(

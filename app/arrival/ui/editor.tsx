@@ -1,4 +1,5 @@
 "use client";
+import StreetView, { referenceSide, streetAddress } from "./street-view";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -856,6 +857,9 @@ export default function Editor({
             {step === 4 && (
               <>
                 {!sketchOnly && <>
+                {!photoOnly && <StreetView key={streetAddress(p)} plan={p} opened={activeDetail === "Street View"}
+                  change={value => update("streetViewReference", value)}/>}
+
                 {!canUpload&&<p className="field-help">Your account can edit text. Ask a preplan attachment editor to upload or replace files.</p>}
                 <div className="photo-grid">
                   {(["A", "B", "C", "D"] as const).map((side, i) => {
@@ -1046,6 +1050,7 @@ export default function Editor({
                     ))}
                   </div>
                 )}
+                {referenceSide(p) && <p>Google Street View · Side {referenceSide(p)} · Online reference only</p>}
                 <div className="review-summary">
                   {[
                     [

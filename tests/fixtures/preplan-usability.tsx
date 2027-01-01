@@ -7,6 +7,7 @@ import {WorkspaceReturn} from '../../app/portal-wayfinding';
 import '../../app/arrival/arrival.css';
 const params=new URL(location.href).searchParams;
 const phoneOverview=params.has('phone-overview');
+const portalStyles=params.has('portal-styles');
 const googleMap=params.has('google-map');
 if(phoneOverview) {
  localStorage.setItem('stickney-arrival-theme',params.get('theme')==='dark'?'dark':'light');
@@ -14,6 +15,7 @@ if(phoneOverview) {
  await import('../../app/portal-usability.css');
  await import('../../app/workflow-usability.css');
 }
+if(portalStyles) await import('../../app/arrival/firehouse-preplans.css');
 const role=params.get('role')||'reviewer';
 const owner='fixture-preplan-audit-user';
 for(const key of Object.keys(localStorage))if(key.startsWith('stickney-arrival-draft-'+owner+'-'))localStorage.removeItem(key);
@@ -64,6 +66,6 @@ createRoot(document.getElementById('root')!).render(<>
  <main id="portal-workspace">
   <aside style={{padding:10,background:'#fff3c4',color:'#17253a'}}>Fictional local workflow · role: {role} · saved requests: <span id="fixture-writes">0</span><label><input type="checkbox" id="fixture-fail"/>Fail next save</label><label><input type="checkbox" id="fixture-conflict"/>Conflict next save</label></aside>
   {phoneOverview&&<WorkspaceReturn page="Field Preplans" />}
-  <ArrivalAccess.Provider value={new Set(grants)}><div className="arrival-app" data-theme={phoneOverview&&params.get('theme')==='dark'?'dark':'light'}><Workspace user={{id:owner,name:'Fictional reviewer'}}/></div></ArrivalAccess.Provider>
+  <ArrivalAccess.Provider value={new Set(grants)}><div className={portalStyles ? "arrival-app sfm-preplans" : "arrival-app"} data-theme={phoneOverview&&params.get('theme')==='dark'?'dark':'light'}><Workspace user={{id:owner,name:'Fictional reviewer'}}/></div></ArrivalAccess.Provider>
  </main>
 </>);
