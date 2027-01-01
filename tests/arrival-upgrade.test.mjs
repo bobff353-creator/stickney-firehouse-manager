@@ -102,6 +102,46 @@ test('actual migration and API preserve published records, reject conflicts, and
     assert.deepEqual(published.body.plan.published.pins,draft.pins);
     assert.deepEqual(published.body.plan.published.footprint,draft.footprint);
     const count=(await pg.query("SELECT count(*)::int n FROM arrival_preplan_records WHERE kind='event'")).rows[0].n;assert.equal(count,3,'failed writes create no audit events');
+    const path='plans/'+native.id;
+    const transition=(revision,action,acknowledged=true)=>call('POST',path+'/transition',{revision,action,acknowledged});
+    const partial={...published.body.plan.working,entrance:"",addressConfirmed:false,hazardStatus:"",hydrant:"",city:""};
+    assert.ok(domain.blockers(partial).length>0);
+    assert.deepEqual(domain.blockers(partial,"review"),[]);
+    for(const invalid of [{name:""},{address:""},{flow:"-1"},{floors:"-1"},{visited:"2099-01-01"},{hazardStatus:"None observed",hazards:["Fixture tag"]}]){
+      assert.ok(domain.blockers({...partial,...invalid},"review").length>0);
+    }
+    assert.equal((await call("PUT",path,{revision:4,data:partial})).status,200);
+    assert.equal((await transition(5,"submit-and-publish")).status,422);
+    const queued=await transition(5,"submit");
+    assert.equal(queued.body.plan.status,"review");
+    assert.equal(queued.body.plan.working.entrance,"");
+    assert.equal(queued.body.plan.published.entrance,draft.entrance);
+    assert.equal((await transition(6,"publish")).status,422);
+    const complete={...published.body.plan.working,name:"QA Confirmed"};
+    assert.equal((await call("PUT",path,{revision:6,data:complete})).status,200);
+    permissions=new Set(["field_preplans.view","field_preplans.edit"]);
+    assert.equal((await transition(7,"submit-and-publish")).status,403);
+    permissions=originalPermissions;
+    assert.equal((await transition(7,"submit-and-publish",false)).status,422);
+    assert.equal((await transition(6,"submit-and-publish")).status,409);
+    assert.equal((await transition(7,"publish")).status,422);
+    assert.equal((await call("GET",path)).body.plan.revision,7);
+    // Force the last native write to fail after the approval and history statements.
+    await pg.exec("ALTER TABLE field_preplans ADD CONSTRAINT fixture_failure CHECK (business_name <> 'QA Confirmed')");
+    assert.equal((await transition(7,"submit-and-publish")).status,409);
+    const retained=(await call("GET",path)).body.plan;
+    assert.equal(retained.revision,7);
+    assert.equal(retained.status,"draft");
+    assert.equal(retained.published.name,draft.name);
+    assert.equal(retained.working.name,complete.name);
+    await pg.exec("ALTER TABLE field_preplans DROP CONSTRAINT fixture_failure");
+    const approved=await transition(7,"submit-and-publish");
+    assert.equal(approved.status,200,JSON.stringify(approved.body.error));
+    assert.equal(approved.body.plan.status,"published");
+    assert.equal(approved.body.plan.publishedRevision,9);
+    assert.equal((await call("GET",path)).body.plan.published.name,complete.name);
+    assert.equal((await transition(7,"submit-and-publish")).status,409);
+    assert.equal((await pg.query("SELECT count(*)::int n FROM arrival_preplan_records WHERE kind='event'")).rows[0].n,8);
     const policies=(await pg.query("select policyname,permissive from pg_policies where schemaname='firehouse' and tablename='arrival_preplan_records'")).rows;assert.equal(policies.length,2);assert.ok(policies.some(p=>p.permissive==='RESTRICTIVE'));
   }finally{await pg.close();}
 });

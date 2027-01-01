@@ -23,6 +23,15 @@ if (contrastMode) {
 const requests: string[] = [];
 let revision = 7;
 window.fetch=async(input,init)=>{
+ if(input==='/api/arrival/plans/fixture-preplan/transition' && init?.method==='POST'){
+   const body=JSON.parse(String(init.body));
+   if(body.revision!==revision)throw new Error("Wrong review revision");
+   if(body.action==='submit-and-publish'&&(!options.has("publisher")||!body.acknowledged))throw new Error("Missing approval");
+   requests.push(body.action);
+   document.getElementById('fixture-writes')!.textContent=requests.join(',');
+   if(options.has("conflict")) return Response.json({error:"A newer version was saved."},{status:409});
+   return Response.json({plan:{id:"fixture-preplan",revision:++revision,status:body.action==="submit"?"review":"published"}});
+ }
  if(input!=='/api/arrival/plans/fixture-preplan'||init?.method!=='PUT')throw new Error('Only isolated draft saves are supported.');
  const submitted=JSON.parse(String(init.body));
  requests.push(init.method);
@@ -31,8 +40,16 @@ window.fetch=async(input,init)=>{
  if(submitted.revision!==revision)return Response.json({error:'Outdated draft'},{status:409});
  return Response.json({plan:{id:submitted.id,status:'draft',revision:++revision,working:submitted.data}});
 };
+function fixturePlan(){
+ const p=blankPlan();
+ if(options.has("ready")){
+   Object.assign(p,{city:"Example",region:"IL",entrance:"Front",occupancy:"Unknown",basement:"Unknown",hydrant:"Unknown",hydrantStatus:"Unknown",hazardStatus:"Unknown"});
+   for(const system of Object.values(p.systems))system.answer="Unknown";
+ }
+ return p;
+}
 function Fixture(){
- const [draft,setDraft]=useState<Draft>({id:'fixture-preplan',revision:7,kind:contrastMode==='full'?'full':'quick',data:{...blankPlan(),roof:options.get('roof') ?? 'Unknown',name:'Fictional training building',address:'100 Example Street',addressConfirmed:true,scope:contrastMode==='full'?'full':'quick',step:contrastStep}});
+ const [draft,setDraft]=useState<Draft>({id:'fixture-preplan',revision:7,kind:contrastMode==='full'?'full':'quick',data:{...fixturePlan(),roof:options.get('roof') ?? 'Unknown',name:'Fictional training building',address:'100 Example Street',addressConfirmed:true,scope:contrastMode==='full'?'full':'quick',step:contrastStep}});
  const [dark,setDark]=useState(options.get('theme')==='dark');
  const [outlineEditorOpen,setOutlineEditorOpen]=useState(true);
  const Component=draft.kind==='full'?Editor:QuickPreplan;
@@ -47,14 +64,14 @@ function Fixture(){
     <aside className="sidebar" aria-hidden="true"/>
     <div className="app-content">
      <main className="main editor-main">
-      <ArrivalAccess.Provider value={new Set(options.has('no-photos') ? [] : ['field_preplans.manage_attachments'])}>
+      <ArrivalAccess.Provider value={new Set(['field_preplans.edit',...options.has("publisher") ? ['field_preplans.publish'] : [],...options.has('no-photos') ? [] : ['field_preplans.manage_attachments']])}>
        {contrastMode==='details' ? <BuildingDetailEditor initial={{...draft,kind:'details'}} storageKey={storageKey}
         onClose={()=>{}} onSaved={()=>{}} onSubmitted={()=>{}} onPhotos={()=>{}}/> : options.has('outline-exit') ? (outlineEditorOpen ? <BuildingDetailEditor
         initial={{...draft,kind:'details',section:'outline',data:{...draft.data,latitude:'41.82',longitude:'-87.77',notes:'Keep this device note'}}}
         storageKey={storageKey} onClose={()=>setOutlineEditorOpen(false)}
         onSaved={()=>{}} onSubmitted={()=>{}} onPhotos={()=>{}}/>
         : <p>Exited to the preplan</p>) : <Component key={draft.kind} initial={draft} storageKey={storageKey}
-        onClose={()=>location.reload()} onSaved={()=>{}} onSubmitted={()=>{}}
+        onClose={()=>location.reload()} onSaved={()=>{}} onSubmitted={r=>{document.getElementById("fixture-writes")!.dataset.confirmed=r.status;}}
         onEditDetails={(current:Draft,label:string)=>setDraft(preplanDetailDraft(current,label))}/>}
       </ArrivalAccess.Provider>
      </main>

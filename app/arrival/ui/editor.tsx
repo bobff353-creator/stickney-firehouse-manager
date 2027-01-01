@@ -62,7 +62,11 @@ export default function Editor({
   onClose,
   onSubmitted,
 }: Props) {
-  const canUpload=useArrivalAccess().has('field_preplans.manage_attachments');
+  const access = useArrivalAccess();
+  const canUpload = access.has("field_preplans.manage_attachments");
+  const canPublish = access.has("field_preplans.edit") && access.has("field_preplans.publish");
+  const publishDialog = useRef<HTMLDialogElement>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => {
     try {
       return restoreEditorDraft(initial, localStorage.getItem(storageKey));
@@ -72,7 +76,7 @@ export default function Editor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [cloudSaved, setCloudSaved] = useState(false);
-  const [reviewAction, setReviewAction] = useState<"saving" | "sending" | null>(null);
+  const [reviewAction, setReviewAction] = useState<"saving" | "sending" | "publishing" | null>(null);
   const [localStatus, setLocalStatus] = useState("");
   const [uploadSide, setUploadSide] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
@@ -98,6 +102,7 @@ export default function Editor({
   const destination = preplanDetailDestination(draft.detailTarget || "");
   const activeDetail = destination.step === step ? destination.target : "";
   const pending = blockers(p);
+  const reviewIssues = blockers(p, "review");
   const u = unknowns(p);
   useEffect(() => {
     try {
@@ -215,7 +220,7 @@ export default function Editor({
     }
   }
   async function next(review = false) {
-    const failures = pending.filter((x) => x.step === step);
+    const failures = reviewIssues.filter((x) => x.step === step);
     if (failures.length) {
       showError(failures.map((x) => x.text).join(" "));
       return;
@@ -230,26 +235,35 @@ export default function Editor({
       setBusy(false);
     }
   }
-  async function submit() {
-    if (pending.length) {
-      showError("Complete the highlighted items before sending for review.");
+  async function submit(publish = false) {
+    if (busy || (publish && (!canPublish || !acknowledged || pending.length))) return;
+    if (reviewIssues.length) {
+      showError(reviewIssues.map(issue => issue.text).join(" "));
       return;
     }
     setBusy(true);
-    setReviewAction("sending");
+    setReviewAction(publish ? "publishing" : "sending");
     showError("");
     try {
-      const saved = await persist(p);
+      const saved = cloudSaved && draft.revision !== null ? draft : await persist(p);
       const result = await request<{ plan: PlanRecord }>(
         "/api/arrival/plans/" + saved.id + "/transition",
         {
           method: "POST",
-          body: JSON.stringify({ action: "submit", revision: saved.revision }),
+          body: JSON.stringify({
+            action: publish ? "submit-and-publish" : "submit",
+            revision: saved.revision,
+            ...(publish && { acknowledged }),
+          }),
         },
       );
-      localStorage.removeItem(storageKey);
+      if (result.plan.id !== saved.id || result.plan.status !== (publish ? "published" : "review")) {
+        throw new Error("The update was not confirmed. Check the saved copy before trying again.");
+      }
+      try { localStorage.removeItem(storageKey); } catch { /* The department confirmed the update. */ }
       onSubmitted(result.plan);
     } catch (e) {
+      publishDialog.current?.close();
       showError((e as Error).message);
     } finally {
       setBusy(false);
@@ -1008,12 +1022,12 @@ export default function Editor({
                   <div>
                     <b>
                       {pending.length
-                        ? pending.length + " items need an answer"
+                        ? pending.length + (pending.length === 1 ? " item required before publication" : " items required before publication")
                         : "Ready to send for review"}
                     </b>
                     <p>
                       {pending.length
-                        ? "Tap an item below to go to the right step."
+                        ? reviewIssues.length ? "Before sending for review, correct the following. " + reviewIssues.map(issue => issue.text).join(" ") : "You can send this visit for review now. Select an item to complete it."
                         : "Unknown answers remain visible. Sending for review does not publish this plan."}
                     </p>
                   </div>
@@ -1156,7 +1170,7 @@ export default function Editor({
               )}
             </div>
           )}
-          <footer className="editor-footer" data-review-step={step === 5 || undefined}>
+          <footer className="editor-footer" data-review-step={step === 5 ? canPublish ? "publisher" : "editor" : undefined}>
             <button
               className="btn"
               disabled={busy || (photosOnly&&!localAvailable) || (!activeDetail && step === 0)}
@@ -1168,7 +1182,7 @@ export default function Editor({
               {activeDetail ? "Saving a draft does not send it for review." : step === 4
                 ? "Missing photos stay marked unknown."
                 : step === 5
-                  ? "Saving a draft keeps it out of the review queue."
+                  ? pending.length ? "Review can include missing details." : "Review and publication are separate."
                   : "Progress is saved when you continue."}
             </span>
             {photosOnly ? (
@@ -1205,15 +1219,59 @@ export default function Editor({
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={busy || pending.length > 0}
-                  onClick={submit}
+                  disabled={busy}
+                  onClick={() => void submit()}
                 >
                   {reviewAction === "sending" ? "Sending…" : "Send for review"}
                   <ArrowRight size={17} />
                 </button>
+                {canPublish && (
+                  <button className="btn" type="button" disabled={busy} onClick={() => {
+                    setAcknowledged(false);
+                    publishDialog.current?.showModal();
+                  }}>
+                    <CheckCircle2 size={17} /> Publish
+                  </button>
+                )}
               </>
             )}
           </footer>
+          {canPublish && step === 5 && (
+            <dialog className="preplan-publish" ref={publishDialog} aria-labelledby="preplan-publish-title"
+              onCancel={event => { if (busy) event.preventDefault(); }}>
+              <h2 id="preplan-publish-title">{pending.length ? "Complete before publishing" : "Publish this preplan?"}</h2>
+              <strong>{p.name}</strong>
+              <p>{[p.address, p.city, p.region].filter(Boolean).join(", ")}</p>
+              {pending.length ? <>
+                <p>Send this visit for review now or complete the items below to publish it.</p>
+                <div className="issue-list">
+                  {pending.map(issue => <button type="button" key={issue.text} onClick={() => {
+                    publishDialog.current?.close();
+                    update("step", issue.step);
+                  }}>{issue.text}<ArrowRight size={16} /></button>)}
+                </div>
+              </> : <>
+                <p>This will make the working copy the approved arrival version for crews.</p>
+                {u.length > 0 && <div className="unknown-box">
+                  <b>Unknown or missing details ({u.length})</b>
+                  <p>{u.join(" · ")}</p>
+                </div>}
+                <label className="check-card">
+                  <input type="checkbox" checked={acknowledged} disabled={busy}
+                    onChange={event => setAcknowledged(event.target.checked)} />
+                  <span><b>I reviewed this visit and any remaining unknowns.</b>
+                    <small>Unknown details will stay marked unknown.</small></span>
+                </label>
+              </>}
+              <div className="action-group">
+                <button className="btn" type="button" disabled={busy} onClick={() => publishDialog.current?.close()}>
+                  {pending.length ? "Back to review" : "Cancel"}
+                </button>
+                {!pending.length && <button className="btn primary" type="button" disabled={busy || !acknowledged}
+                  onClick={() => void submit(true)}>{busy ? "Publishing…" : "Approve & publish"}</button>}
+              </div>
+            </dialog>
+          )}
         </section>
         {!photosOnly && (
           <aside className="visit-sidebar">

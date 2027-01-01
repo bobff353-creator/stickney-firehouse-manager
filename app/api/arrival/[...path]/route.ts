@@ -54,11 +54,23 @@ async function savePlan(request:Request,c:Context,id:string,create=false){
 }
 async function transition(request:Request,c:Context,id:string){
   const input=await body(request),stored=await savedRow<PlanRecord>(c,"plan",id),previous=stored||await getPlan(request,c,id);if(input.revision!==previous.revision)throw new HttpError(409,"This record changed. Reopen it before reviewing.");
-  const action=input.action,note=String(input.note||"").trim().slice(0,2000),at=new Date().toISOString();let plan:PlanRecord={...previous,revision:previous.revision+1,updatedAt:at};
-  if(action==="submit"){requirePermission(c,"field_preplans.edit");if(previous.status!=="draft")throw new HttpError(409,"Only a working draft can be sent for review.");const missing=blockers(previous.working);if(missing.length)throw new HttpError(422,missing[0].text);plan.status="review";}
-  else if(action==="return"){requirePermission(c,"field_preplans.review");if(previous.status!=="review"||!note)throw new HttpError(422,"Add a correction note before returning the visit.");plan.status="draft";}
-  else if(action==="publish"){requirePermission(c,"field_preplans.publish");if(previous.status!=="review"||input.acknowledged!==true)throw new HttpError(422,"Review the visit and acknowledge remaining unknowns before publishing.");const missing=blockers(previous.working);if(missing.length)throw new HttpError(422,missing[0].text);plan={...plan,status:"published",published:structuredClone(previous.working),publishedAt:at,publishedRevision:plan.revision};}
-  else throw new HttpError(400,"Unknown review action.");
+  const fromEditor = input.action === "submit-and-publish";
+  const action=fromEditor ? "publish" : input.action,note=String(input.note||"").trim().slice(0,2000),at=new Date().toISOString();let plan:PlanRecord={...previous,revision:previous.revision+1,updatedAt:at};
+  if(action==="submit" || fromEditor){
+    requirePermission(c,"field_preplans.edit");
+    if(fromEditor) requirePermission(c,"field_preplans.publish");
+    if(previous.status!=="draft")throw new HttpError(409,"Only a working draft can be sent for review.");
+    const missing=blockers(previous.working,"review");
+    if(missing.length)throw new HttpError(422,missing[0].text);
+    plan.status="review";
+  }
+  // A publisher reviewing in the editor confirms the same draft revision.
+  // Commit the review and its approval together, including both audit entries.
+  const review = fromEditor ? plan : null;
+  if(review) plan={...review,revision:review.revision+1};
+  if(action==="return"){requirePermission(c,"field_preplans.review");if(previous.status!=="review"||!note)throw new HttpError(422,"Add a correction note before returning the visit.");plan.status="draft";}
+  else if(action==="publish"){requirePermission(c,"field_preplans.publish");if(plan.status!=="review"||input.acknowledged!==true)throw new HttpError(422,"Review the visit and acknowledge remaining unknowns before publishing.");const missing=blockers(previous.working);if(missing.length)throw new HttpError(422,missing[0].text);plan={...plan,status:"published",published:structuredClone(previous.working),publishedAt:at,publishedRevision:plan.revision};}
+  else if(action!=="submit") throw new HttpError(400,"Unknown review action.");
   const statements=[stored?update(c,"plan",id,previous.revision,plan):insert(c,"plan",id,null,plan.revision,plan),event(c,id,action==="publish"?"Published":action==="submit"?"Sent for review":"Returned for correction",plan.revision,note)];
   // Updating a working copy never changes the existing approved Stickney record.
   // Publication synchronizes its core fields with a source-version check.
@@ -86,6 +98,13 @@ async function transition(request:Request,c:Context,id:string){
         else statements.push(c.db.prepare("INSERT INTO field_preplan_photos(id,preplan_id,side,filename,object_key,caption,created_by) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET caption=excluded.caption").bind(`arrival-${file.id}`,id,photo.side,file.name,file.key,photo.caption,c.email));
       }
     }
+  }
+  if(review){
+    statements[0]=update(c,"plan",id,review.revision,plan);
+    statements.unshift(
+      stored ? update(c,"plan",id,previous.revision,review) : insert(c,"plan",id,null,review.revision,review),
+      event(c,id,"Sent for review",review.revision),
+    );
   }
   await transaction(c,statements);return json({plan});
 }

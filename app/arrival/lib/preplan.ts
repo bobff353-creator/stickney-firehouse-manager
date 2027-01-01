@@ -229,43 +229,45 @@ function validDate(v: string) {
   const d = new Date(v + "T12:00:00Z");
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
-export function blockers(p: PlanData): { text: string; step: number }[] {
+export function blockers(p: PlanData, stage: "review" | "publish" = "publish"): { text: string; step: number }[] {
   const r: { text: string; step: number }[] = [];
   const add = (test: unknown, text: string, step: number) => {
     if (!test) r.push({ text, step });
   };
   add(p.name.trim(), "Enter a building or business name.", 0);
-  add(
-    p.address.trim() && p.city.trim() && p.region.trim(),
-    "Enter the street address, city and state / region.",
-    0,
-  );
-  add(p.addressConfirmed, "Confirm the address against the building.", 0);
-  add(
-    validDate(p.visited) && p.visited <= chicagoDate(),
-    "Enter a valid visit date, today or earlier.",
-    0,
-  );
-  if (p.scope !== "quick") {
-    add(p.occupancy, "Choose an occupancy, including Unknown if needed.", 1);
-    add(p.basement, "Answer the basement question.", 1);
+  add(p.address.trim(), "Enter the street address.", 0);
+  // Unanswered questions belong in the review queue. Invalid entries
+  // and conflicting hazard information still need correction first.
+  if (p.visited || stage === "publish")
+    add(validDate(p.visited) && p.visited <= chicagoDate(), "Enter a valid visit date, today or earlier.", 0);
+  if (stage === "publish") {
+    add(
+      p.city.trim() && p.region.trim(),
+      "Enter the city and state / region.",
+      0,
+    );
+    add(p.addressConfirmed, "Confirm the address against the building.", 0);
+    if (p.scope !== "quick") {
+      add(p.occupancy, "Choose an occupancy, including Unknown if needed.", 1);
+      add(p.basement, "Answer the basement question.", 1);
+    }
+    add(p.entrance.trim(), "Describe the main entrance, or enter Unknown.", 2);
+    add(p.hydrant.trim(), "Describe the water source, or enter Unknown.", 2);
+    add(p.hydrantStatus, "Select the water-source status.", 2);
+    for (const k of systemKeys) {
+      if (p.scope !== "quick")
+        add(p.systems[k].answer, `Answer: ${systemLabels[k]}.`, 3);
+      if (p.systems[k].answer === "Yes")
+        add(
+          p.systems[k].location.trim(),
+          `Give the location of ${systemLabels[k].toLowerCase()}, or enter Unknown.`,
+          3,
+        );
+    }
+    add(p.hazardStatus, "Answer the hazard question.", 3);
+    if (p.hazardStatus === "Present")
+      add(p.hazardNotes.trim(), "Describe the hazards and their locations.", 3);
   }
-  add(p.entrance.trim(), "Describe the main entrance, or enter Unknown.", 2);
-  add(p.hydrant.trim(), "Describe the water source, or enter Unknown.", 2);
-  add(p.hydrantStatus, "Select the water-source status.", 2);
-  for (const k of systemKeys) {
-    if (p.scope !== "quick")
-      add(p.systems[k].answer, `Answer: ${systemLabels[k]}.`, 3);
-    if (p.systems[k].answer === "Yes")
-      add(
-        p.systems[k].location.trim(),
-        `Give the location of ${systemLabels[k].toLowerCase()}, or enter Unknown.`,
-        3,
-      );
-  }
-  add(p.hazardStatus, "Answer the hazard question.", 3);
-  if (p.hazardStatus === "Present")
-    add(p.hazardNotes.trim(), "Describe the hazards and their locations.", 3);
   if (p.hazardStatus === "None observed" && p.hazards.length)
     add(
       false,
@@ -279,7 +281,7 @@ export function blockers(p: PlanData): { text: string; step: number }[] {
       2,
     );
     add(
-      validDate(p.flowDate) && p.flowDate <= chicagoDate(),
+      (stage === "review" && !p.flowDate) || (validDate(p.flowDate) && p.flowDate <= chicagoDate()),
       "Enter a valid flow-test date, today or earlier.",
       2,
     );

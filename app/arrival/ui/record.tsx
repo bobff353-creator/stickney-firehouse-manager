@@ -21,6 +21,7 @@ import {
   systemKeys,
   systemLabels,
   unknowns,
+  blockers,
   formatDate,
   chicagoDate,
   systemWarnings,
@@ -102,6 +103,7 @@ export default function RecordView({
   const canEdit=!demo&&access.has('field_preplans.edit');
   const p = review ? record.working : record.published || record.working;
   const u = unknowns(p);
+  const pending = review ? blockers(p) : [];
   const todo=missingItems(record.working);
   const canPhoto=access.has("field_preplans.manage_attachments");
   const [more,setMore]=useState(false);
@@ -756,7 +758,11 @@ export default function RecordView({
       {review && record.status === "review" && !demo && (
         <section className="panel approval-panel">
           <div>
-            <h2>Make this the approved arrival version?</h2>
+            <h2>{pending.length ? "Complete these items before publishing" : "Make this the approved arrival version?"}</h2>
+            {pending.length > 0 && <>
+              <ul>{pending.map(issue => <li key={issue.text}>{issue.text}</li>)}</ul>
+              {canEdit && onEditDetails && <button className="btn" onClick={() => onEditDetails(record, "Review")}>Edit working copy</button>}
+            </>}
 
           </div>
           <Field label="Review / correction note">
@@ -772,9 +778,9 @@ export default function RecordView({
           <label className="check-card">
             <input
               type="checkbox"
-              checked={ack}
+              checked={ack && pending.length === 0}
               onChange={(e) => setAck(e.target.checked)}
-              disabled={busy}
+              disabled={busy || pending.length > 0}
             />
             <span>
               <b>
@@ -796,7 +802,7 @@ export default function RecordView({
             </button>
             <button
               className="btn primary"
-              disabled={!ack || busy || !access.has("field_preplans.publish")}
+              disabled={pending.length > 0 || !ack || busy || !access.has("field_preplans.publish")}
               onClick={() => transition("publish")}
             >
               <CheckCircle2 size={17} />

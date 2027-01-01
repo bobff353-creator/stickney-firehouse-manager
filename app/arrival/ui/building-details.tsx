@@ -151,12 +151,9 @@ export default function BuildingDetailEditor({
     setBusy(true);
     setError("");
     try {
-      const missing = blockers(p);
+      const missing = blockers(p, "review");
       if (missing.length)
-        throw new Error(
-          missing[0].text +
-            " Use Edit quick preplan if this is a first-in essential.",
-        );
+        throw new Error(missing[0].text);
       const saved = await persist();
       const r = await request<{ plan: PlanRecord }>(
         "/api/arrival/plans/" + saved.id + "/transition",

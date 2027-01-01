@@ -1671,6 +1671,64 @@
 #portal-workspace .arrival-app .editor-card > .form-error {
   margin: 0 30px 25px;
 }
+#portal-workspace .arrival-app .preplan-publish {
+  width: min(500px, 94vw);
+  max-height: 84dvh;
+  margin: auto;
+  padding: clamp(16px, 3vw, 26px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+#portal-workspace .arrival-app .preplan-publish::backdrop {
+  background: rgb(6 18 35 / 65%);
+}
+#portal-workspace .arrival-app .preplan-publish h2 {
+  margin: 0 0 16px;
+  font-size: 21px;
+}
+#portal-workspace .arrival-app .preplan-publish p {
+  margin: 6px 0 14px;
+}
+#portal-workspace .arrival-app .preplan-publish .action-group {
+  margin-top: 16px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+@media (max-width: 1100px) {
+  #portal-workspace .arrival-app .editor-footer[data-review-step="publisher"] > span {
+    display: none;
+  }
+  #portal-workspace .arrival-app .editor-footer[data-review-step="publisher"] {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  #portal-workspace .arrival-app .editor-footer[data-review-step="publisher"] > .btn {
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 760px) {
+  #portal-workspace .arrival-app .editor-footer[data-review-step="publisher"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #portal-workspace .arrival-app .editor-footer[data-review-step="publisher"] > button.btn[type="button"],
+  #portal-workspace .arrival-app .editor-footer[data-review-step="publisher"] > button.btn:first-child {
+    width: 100%;
+    max-width: none;
+    justify-content: center;
+    margin: 0;
+    padding: 6px;
+    min-height: 44px;
+  }
+  #portal-workspace .arrival-app .editor-main:has([data-review-step="publisher"]) {
+    padding-bottom: calc(160px + var(--preplan-mobile-nav-height, 0px));
+  }
+}
 #portal-workspace .arrival-app .editor-footer .btn[data-saved]:disabled {
   opacity: 1;
   color: var(--green);
@@ -1679,7 +1737,7 @@
   cursor: default;
 }
 @media (max-width: 540px) {
-  #portal-workspace .arrival-app .editor-footer[data-review-step] {
+  #portal-workspace .arrival-app .editor-footer[data-review-step="editor"] {
     display: grid;
     grid-template-columns: auto 1fr 1.25fr;
     padding-inline: 10px;

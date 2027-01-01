@@ -127,7 +127,7 @@ export default function QuickPreplan({
     return r.plan;
   }
   async function next() {
-    const missing = blockers(p).filter((x) =>
+    const missing = blockers(p, "review").filter((x) =>
       index === 0 ? x.step === 0 : x.step !== 0,
     );
     if (missing.length) {
@@ -158,7 +158,7 @@ export default function QuickPreplan({
     }
   }
   async function send() {
-    const missing = blockers(p);
+    const missing = blockers(p, "review");
     if (missing.length) {
       fail(missing.map((x) => x.text).join(" "));
       return;
@@ -580,7 +580,7 @@ export default function QuickPreplan({
           )}
           {index === 2 && (
             <>
-              <p className="field-help">Send for review. Publishing is separate.</p>
+              <p className="field-help">You can send an incomplete visit for review. Publishing is separate.</p>
               <div className="review-summary">
                 <button type="button" onClick={() => onEditDetails ? onEditDetails(draft, "Building") : change({ step: 0 })}>
                   <div>

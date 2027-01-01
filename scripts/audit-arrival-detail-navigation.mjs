@@ -96,14 +96,14 @@ try {
       const draftButton = page.getByRole("button", { name: "Save draft", exact: true });
       const reviewButton = page.getByRole("button", { name: "Send for review", exact: true });
       await notes.fill("Fixture field notes");
-      assert.ok(await reviewButton.isDisabled());
+      assert.ok(await reviewButton.isEnabled());
       await draftButton.click();
       await page.getByRole("alert").getByText(/Fictional save failed/).waitFor();
       assert.equal(await notes.inputValue(), "Fixture field notes");
       await draftButton.click();
       await page.getByRole("button", { name: "Draft saved", exact: true }).waitFor();
       assert.equal(await notes.inputValue(), "Fixture field notes");
-      assert.ok(await reviewButton.isDisabled());
+      assert.ok(await reviewButton.isEnabled());
       await checkContrast(page.locator(".editor-footer [data-saved]"), "Saved draft confirmation");
       await notes.fill("Revised field notes");
       await draftButton.click();
@@ -112,7 +112,51 @@ try {
       assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("fixture-preplan-edit-navigation")).data.notes), "Revised field notes");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       await page.screenshot({ path: `${output}/${width}-${theme}-review-save.png` });
-      console.log(width, theme, "Review screen draft save, failure, retry and edit passed");
+      const publish = page.getByRole("button", {name:"Publish",exact:true});
+      const writes = page.locator("#fixture-writes");
+      const approval = page.getByRole("dialog");
+      const confirm = approval.getByRole("button",{name:"Approve & publish"});
+      assert.equal(await publish.count(),0);
+      await reviewButton.click();
+      await page.locator('#fixture-writes[data-confirmed="review"]').waitFor();
+      assert.equal(await writes.textContent(),"PUT,PUT,PUT,submit");
+      await page.goto(fixture + "?contrast=full&publisher&step=5&theme="+theme);
+      await publish.click();
+      await approval.getByText("Complete before publishing").waitFor();
+      assert.equal(await confirm.count(),0);
+      await approval.getByRole("button",{name:"Back to review"}).click();
+      assert.equal(await writes.textContent(),"");
+      await reviewButton.click();
+      await page.locator('#fixture-writes[data-confirmed="review"]').waitFor();
+      assert.equal(await writes.textContent(),"PUT,submit");
+      for (const conflict of [true,false]) {
+        await page.goto(fixture + "?contrast=full&publisher&ready&step=5&theme="+theme+(conflict?"&conflict":""));
+        await notes.fill("Field visit");
+        await publish.scrollIntoViewIfNeeded();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+        if(!conflict) await page.screenshot({path:output+"/"+width+"-"+theme+"-editor-footer.png"});
+        await publish.click();
+        await confirm.waitFor();
+        assert.ok(await confirm.isDisabled());
+        const ack = approval.getByRole("checkbox");
+        await ack.check();
+        await approval.getByRole("button",{name:"Cancel"}).click();
+        assert.equal(await writes.textContent(),"");
+        await publish.click();
+        assert.ok(await confirm.isDisabled());
+        await ack.check();
+        if(!conflict) await page.screenshot({path:output+"/"+width+"-"+theme+"-publish.png"});
+        await confirm.click();
+        if(conflict) {
+          await page.getByRole("alert").getByText(/newer version/).waitFor();
+          assert.equal(await notes.inputValue(),"Field visit");
+          assert.equal(await writes.getAttribute("data-confirmed"),null);
+        } else {
+          await page.locator('#fixture-writes[data-confirmed="published"]').waitFor();
+        }
+        assert.equal(await writes.textContent(),"PUT,submit-and-publish");
+      }
+      console.log(width, theme, "Partial submission, permission, publish checks, cancel, approval, conflict and draft retry passed");
       for (const kind of ["full", "details"]) {
         await page.goto(fixture + "?contrast=" + kind + "&step=1&theme=" + theme + "&roof=Legacy%20description");
         const details = page.getByRole("textbox", { name: "Roof details" });

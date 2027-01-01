@@ -240,10 +240,11 @@ export default function Workspace({ user, readOnly = false,inspectionPilot=false
   function submitted(r: PlanRecord) {
     merge(r);
     setDraft(null);
-    setPage("review");
-    setReviewMode(true);
+    const published = r.status === "published";
+    setPage(published ? "preplans" : "review");
+    setReviewMode(!published);
     refreshDrafts();
-    notify("Working copy sent for review. It is not published yet.");
+    notify(published ? "Approved arrival version published." : "Working copy sent for review. It is not published yet.");
   }
   const load = useCallback(async () => {
     if (!user) return;
