@@ -904,7 +904,7 @@ export default function Editor({
                             <input
                               type="file"
                               accept="image/jpeg,image/png,image/webp"
-                              capture="environment"
+                              capture={referenceSide(p) === side ? undefined : "environment"}
                               aria-label={"Add " + side + " side photo"}
                               onChange={(e) => {
                                 const f = e.target.files?.[0];

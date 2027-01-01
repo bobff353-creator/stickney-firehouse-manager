@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import StreetView, { referenceSide, streetAddress } from "./street-view";
+import StreetView, { referenceSide, streetAddress, StreetPreview } from "./street-view";
 import { Camera, Globe, MapPin, MessageSquarePlus, X } from "lucide-react";
 import {
   formatDate,
@@ -175,6 +175,7 @@ export default function CrewBrief({
   const photo = p.photos.find(
     (x) => x.side === "A" && x.type.startsWith("image/"),
   );
+  const showFrontView = !photo && referenceSide(p) === "A";
   const warnings = systemWarnings(p);
   return (
     <section className="crew-brief" aria-label="Building at a glance">
@@ -221,18 +222,23 @@ export default function CrewBrief({
         <div className="crew-photos">
           <button
             type="button"
-            className="crew-front"
+            className={showFrontView ? "crew-front crew-front-online" : "crew-front"}
             onClick={() => setChoice({ kind: "side", side: "A" })}
           >
             {photo ? (
               <Picture key={photo.id} photo={photo} />
+            ) : showFrontView ? (
+              <StreetPreview key={streetAddress(p)} location={streetAddress(p)} />
             ) : (
-              <span>
-                {referenceSide(p) === "A" ? <><Globe size={26}/> Street View · Online</> : <><Camera size={26} /> No Side A photo</>}
-              </span>
+              <span><Camera size={26} /> No Side A photo</span>
             )}
-            <b>Side A · Front</b>
+            <b>Side A · Front{showFrontView && <span><Globe size={15}/> Street View · Online</span>}</b>
           </button>
+          {showFrontView && edit && canPhoto && (
+            <button className="btn" type="button" onClick={() => edit("A-side photo")}>
+              <Camera size={17}/> Take or upload Side A photo
+            </button>
+          )}
           <div className="crew-photo-tabs">
             {["A", "B", "C", "D"].map((side) => (
               <button

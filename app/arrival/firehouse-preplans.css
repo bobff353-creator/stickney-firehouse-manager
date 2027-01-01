@@ -189,6 +189,21 @@
   .crew-front img {object-fit:contain;width:100%;height:100%;display:block}
   .crew-front figcaption {display:none}
   .crew-front span {display:flex;align-items:center;justify-content:center;gap:9px}
+  /* Keep the Google attribution in view and the side label outside the image. */
+  .crew-front.crew-front-online {
+    display:flex;flex:0 0 auto;flex-direction:column;justify-content:center;
+    padding:0;aspect-ratio:auto;min-height:0!important;max-height:none;
+  }
+  .crew-front-online img.street-preview {width:100%;height:auto;aspect-ratio:8/5;object-fit:contain}
+  .crew-front-online b {
+    position:static;display:flex;align-items:center;justify-content:space-between;
+    flex-wrap:wrap;gap:6px;width:100%;padding:10px 12px;border-radius:0;
+  }
+  .crew-front-online b span {gap:5px;font-size:13px;font-weight:500}
+  .crew-front-online > span {min-height:130px}
+  .viewing .photo-preview > img.street-preview {object-fit:contain}
+  .viewing .photo-preview:has(.street-preview) {height:auto;aspect-ratio:8/5}
+  .viewing .photo-preview > span[role=status] {color:var(--muted)}
   .crew-photo-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
   .crew-docs {margin-top:auto}
   .crew-inspect img {display:block;width:100%;max-height:70dvh;object-fit:contain}

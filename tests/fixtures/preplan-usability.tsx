@@ -20,6 +20,8 @@ const role=params.get('role')||'reviewer';
 const owner='fixture-preplan-audit-user';
 for(const key of Object.keys(localStorage))if(key.startsWith('stickney-arrival-draft-'+owner+'-'))localStorage.removeItem(key);
 const data={...blankPlan(),name:'Fictional training market',address:'100 Example Street',city:'Test City',region:'IL',addressConfirmed:true,occupancy:'Unknown',basement:'Unknown',entrance:'Unknown',hydrant:'Unknown',hydrantStatus:'Unknown',hazardStatus:'Unknown',systems:Object.fromEntries(systemKeys.map(key=>[key,{answer:'Unknown',location:''}]))} as ReturnType<typeof blankPlan>;
+if (params.has("street-front")) data.streetViewReference={side:"A",location:"100 Example Street, Test City, IL"};
+if (params.has("saved-front")) data.photos.push({id:"training-photo",name:"Training photo",type:"image/png",side:"A",caption:"Department image"});
 const now=new Date().toISOString();
 const records:PlanRecord[]=[{id:'fixture-market',name:data.name,address:data.address,working:structuredClone(data),published:structuredClone(data),status:'published',revision:3,publishedRevision:2,publishedAt:now,updatedAt:now,createdAt:now},{id:'fixture-review',name:'Fictional review building',address:'200 Example Street',working:{...structuredClone(data),name:'Fictional review building',address:'200 Example Street'},published:null,status:'review',revision:1,publishedRevision:null,publishedAt:null,updatedAt:now,createdAt:now}];
 if(phoneOverview) records[1].working.hazardNotes='Fictional hazard note. '.repeat(40);
@@ -42,6 +44,11 @@ window.fetch=async(input,options)=>{
   if(fail?.checked){fail.checked=false;return Response.json({error:'Fictional save failed. Your device draft is kept.'},{status:503});}
   if(conflict?.checked){conflict.checked=false;return Response.json({error:'A newer version exists. Export your draft before opening the cloud copy.'},{status:409});}
   if(role==='reader')return Response.json({error:'Read-only access'},{status:403});
+  if(path==='/api/arrival/files' && options.body instanceof FormData) {
+    const file=options.body.get("file");
+    if(!(file instanceof File)||options.body.get("planId")!=="fixture-market") return Response.json({error:"Unexpected attachment"},{status:400});
+    return Response.json({file:{id:"training-photo",name:file.name,type:file.type}});
+  }
   const body=JSON.parse(String(options.body));
   let record=records.find(r=>r.id===path.split('/')[4]||r.id===body.id);
   if(path.endsWith('/transition')){if(!record)return Response.json({}, {status:404});if(body.revision!==record.revision)return Response.json({error:'A newer version exists.'},{status:409});record.status=body.action==='submit'?'review':body.action==='publish'?'published':'draft';if(body.action==='publish'){record.published=structuredClone(record.working);record.publishedRevision=record.revision;}}

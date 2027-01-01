@@ -34,7 +34,7 @@ import { Sketch } from "./roof-sketch";
 import CrewBrief from "./crew-brief";
 import {missingItems} from "../lib/crew";
 import { FootprintReadout } from "./footprint";
-import StreetView, { referenceSide, streetAddress } from "./street-view";
+import StreetView, { referenceSide, streetAddress, StreetPreview } from "./street-view";
 import {ImportedSource,HydrantLibrary} from "./import-tools";
 import { BuildingDetailReadout } from "./record-deep";
 import { Pill, Field } from "./ui";
@@ -654,6 +654,8 @@ export default function RecordView({
                           alt={side + " side: " + photo.caption}
                         />
                       </a>
+                    ) : referenceSide(p) === side ? (
+                      <StreetPreview key={streetAddress(p)} location={streetAddress(p)} />
                     ) : (
                       <div>
                         <CameraIcon />
@@ -674,8 +676,8 @@ export default function RecordView({
                         ][i]
                       }
                     </b>
-                    {referenceSide(p) === side && <p>Street View reference above · Online only</p>}
-                    <p>{photo?.caption || "No caption recorded"}</p>
+                    {referenceSide(p) === side && <p>Google Street View · Online only</p>}
+                    {photo && <p>{photo.caption || "No caption recorded"}</p>}
                   </figcaption>
                 </figure>
               );

@@ -10,6 +10,10 @@ let fail = false;
 const reference = {
   name: "mock-street-view",
   configureServer(server) {
+    server.middlewares.use("/api/arrival/files/training-photo", (_req, res) => {
+      res.setHeader("Content-Type","image/svg+xml");
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><text x="30" y="60">Department photo</text></svg>');
+    });
     server.middlewares.use("/api/arrival/map/street-view", (_req, res) => {
       res.setHeader("Cache-Control","no-store");
       res.setHeader("Content-Type","image/svg+xml");
@@ -72,6 +76,53 @@ try {
           await button(sidePanel,"Close").tap();
           await button(brief,/Back to Command Board/).tap();
           await page.locator(".icb-building-floor").first().waitFor();
+          const front = page.locator(".crew-front");
+          const add = button(page,"Take or upload Side A photo");
+          const loadFront = async extra => {
+            await page.goto(origin+"/tests/fixtures/preplan-usability.html?phone-overview&portal-styles&street-front&theme="+theme+extra);
+            await button(page,/Published.*Fictional training market/).tap();
+            await front.scrollIntoViewIfNeeded();
+          };
+          await loadFront("");
+          const preview = front.locator("img.street-preview");
+          await preview.waitFor();
+          await preview.evaluate(el=>el.decode());
+          assert.ok(await preview.evaluate(el=>{
+            const image = el.getBoundingClientRect();
+            const label = el.parentElement.querySelector("b").getBoundingClientRect();
+            return image.height>100 && image.right<=innerWidth+1 && image.bottom<=label.top+1 && getComputedStyle(el).objectFit==="contain";
+          }));
+          await front.screenshot({path:out+"/front-"+width+theme+".png"});
+          await add.tap();
+          const slot = page.getByRole("group",{name:"A-side photo"});
+          await slot.waitFor();
+          assert.equal(await slot.locator('input[type="file"]').count(),1);
+          assert.equal(await page.getByRole("group",{name:"B-side photo"}).count(),0);
+          const upload = slot.locator('input[type="file"]');
+          assert.equal(await upload.getAttribute("capture"),null);
+          await upload.setInputFiles("public/og.png");
+          await slot.getByText("Uploaded · og.png").waitFor();
+          await loadFront("&role=reader&saved-front");
+          await front.locator('img[alt*="Department image"]').waitFor();
+          assert.equal(await preview.count(),0);
+          assert.equal(await add.count(),0);
+          fail = true;
+          await loadFront("&role=reader");
+          await front.getByText("Street View unavailable").waitFor();
+          assert.equal(await add.count(),0);
+          fail = false;
+          await front.tap();
+          const sideA = page.getByRole("dialog",{name:"Side A"});
+          await sideA.locator("img").waitFor();
+          await button(sideA,"Close").tap();
+          await button(page.locator(".page-actions"),"More").tap();
+          await button(page.locator(".record-tabs"),"Photos & plans").tap();
+          const tile = page.locator(".photo-grid.viewing img.street-preview");
+          await tile.scrollIntoViewIfNeeded();
+          await tile.evaluate(el=>el.decode());
+          assert.equal(await tile.evaluate(el=>getComputedStyle(el).objectFit),"contain");
+          assert.equal(await page.locator("#fixture-writes").innerText(),"0");
+          console.log(width,theme,"automatic preview, attribution, photo priority, upload shortcut, read-only and recovery passed");
           assert.deepEqual(errors,[]);
           console.log(width,theme,"draft, change, removal, saved reference, possible match, crew view, offline retry and return passed");
         } catch(err) {

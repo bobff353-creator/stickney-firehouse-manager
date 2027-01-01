@@ -12,6 +12,22 @@ export function referenceSide(p: PlanData) {
   return p.streetViewReference?.location === streetAddress(p) ? p.streetViewReference.side : undefined;
 }
 
+function imageUrl(location: string) {
+  return "/api/arrival/map/street-view?location=" + encodeURIComponent(location);
+}
+
+// Read the tagged view only while it is displayed. It is never a department file.
+export function StreetPreview({ location }: { location: string }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? (
+    <span role="status">Street View unavailable</span>
+  ) : (
+    <img className="street-preview" loading="lazy" width={640} height={400}
+      src={imageUrl(location)} alt={"Google Street View of " + location}
+      onError={() => setFailed(true)} />
+  );
+}
+
 export default function StreetView({ plan, edit, change, opened = false }: {
   plan: PlanData;
   edit?: () => void;
@@ -37,7 +53,7 @@ export default function StreetView({ plan, edit, change, opened = false }: {
           <button className="btn" type="button" onClick={() => setStatus("loading")}>Retry</button>
         </p>
       ) : (
-        <img src={"/api/arrival/map/street-view?location=" + encodeURIComponent(location)}
+        <img src={imageUrl(location)}
           alt={"Google Street View reference for " + location}
           onLoad={() => setStatus("ready")} onError={() => setStatus("failed")}
           style={{ display:"block", width:"100%", maxWidth:640, height:"auto", borderRadius:10 }}/>
