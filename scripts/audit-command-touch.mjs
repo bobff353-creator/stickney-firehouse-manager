@@ -72,9 +72,16 @@ await button("Floor 2").tap();
 await field("Assignment").selectOption("Primary Search");
 await checkMove("Primary Search",1);
 assert.equal((await saved()).units.STIF.floor,"Floor 2");
+await button("Expand Building Profile").tap();
+assert.equal(await unit.locator('option[value="STIF"]').textContent(),"STIF — Primary Search");
+await unit.selectOption("STIF");
+assert.equal(await unit.inputValue(),"STIF");
+await button("Deselect").tap();
+await button("Minimize Building Profile").tap();
 await card.tap();
 await button("Rehab").tap();
 await checkMove("Rehab",2);
+assert.equal(await unit.locator('option[value="STIF"]').textContent(),"STIF — Rehab");
 assert.deepEqual((await saved()).rehab.unitIds,["STIF"]);
 assert.equal((await saved()).units.STIF.floor,"");
 const radio=page.locator(".icb-radio input");
@@ -284,6 +291,222 @@ assert.equal(await page.locator(".icb-unit-cards button").count(),1);
 console.log("Released manual and dispatch units, retained searches and restored unit");
 const panels={"command-positions":"Command Positions","onscene":"Units on Scene","assignment-panel":"Assignment Status","building-panel":"Building Profile","rehab-sector":"Rehab Sector","rit-team":"RIT Team","search-panel":"Search Progress","rehab-list":"Units in Rehab","utilities":"Utilities & Support"};
 const large=page.locator("[data-large-panel]");
+// The board itself stays still. Long incidents can scroll inside their lists.
+const fitBoard=page.locator(".icb-reference[data-fit-screen]");
+const checkFit=async(checkPanels=true)=>{
+  const overflow=await fitBoard.evaluate((root,all)=>{
+    const broken=[];
+    const targets=[root,root.querySelector(".icb-reference-grid")];
+    if(all)targets.push(...root.querySelectorAll(".icb-dark-panel,.icb-building-stack,.icb-search-grid,.icb-unit-cards,.icb-assignment-list"));
+    for(const el of targets){
+      if(!el.clientHeight)continue;
+      const r=el.getBoundingClientRect();
+      if(el.scrollWidth>el.clientWidth+1 || el.scrollHeight>el.clientHeight+1 || r.left<0 || r.right>innerWidth+1 || r.bottom>innerHeight+1)
+        broken.push([el.className,el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight]);
+    }
+    for(const el of [root,root.querySelector(".icb-reference-footer"),root.querySelector(".icb-fullscreen"),root.querySelector(".icb-mayday")]){
+      const r=el.getBoundingClientRect();
+      if(!r.height || r.top<0 || r.bottom>innerHeight+1 || r.left<0 || r.right>innerWidth+1 || (el===root && (r.width<innerWidth-1 || r.height<innerHeight-1)))broken.push([el.className,r.toJSON()]);
+    }
+    return broken;
+  },checkPanels);
+  assert.deepEqual(overflow,[],JSON.stringify({viewport:page.viewportSize(),overflow}));
+};
+const enterFit=async()=>{await button("FULL SCREEN").tap();await fitBoard.waitFor();};
+const leaveFit=async()=>{await button("EXIT FULL SCREEN").tap();await fitBoard.waitFor({state:"detached"});};
+await page.setViewportSize({width:1440,height:721});
+await open();
+await enterFit();
+console.log("Native full screen",await page.evaluate(()=>Boolean(document.fullscreenElement)));
+await checkFit();
+await leaveFit();
+// Chromium disallows resizing native full-screen windows. Exercise rotation
+// with the in-page viewport, including tablets without the Fullscreen API.
+await page.evaluate(()=>Object.defineProperty(document,"fullscreenEnabled",{value:false}));
+await enterFit();
+for(const [width,height] of [[1440,721],[1280,720],[1180,820],[1024,768],[768,1024],[820,1180],[390,844],[320,640]]){
+  await page.setViewportSize({width,height});
+  await page.emulateMedia({colorScheme:width%3?"light":"dark"});
+  await checkFit();
+  if(width>=768){
+    assert.equal(await page.locator(".icb-dark-panel:visible").count(),9);
+    assert.equal(await unit.isVisible(),false);
+  }
+  else {
+    const picker=page.getByLabel("Board section",{exact:true});
+    for(const [id,name] of Object.entries(panels)){
+      await picker.selectOption({label:name});
+      assert.ok(await page.locator(".icb-"+id).isVisible());
+      await checkFit(false);
+    }
+    await picker.selectOption({label:"Building Profile"});
+  }
+}
+await page.setViewportSize({width:1024,height:768});
+assert.equal(await unit.isVisible(),false);
+await card.tap();
+await button("Floor 2").tap();
+assert.equal(await field("Level").inputValue(),"Floor 2");
+await dialog.getByText("Cancel",{exact:true}).tap();
+assert.equal(await card.getAttribute("aria-pressed"),"false");
+await card.tap();
+await button("Move Engine A to Rehab").tap();
+assert.equal(await field("Status").inputValue(),"Rehab");
+await dialog.getByText("Cancel",{exact:true}).tap();
+await button("Expand Building Profile").tap();
+assert.ok(await unit.isVisible());
+await button("Minimize Building Profile").tap();
+await page.locator(".icb-rehab-sector .icb-panel-toggle").tap();
+await large.locator("#icb-rehab-fields select").selectOption("Medic C");
+await button("Minimize Rehab Sector").tap();
+await button("Expand Rehab Sector").tap();
+assert.equal(await large.locator("#icb-rehab-fields select").inputValue(),"Medic C");
+await button("Minimize Rehab Sector").tap();
+await button("MAYDAY").tap();
+await cancelAlert();
+await leaveFit();
+assert.equal(await provider.inputValue(),"Medic C");
+assert.equal(await saved(),null);
+await open("retained");
+await enterFit();
+await page.getByText(/Recorded crews, hazards/).waitFor();
+await checkFit();
+await leaveFit();
+await page.setViewportSize({width:1440,height:721});
+await page.evaluate(()=>Object.defineProperty(document,"fullscreenEnabled",{value:false}));
+await enterFit();
+await checkFit();
+await page.keyboard.press("Escape");
+await fitBoard.waitFor({state:"detached"});
+await open("tower");
+await enterFit();
+await checkFit(false);
+await button("Expand Search Progress").tap();
+await large.locator(".icb-search-row").last().scrollIntoViewIfNeeded();
+await button("Minimize Search Progress").tap();
+await leaveFit();
+console.log("Full-screen layout, rotation, drafts, exit, retained levels, fallback and tower passed");
+
+await open();
+await enterFit();
+const callPar=button("Call for PAR");
+const newRound=button("Start new PAR round");
+const checks=page.locator(".icb-assignment-list .confirmed");
+await record(()=>button("Start").tap());
+await record(()=>button("PAR").first().tap());
+const timed=await record(()=>button("PAR").last().tap());
+await callPar.tap();
+await cancelAlert();
+assert.equal(await checks.count(),2);
+await callPar.tap();
+const cleared=await record(()=>newRound.tap());
+assert.deepEqual(cleared.par,{...timed.par,confirmations:{}});
+assert.equal(await checks.count(),0);
+await record(()=>button("PAR").first().tap());
+assert.equal(await checks.count(),1);
+await callPar.tap();
+await page.evaluate(()=>window.dispatchEvent(new Event("fixture-update")));
+await page.locator('.icb-reference-footer [title^="Revision 6"]').waitFor({timeout:15000});
+await newRound.tap();
+await page.getByText(/PAR was not cleared/).waitFor();
+assert.equal(await checks.count(),1);
+assert.equal((await saved()).revision,5);
+await leaveFit();
+await open("retry");
+await callPar.tap();
+await newRound.tap();
+await page.getByText(/Simulated failure/).waitFor();
+assert.equal(await saved(),null);
+assert.equal(await recovery.count(),0);
+await open("reader");
+assert.ok(await callPar.isDisabled());
+console.log("PAR round cancel, clear, running timer, recheck and read-only controls passed");
+
+// The perimeter and warning follow confirmed shared state, including
+// cancellation, refresh, and a failed attempt to resolve the emergency.
+await open();
+await enterFit();
+const mayday=button("MAYDAY");
+const resolveMayday=button("RESOLVE MAYDAY");
+const alertText=page.getByText("MAYDAY ACTIVE",{exact:true});
+await mayday.tap();
+await cancelAlert();
+assert.equal(await alertText.count(),0);
+await mayday.tap();
+assert.equal(await alertText.count(),0);
+await record(()=>button("Activate MAYDAY").tap());
+await alertText.waitFor();
+await checkFit(false);
+const perimeter=await page.locator(".mayday-active").evaluate(board=>[...board.children].some(child=>{
+  const s=getComputedStyle(child),r=child.getBoundingClientRect();
+  return s.position==="fixed" && s.pointerEvents==="none" && parseFloat(s.borderTopWidth)>=4 &&
+    r.top===0 && r.left===0 && r.width===innerWidth && r.height===innerHeight;
+}));
+assert.ok(perimeter);
+assert.ok(await button("End Call").isDisabled());
+await button("MAYDAY Details").tap();
+const emergencyForm=page.getByRole("dialog",{name:"MAYDAY details",exact:true});
+await emergencyForm.waitFor();
+assert.equal(await emergencyForm.locator('button[aria-pressed="true"]').count(),2);
+await emergencyForm.getByLabel("Firefighter name(s)").fill("Fixture One, Fixture Two");
+await emergencyForm.getByLabel("Crew / unit").fill("Truck B");
+await emergencyForm.getByLabel("MAYDAY channel").fill("Fixture 2");
+await emergencyForm.getByRole("combobox",{name:"Floor",exact:true}).selectOption("Floor 2");
+await emergencyForm.getByRole("group",{name:"Alarm upgraded?"}).getByText("Yes").tap();
+await emergencyForm.getByRole("group",{name:"Extra ambulance obtained?"}).getByText("No",{exact:true}).tap();
+await page.screenshot({path:out+(safari?"/webkit-details.png":"/details.png")});
+const withDetails=await record(()=>button("Save MAYDAY details").tap());
+await emergencyForm.waitFor({state:"detached"});
+assert.equal(withDetails.mayday.details.floor,"Floor 2");
+assert.equal(withDetails.mayday.details.extraAmbulance,"No");
+assert.equal(await page.locator("[data-mayday-floor]").count(),3);
+assert.equal(await page.locator(".icb-notice").count(),0);
+await checkFit(false);
+await button("MAYDAY Details").tap();
+assert.equal(await emergencyForm.getByLabel("MAYDAY channel").inputValue(),"Fixture 2");
+await emergencyForm.getByText("Close",{exact:true}).tap();
+await page.screenshot({path:out+(safari?"/webkit-mayday.png":"/mayday.png")});
+await resolveMayday.tap();
+await cancelAlert();
+assert.ok(await alertText.isVisible());
+await leaveFit();
+assert.ok(await alertText.isVisible());
+await page.evaluate(()=>{
+  const send=window.fetch;
+  window.fetch=async(input,options)=>{
+    if(String(input)==="/api/incident-command" && options?.method==="POST"){
+      window.fetch=send;
+      return Response.json({error:"Test resolution failed"},{status:503});
+    }
+    return send(input,options);
+  };
+});
+await resolveMayday.tap();
+await page.getByRole("alertdialog").getByText("Resolve MAYDAY",{exact:true}).tap();
+await page.getByText("Test resolution failed").waitFor();
+assert.ok(await alertText.isVisible());
+await button("Dismiss").tap();
+await resolveMayday.tap();
+await record(()=>page.getByRole("alertdialog").getByText("Resolve MAYDAY",{exact:true}).tap());
+assert.equal(await alertText.count(),0);
+assert.equal(await page.locator(".mayday-active").count(),0);
+assert.equal(await page.locator("[data-mayday-floor]").count(),0);
+await open();
+await button("Expand RIT Team").tap();
+await large.locator(".icb-rit-fields select").nth(1).selectOption("Engine A");
+await large.getByText("+ Truck B",{exact:true}).tap();
+await large.getByText("+ Engine D",{exact:true}).tap();
+const team=await record(()=>button("SAVE RIT").tap());
+assert.deepEqual(team.rit.additionalUnitIds,["Truck B","Engine D"]);
+await button("Minimize RIT Team").tap();
+await button("Expand RIT Team").tap();
+await large.getByText("✓ Engine D",{exact:true}).tap();
+const smallerTeam=await record(()=>button("SAVE RIT").tap());
+assert.deepEqual(smallerTeam.rit.additionalUnitIds,["Truck B"]);
+await button("Minimize RIT Team").tap();
+console.log("Added, saved and removed additional RIT units");
+console.log("MAYDAY activation, cancel, failed resolution and confirmed resolution passed");
+
 for(const [width,height] of [[1440,721],[820,1180],[390,844],[320,680],[1024,768]]){
   await page.setViewportSize({width,height});
   await open();

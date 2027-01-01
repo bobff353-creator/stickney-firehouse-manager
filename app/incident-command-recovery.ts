@@ -49,7 +49,7 @@ export function commandDraftSummary(change: CommandAction, person: (id:string) =
     case "assign-position": return `${change.position} · ${change.assignee ? person(String(change.assignee)) : "Clear assignment"}`;
     case "add-manual-unit": return `Add ${change.unitId} on scene`;
     case "set-building": return [change.floorCount == null ? "Height unknown" : `${change.floorCount} ${change.floorCount===1?'floor':'floors'}`, `Basement ${change.basement}`].join(" · ");
-    case "set-rit": return [change.unitId || "No RIT unit", chief(change.chiefEmployeeId), change.readiness].join(" · ");
+    case "set-rit": return [[change.unitId,...(change.additionalUnitIds ?? [])].filter(Boolean).join(", ") || "No RIT unit", chief(change.chiefEmployeeId), change.readiness].join(" · ");
     case "set-rehab-sector": return [change.providerUnitId || "No Rehab crew", chief(change.chiefEmployeeId), change.assignmentNote || "No location note"].join(" · ");
     case "set-rehab": return [(Array.isArray(change.unitIds) && change.unitIds.join(", ")) || "No Rehab units", chief(change.chiefEmployeeId), change.assignmentNote || "No location note"].join(" · ");
     case "add-hazard": return [change.label, location(change.floor, change.side)].filter(Boolean).join(" · ");

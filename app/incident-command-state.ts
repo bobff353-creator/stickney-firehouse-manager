@@ -39,6 +39,19 @@ export type TacticalHazard = {
   updatedBy: string;
 };
 
+export const maydayAnswers = ["Unknown", "Yes", "No"] as const;
+export type MaydayDetails = {
+  names: string;
+  crew: string;
+  floor: string;
+  channel: string;
+  alarmUpgraded: typeof maydayAnswers[number];
+  extraAmbulance: typeof maydayAnswers[number];
+};
+export const blankMayday: MaydayDetails = {
+  names: "", crew: "", floor: "", channel: "", alarmUpgraded: "Unknown", extraAmbulance: "Unknown",
+};
+
 export type IncidentCommandState = {
   revision: number;
   radioChannel: string;
@@ -54,12 +67,12 @@ export type IncidentCommandState = {
   };
   building: { floorCount: number | null; basement: "unknown" | "present" | "none" };
   searches: Record<string, Partial<Record<SearchPhase, SearchStatus>>>;
-  rit: { unitId: string; chiefEmployeeId: string; readiness: "not_reported" | "assembling" | "ready" };
+  rit: { unitId: string; additionalUnitIds: string[]; chiefEmployeeId: string; readiness: "not_reported" | "assembling" | "ready" };
   rehab: { providerUnitId: string; unitIds: string[]; chiefEmployeeId: string; assignmentNote: string };
   hazards: TacticalHazard[];
   support: Record<SupportResource, SupportStatus>;
   benchmarks: Record<string, { recordedAt: string; recordedBy: string }>;
-  mayday: { active: boolean; activatedAt: string | null; activatedBy: string; resolvedAt: string | null; resolvedBy: string };
+  mayday: { details?: MaydayDetails; active: boolean; activatedAt: string | null; activatedBy: string; resolvedAt: string | null; resolvedBy: string };
   closeout: { endedAt: string | null; endedBy: string };
   updatedAt: string | null;
   updatedBy: string;
@@ -74,10 +87,11 @@ export type CommandAction =
   | { action: "set-par-interval"; intervalMinutes: number }
   | { action: "toggle-par" }
   | { action: "reset-par" }
+  | { action: "call-par"; confirmation: string }
   | { action: "confirm-par-unit"; unitId: string }
   | { action: "set-building"; floorCount: number | null; basement: IncidentCommandState["building"]["basement"] }
   | { action: "set-search"; level: string; phase: SearchPhase; status: SearchStatus }
-  | { action: "set-rit"; unitId: string; chiefEmployeeId: string; readiness: IncidentCommandState["rit"]["readiness"] }
+  | { action: "set-rit"; unitId: string; additionalUnitIds?: string[]; chiefEmployeeId: string; readiness: IncidentCommandState["rit"]["readiness"] }
   | { action: "set-rehab-sector"; providerUnitId: string; chiefEmployeeId: string; assignmentNote: string }
   | { action: "set-rehab"; unitIds: string[]; chiefEmployeeId: string; assignmentNote?: string }
   | { action: "add-hazard"; label: string; floor: string; side: TacticalHazard["side"] }
@@ -85,6 +99,7 @@ export type CommandAction =
   | { action: "remove-hazard"; hazardId: string }
   | { action: "set-support"; resource: SupportResource; status: SupportStatus }
   | { action: "record-benchmark"; benchmark: typeof benchmarkLabels[number] }
+  | { action: "mayday-details"; activatedAt: string | null; details: MaydayDetails }
   | { action: "set-mayday"; active: boolean; confirmation: string }
   | { action: "end-call"; confirmation: string };
 
@@ -101,7 +116,7 @@ export function emptyIncidentCommandState(): IncidentCommandState {
     par: { intervalMinutes: 15, status: "paused", startedAt: null, remainingSeconds: 15 * 60, confirmations: {} },
     building: { floorCount: null, basement: "unknown" },
     searches: {},
-    rit: { unitId: "", chiefEmployeeId: "", readiness: "not_reported" },
+    rit: { unitId: "", chiefEmployeeId: "", readiness: "not_reported", additionalUnitIds: [] },
     rehab: { providerUnitId: "", unitIds: [], chiefEmployeeId: "", assignmentNote: "" },
     hazards: [],
     support: emptySupport(),
@@ -145,7 +160,9 @@ export function normalizeIncidentCommandState(value: unknown): IncidentCommandSt
     },
     building: { ...fallback.building, ...(candidate.building ?? {}) },
     searches: candidate.searches ?? {},
-    rit: { ...fallback.rit, ...(candidate.rit ?? {}) },
+    rit: { ...fallback.rit, ...(candidate.rit ?? {}),
+      additionalUnitIds: Array.isArray(candidate.rit?.additionalUnitIds) ? [...new Set(candidate.rit.additionalUnitIds.filter(id=>typeof id === "string" && id && id !== candidate.rit?.unitId))] : [],
+    },
     rehab: { ...fallback.rehab, ...(candidate.rehab ?? {}), assignmentNote: String(candidate.rehab?.assignmentNote ?? "").slice(0, 120) },
     hazards: Array.isArray(candidate.hazards) ? candidate.hazards.filter((hazard) => hazard && typeof hazard === "object").map((hazard) => ({
       id: String(hazard.id ?? "").slice(0, 80),
@@ -176,7 +193,10 @@ export function normalizeIncidentCommandState(value: unknown): IncidentCommandSt
 function clearUnitDuties(state: IncidentCommandState, id: string) {
   state.rehab.unitIds = state.rehab.unitIds.filter(unit => unit !== id);
   if (state.rehab.providerUnitId === id) state.rehab.providerUnitId = "";
-  if (state.rit.unitId === id) state.rit = { ...state.rit, unitId: "", readiness: "not_reported" };
+  if (state.rit.unitId === id || state.rit.additionalUnitIds.includes(id)) {
+    const remaining = [state.rit.unitId,...state.rit.additionalUnitIds].filter(unit=>unit && unit !== id);
+    state.rit = { ...state.rit, unitId: remaining[0] || "", additionalUnitIds: remaining.slice(1), readiness: "not_reported" };
+  }
   for (const role of commandPositions) {
     if (state.positions[role] === `unit:${id}`) state.positions[role] = "";
   }
@@ -277,7 +297,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     const unitId = validUnit(mutation.unitId, context);
     const previous = state.units[unitId];
     const roles = commandPositions.filter(role => state.positions[role] === `unit:${unitId}`);
-    const duties = [...roles, state.rit.unitId === unitId && "RIT", state.rehab.unitIds.includes(unitId) && "Rehab", state.rehab.providerUnitId === unitId && "Rehab crew"].filter(Boolean);
+    const duties = [...roles, (state.rit.unitId === unitId || state.rit.additionalUnitIds.includes(unitId)) && "RIT", state.rehab.unitIds.includes(unitId) && "Rehab", state.rehab.providerUnitId === unitId && "Rehab crew"].filter(Boolean);
     clearUnitDuties(state, unitId);
     state.units[unitId] = { status: "Released", assignment: previous?.assignment ?? "Staging", floor: "", side: "", crewStrength: previous?.crewStrength ?? null };
     summary = `${unitId} released from the incident${duties.length ? " · Cleared " + duties.join(", ") : ""}`;
@@ -337,6 +357,11 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
   } else if (mutation.action === "reset-par") {
     state.par = { ...state.par, status: "running", startedAt: context.now, remainingSeconds: state.par.intervalMinutes * 60, confirmations: {} };
     summary = "PAR countdown reset; confirmations cleared";
+  } else if (mutation.action === "call-par") {
+    if (mutation.confirmation !== "CALL FOR PAR") throw new Error("Confirm the new PAR round before clearing checkmarks.");
+    const count = Object.keys(state.par.confirmations).length;
+    state.par.confirmations = {};
+    summary = `PAR called · ${count} previous ${count === 1 ? "confirmation" : "confirmations"} cleared · timer unchanged`;
   } else if (mutation.action === "confirm-par-unit") {
     const unitId = validUnit(mutation.unitId, context);
     state.par.confirmations[unitId] = { confirmedBy: context.actor, confirmedAt: context.now };
@@ -353,12 +378,20 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     summary = `${mutation.level} ${phase} search marked ${status.replaceAll("_", " ")}`;
   } else if (mutation.action === "set-rit") {
     if (mutation.readiness === "ready" && !mutation.unitId) throw new Error("Assign a RIT unit before marking the team ready.");
+    // A save from a pre-multi-unit client must not silently remove other crews.
+    const extras = mutation.additionalUnitIds === undefined ? state.rit.additionalUnitIds : mutation.additionalUnitIds;
+    if (!Array.isArray(extras) || extras.some(id=>typeof id !== "string")) throw new Error("Select additional RIT units from the incident.");
+    if (extras.length && !mutation.unitId) throw new Error("Assign a RIT unit before adding other units.");
+    const unitId = mutation.unitId ? validUnit(mutation.unitId, context) : "";
+    const additionalUnitIds = extras.map(id=>validUnit(id,context));
+    if (new Set([unitId,...additionalUnitIds]).size !== 1 + extras.length) throw new Error("Choose each RIT unit only once.");
     state.rit = {
-      unitId: mutation.unitId ? validUnit(mutation.unitId, context) : "",
+      unitId,
       chiefEmployeeId: validEmployee(mutation.chiefEmployeeId, context),
       readiness: oneOf(["not_reported", "assembling", "ready"] as const, mutation.readiness, "RIT readiness"),
+      additionalUnitIds,
     };
-    summary = `RIT status set to ${state.rit.readiness.replaceAll("_", " ")}`;
+    summary = `RIT status set to ${state.rit.readiness.replaceAll("_", " ")} · ${[unitId,...additionalUnitIds].filter(Boolean).join(", ") || "No units"}`;
   } else if (mutation.action === "set-rehab-sector") {
     const provider = mutation.providerUnitId === "" ? "" : validUnit(mutation.providerUnitId, context);
     if (provider && (state.rehab.unitIds.includes(provider) || state.units[provider]?.status === "Rehab")) {
@@ -423,7 +456,23 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     const benchmark = oneOf(benchmarkLabels, mutation.benchmark, "incident benchmark");
     state.benchmarks[benchmark] = { recordedAt: context.now, recordedBy: context.actor };
     summary = `${benchmark} recorded`;
+  } else if (mutation.action === "mayday-details") {
+    if (!state.mayday.active || mutation.activatedAt !== state.mayday.activatedAt) throw new Error("Review the current MAYDAY before updating details.");
+    const details = mutation.details;
+    const field = (value:unknown, limit:number) => {
+      if (typeof value !== "string" || value.length > limit || /\p{Cc}/u.test(value)) throw new Error("Check the MAYDAY entry and its length.");
+      return value.trim().replace(/\s+/g, " ");
+    };
+    const floor = field(details?.floor, 32);
+    if (floor && floor !== "Roof" && !context.validLevels.has(floor)) throw new Error("Select a current building level.");
+    state.mayday.details = {
+      floor, names: field(details.names, 240), crew: field(details.crew, 80), channel: field(details.channel, 80),
+      alarmUpgraded: oneOf(maydayAnswers, details.alarmUpgraded, "alarm upgrade answer"),
+      extraAmbulance: oneOf(maydayAnswers, details.extraAmbulance, "extra ambulance answer"),
+    };
+    summary = `MAYDAY details updated · ${floor || "Floor unknown"} · Alarm upgraded ${state.mayday.details.alarmUpgraded} · Extra ambulance ${state.mayday.details.extraAmbulance}`;
   } else if (mutation.action === "set-mayday") {
+    if (state.mayday.active === mutation.active) throw new Error("MAYDAY status has already changed. Refresh the board.");
     const expected = mutation.active ? "CONFIRM MAYDAY" : "RESOLVE MAYDAY";
     if (mutation.confirmation !== expected) throw new Error(`Enter ${expected} to continue.`);
     if (mutation.active) {
@@ -453,7 +502,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
 export function tacticalLevels(state: IncidentCommandState, approvedFloorCount?: number | null) {
   const count = state.building.floorCount || approvedFloorCount || 0;
   // Keep recorded crews, hazards and search results visible if the profile is corrected.
-  const recordedLevels = [...Object.values(state.units).filter(unit => unit.status !== "Released").map((unit) => unit.floor), ...state.hazards.map((hazard) => hazard.floor), ...Object.keys(state.searches)].filter(Boolean);
+  const recordedLevels = [state.mayday.active ? state.mayday.details?.floor || "" : "", ...Object.values(state.units).filter(unit => unit.status !== "Released").map((unit) => unit.floor), ...state.hazards.map((hazard) => hazard.floor), ...Object.keys(state.searches)].filter(Boolean);
   const recordedFloorCount = Math.max(0, ...recordedLevels.map((level) => Number(/^Floor (\d+)$/.exec(level)?.[1]) || 0));
   const visibleCount = Math.max(count, Math.min(99, recordedFloorCount));
   const levels = Array.from({ length: visibleCount }, (_, index) => `Floor ${visibleCount - index}`);

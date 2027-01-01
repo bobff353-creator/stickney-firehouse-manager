@@ -85,6 +85,64 @@ test("PAR is confirmed separately for each CAD unit", async () => {
   assert.equal(second.state.revision, 2);
 });
 
+test("calling for PAR clears only the current checkmarks and leaves a running or paused timer alone", async () => {
+  const { emptyIncidentCommandState, reduceIncidentCommandState: reduce } = await loadCommandModule();
+  for (const running of [false, true]) {
+    const start = emptyIncidentCommandState();
+    const timed = running ? reduce(start, {action:"toggle-par"}, context()).state : start;
+    const first = reduce(timed, {action:"confirm-par-unit",unitId:"E1201"}, context()).state;
+    const before = reduce(first, {action:"confirm-par-unit",unitId:"T1204"}, context()).state;
+    assert.throws(() => reduce(before, {action:"call-par"}, context()), /Confirm/);
+    const result = reduce(before, {action:"call-par",confirmation:"CALL FOR PAR"}, context());
+    assert.equal(result.eventType,"call-par");
+    assert.match(result.summary,/2 previous confirmations/);
+    assert.deepEqual(result.state.par, {...before.par, confirmations:{}});
+    assert.equal(result.state.revision, before.revision+1);
+    assert.equal(Object.keys(before.par.confirmations).length,2);
+    const again = reduce(result.state, {action:"confirm-par-unit",unitId:"T1204"}, context());
+    assert.deepEqual(Object.keys(again.state.par.confirmations), ["T1204"]);
+  }
+});
+
+test("MAYDAY information belongs to its activation and retains a reported floor", async () => {
+  const { emptyIncidentCommandState, reduceIncidentCommandState:reduce, tacticalLevels, blankMayday } = await loadCommandModule();
+  const initial=emptyIncidentCommandState(), ctx=context();
+  const activate={action:"set-mayday",active:true,confirmation:"CONFIRM MAYDAY"};
+  const active=reduce(initial,activate,ctx).state;
+  const update={action:"mayday-details",activatedAt:ctx.now,details:{...blankMayday,floor:"Floor 2",crew:"E1201",names:"Fixture One",channel:"Red",extraAmbulance:"No"}};
+  assert.throws(()=>reduce(initial,update,ctx),/current MAYDAY/);
+  assert.throws(()=>reduce(active,{...update,activatedAt:"stale"},ctx),/current MAYDAY/);
+  assert.throws(()=>reduce(active,{...update,details:{...update.details,floor:"Floor 5"}},ctx),/building level/);
+  assert.throws(()=>reduce(active,{...update,details:{...update.details,alarmUpgraded:"maybe"}},ctx),/valid alarm/);
+  const saved=reduce(active,update,ctx);
+  assert.equal(saved.state.mayday.details.alarmUpgraded,"Unknown");
+  assert.ok(!saved.summary.includes("Fixture One"));
+  assert.equal(saved.state.radioChannel,"");
+  assert.ok(tacticalLevels(saved.state).includes("Floor 2"));
+  const closed=reduce(saved.state,{action:"set-mayday",active:false,confirmation:"RESOLVE MAYDAY"},ctx).state;
+  assert.deepEqual(closed.mayday.details,update.details);
+  assert.throws(()=>reduce(closed,update,ctx),/current MAYDAY/);
+  assert.equal(reduce(closed,activate,ctx).state.mayday.details,undefined);
+});
+
+test("RIT validates every additional unit and release leaves the rest assigned for review",async()=>{
+  const {emptyIncidentCommandState, reduceIncidentCommandState:reduce}=await loadCommandModule();
+  const ctx=context(), start=emptyIncidentCommandState();
+  const set={action:"set-rit",unitId:"E1201",chiefEmployeeId:"employee-1",readiness:"ready"};
+  const team=reduce(start,{...set,additionalUnitIds:["T1204"]},ctx).state;
+  assert.deepEqual(reduce(team,set,ctx).state.rit.additionalUnitIds,["T1204"]);
+  for(const additionalUnitIds of [["E1201"],["not-authorized"],["T1204","T1204"]]) {
+    assert.throws(()=>reduce(start,{...set,additionalUnitIds},ctx));
+  }
+  for(const unitId of ["T1204","E1201"]){
+    const released=reduce(team,{action:"assign-unit",unitId,status:"Released",assignment:"Staging",floor:"",side:""},ctx).state;
+    assert.equal(released.rit.unitId,unitId==="E1201"?"T1204":"E1201");
+    assert.deepEqual(released.rit.additionalUnitIds,[]);
+    assert.equal(released.rit.readiness,"not_reported");
+    assert.equal(released.rit.chiefEmployeeId,"employee-1");
+  }
+});
+
 test("Mayday activation and resolution require intentional confirmation phrases", async () => {
   const { emptyIncidentCommandState, reduceIncidentCommandState } = await loadCommandModule();
   const empty = emptyIncidentCommandState();

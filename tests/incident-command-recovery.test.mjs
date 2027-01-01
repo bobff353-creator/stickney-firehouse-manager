@@ -20,7 +20,7 @@ test('offline drafts retain the original incident and revision across reload, co
   assert.equal(recovery.commandDraftReview(d,d.incidentId,0),'');
 });
 test('timed and critical actions cannot become offline drafts or replay later', () => {
-  for(const action of ['set-mayday','end-call','record-benchmark','confirm-par-unit','toggle-par','reset-par','set-par-interval','set-search']) {
+  for(const action of ['set-mayday','mayday-details','end-call','record-benchmark','confirm-par-unit','call-par','toggle-par','reset-par','set-par-interval','set-search']) {
     assert.equal(recovery.canDraftCommand({action}),false);
     assert.equal(recovery.parseCommandDraft(JSON.stringify({...draft(),mutation:{action}}),'verified-scope'),null);
   }

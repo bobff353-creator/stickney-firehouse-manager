@@ -14,6 +14,10 @@ const params = new URLSearchParams(location.search);
 const now = new Date().toISOString();
 const state = emptyIncidentCommandState();
 state.building = {...state.building, floorCount:params.has('stickney') ? 2 : params.has('tower') ? 20 : params.has('unknown') ? null : 3, basement:params.has('tower') ? 'present' : 'unknown'};
+if(params.has('retained')) {
+  state.building = {...state.building, floorCount:1, basement:'present'};
+  state.searches['Floor 2'] = {primary:'confirmed', secondary:'confirmed'};
+}
 const data = {
   departmentId:'fixture', draftScope:'fixture-layout', selectedIncident:'fixture-incident',
   incident:{incidentId:'fixture-incident',reportNumber:'FICTIONAL',callType:'Fictional training call',address:'100 Example Street',city:'Test City',dispatchedAt:now,source:'Local fixture',receivedAt:now},
