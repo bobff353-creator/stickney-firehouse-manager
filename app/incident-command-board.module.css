@@ -119,6 +119,22 @@
   color: #c9ff2f;
 }
 
+.returnUnit {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  color: #fff;
+  font-size: 13px;
+}
+.returnUnit select {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  background: #22343e;
+  color: #fff;
+  border: 1px solid #718590;
+}
+
 .roofHazards {
   display: flex;
   flex-wrap: wrap;
@@ -532,9 +548,6 @@
   .activeBoard :global(.icb-building-floor > span:first-child) { display:none; }
   .activeBoard :global(.icb-building-floor > div) { flex-wrap:wrap; overflow:visible; }
   .activeBoard :global(.icb-building-floor em) { color:#c3d2e0; font-size:11px; }
-  .activeBoard :global(.icb-building-instruction) { display:flex; gap:10px; align-items:center; padding:7px; }
-  .activeBoard :global(.icb-building-instruction span) { color:#bacadc; font-size:10px; }
-  .activeBoard :global(.icb-building-instruction strong) { font-size:15px; }
   .placement {
     display:grid;
     grid-template-columns:minmax(100px,1fr) auto auto auto;
@@ -610,10 +623,24 @@
   .resource select { width:100%; min-width:0; min-height:44px; padding:4px; }
   .activeBoard :global(.icb-rehab-list p) { font-size:13px; color:#c3d2e0; }
   .activeBoard :global(.icb-rehab-list article) { gap:6px; align-items:center; }
-  .activeBoard :global(.icb-rehab-units button) { min-height:44px; }
   .activeBoard :global(.icb-reference-grid) { min-width:0; flex:none; }
   .activeBoard :global(.icb-reference-center) { grid-template-rows:minmax(480px,1fr) auto !important; }
-  .activeBoard :global(.icb-reference-right) { grid-template-rows:minmax(260px,1fr) 160px auto; }
+  .activeBoard :global(.icb-reference-right) { grid-template-rows:max-content minmax(160px,1fr) auto; }
+  .activeBoard .boardGrid :global(.icb-search-panel:not([data-large-panel])) {
+    align-self:start;
+    height:auto;
+    min-height:0;
+    grid-template-rows:auto 30px auto 28px;
+  }
+  .activeBoard .boardGrid :global(.icb-search-panel:not([data-large-panel]) .icb-search-grid) {
+    max-height:240px;
+    overflow-y:auto;
+  }
+  .activeBoard .boardGrid :global(.icb-rehab-list:not([data-large-panel])) {
+    display:grid;
+    min-height:160px;
+  }
+  .activeBoard .boardGrid :global(.icb-rehab-list > div) { height:auto; min-height:0; overflow-y:auto; }
   .activeBoard :global(.icb-command-grid) { padding:6px; gap:6px; }
   .activeBoard :global(.icb-command-grid label) { padding:3px; overflow-wrap:anywhere; }
   .activeBoard :global(.icb-command-grid label > span) { font-size:10px; }
@@ -621,7 +648,6 @@
   .activeBoard :global(.icb-notice) { font-size:13px; }
   .activeBoard :global(.icb-notice button) { min-height:44px; }
   .activeBoard :global(.icb-search-head span),.activeBoard .searchToggle small { font-size:10px; color:#bacadc; }
-  .activeBoard :global(.icb-rehab-units button) { font-size:12px; }
   @container tactical (min-width:696px) and (max-width:1240px) {
     .activeBoard > :global(.icb-reference-header) {
       display:grid;
@@ -649,7 +675,6 @@
       grid-template-rows:auto !important;
       align-items:stretch;
     }
-    .activeBoard :global(.icb-search-panel) { height:300px; }
     .activeBoard :global(.icb-lower-center) { grid-template-columns:minmax(0,1fr); }
     .activeBoard :global(.icb-building-heading) { flex-direction:column; align-items:start; }
     .activeBoard :global(.icb-building-settings) { width:100%; justify-content:space-between; }
@@ -666,3 +691,110 @@
     .placement select { grid-column:1/-1; }
   }
 }
+
+@media screen {
+  .activeBoard .boardGrid :global(.icb-dark-panel) > header {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:4px;
+    height:auto;
+    min-height:48px;
+    padding:3px 6px;
+  }
+  .activeBoard .boardGrid :global(.icb-dark-panel) > header > small { margin-left:auto; color:#c8d6e7; }
+  .activeBoard .boardGrid :global(.icb-onscene:not([data-large-panel])) > header { display:grid; grid-template-columns:1fr auto; row-gap:0; padding-block:1px; }
+  .activeBoard .boardGrid :global(.icb-onscene:not([data-large-panel])) .panelButton { grid-area:1/2/3/3; }
+  .activeBoard .boardGrid :global(.icb-onscene:not([data-large-panel]) .icb-onscene-heading-actions) { justify-content:start; }
+  .activeBoard .boardGrid :global(.icb-dark-panel:not([data-large-panel])) > header > small { font-size:10px; }
+  .activeBoard .boardGrid :global(.icb-dark-panel:not([data-large-panel])) > header > :global(.icb-panel-toggle) { min-width:0; flex:1; }
+  .activeBoard .boardGrid :global(.icb-assignment-list article) .crewNames { display:block; white-space:normal; overflow-wrap:anywhere; color:#d0dfef; line-height:1.35; }
+  .activeBoard .boardGrid :global(.icb-assignment-list article) > div { min-width:0; height:auto; }
+  .activeBoard .boardGrid .panelButton {
+    flex:none;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    min-width:44px;
+    min-height:44px;
+    padding:6px;
+    color:#e9f3ff;
+    background:#22354b;
+    border:1px solid #637781;
+    border-radius:6px;
+    font-size:14px;
+    cursor:pointer;
+  }
+  .panelButton:focus-visible { outline:2px solid #c9ff2f; }
+  .activeBoard .boardGrid :global(.icb-utilities) { grid-template-rows:auto auto repeat(4,1fr); }
+  .activeBoard .boardGrid :global(.icb-rehab-list) { grid-template-rows:auto minmax(0,1fr); }
+  .activeBoard .boardGrid :global(.icb-dark-panel[data-large-panel]) {
+    position:fixed;
+    inset:0;
+    z-index:6000;
+    min-height:0;
+    width:100%;
+    height:100% !important;
+    max-height:none;
+    margin:0;
+    padding:clamp(6px,1.6vw,26px);
+    box-sizing:border-box;
+    background:#131f31;
+    border:2px solid #c9ff2f;
+    overflow:auto;
+    overscroll-behavior:contain;
+  }
+  .activeBoard .boardGrid [data-large-panel] > header small:not(:global(.ready)) { color:#c8d6e7; }
+  .activeBoard .boardGrid [data-large-panel] > header {
+    position:sticky;
+    top:0;
+    z-index:10;
+    justify-content:space-between;
+    background:#17283e;
+    padding:8px;
+    margin-bottom:8px;
+  }
+  .activeBoard .boardGrid [data-large-panel] :global(.icb-panel-toggle b) { display:none; }
+  .activeBoard .boardGrid [data-large-panel] :global(:is(.icb-unit-cards, .icb-assignment-list, .icb-rehab-list > div)) {
+    max-height:none;
+    height:auto;
+    overflow:visible;
+  }
+  .activeBoard .boardGrid [data-large-panel] :global(.icb-unit-cards) { grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr)); }
+  .activeBoard .boardGrid [data-large-panel] :global(.icb-assignment-list article) { grid-template-columns:1fr 1fr minmax(58px,15%); min-height:70px; gap:8px; }
+  .activeBoard .boardGrid [data-large-panel] :global(:is(button,input:not([type=checkbox]),select)) { min-height:48px; }
+  .activeBoard .boardGrid [data-large-panel] :global(:is(.icb-assignment-list,.icb-unit-cards,.icb-command-grid,.icb-rehab-fields,.icb-rit-fields,.icb-utilities,.icb-rehab-list)) :is(button,strong,span,select,input,small),
+  .activeBoard .boardGrid [data-large-panel] > header :is(span,small),
+  .activeBoard .boardGrid [data-large-panel] .resource :is(strong,select) {
+    font-size:clamp(14px,1.8vw,23px);
+    line-height:1.25;
+  }
+  .activeBoard .boardGrid [data-large-panel] :global(:is(.icb-search-head, .icb-search-row)) {
+    grid-template-columns: 1fr repeat(3,minmax(0,1fr));
+    padding-inline:4px;
+  }
+  .activeBoard .boardGrid [data-large-panel] :global(:is(.icb-search-grid,.icb-search-head)) { padding-inline:4px; }
+  .activeBoard .boardGrid [data-large-panel] :global(.icb-search-head span) { font-size:clamp(9px,1.6vw,16px); }
+  .activeBoard .boardGrid [data-large-panel] :global(.icb-hazard-editor) { z-index:11; }
+}
+@media print { .panelButton { display:none; } }
+
+.activeBoard .boardGrid :global(.icb-rehab-fields) {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:end;
+  gap:8px;
+}
+.activeBoard .boardGrid :global(.icb-rehab-fields select) {
+  color:#f3f6fb;
+  background:#1b2b43;
+  border:1px solid #607895;
+  border-radius:4px;
+  font-size:14px;
+  min-height:44px;
+  min-width:0;
+  width:100%;
+}
+.activeBoard .boardGrid :global(.icb-rehab-fields option) { color:inherit; background:#1b2b43; }
+.activeBoard .boardGrid :global(.icb-rehab-fields) > :is(p,button,:global(.icb-rehab-note)) { grid-column:1/-1; }
+.activeBoard .boardGrid :global(.icb-rehab-fields) .sectorHelp { font-size:13px; line-height:1.35; color:#c8d6e7; margin:0; }

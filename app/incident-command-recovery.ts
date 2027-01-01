@@ -10,7 +10,7 @@ export type CommandDraft = {
 };
 
 // These are proposed changes only. Timed/critical confirmations must be live.
-const draftActions = new Set(["set-radio", "assign-position", "add-manual-unit", "assign-unit", "set-building", "set-rit", "set-rehab", "add-hazard", "update-hazard", "remove-hazard", "set-support"]);
+const draftActions = new Set(["set-radio", "assign-position", "add-manual-unit", "return-unit", "assign-unit", "set-building", "set-rit", "set-rehab", "set-rehab-sector", "add-hazard", "update-hazard", "remove-hazard", "set-support"]);
 export function canDraftCommand(mutation: CommandAction) { return draftActions.has(mutation.action); }
 export function commandDraftKey(scope: string) { return `firehouse:command-draft:v1:${scope}`; }
 
@@ -39,15 +39,18 @@ export function commandDraftSummary(change: CommandAction, person: (id:string) =
   const location = (floor?:string, side?:string) => [floor, side && `Side ${side}`].filter(Boolean).join(" · ");
   const chief = (id:string) => id ? person(String(id)) : "No chief assigned";
   switch (change.action) {
+    case "return-unit": return `Return ${change.unitId} to Staging`;
     case "assign-unit":
+      if (change.status === "Released") return `Release ${change.unitId} from the incident`;
       return [change.unitId, change.assignment === "write-in" ? change.customAssignment : change.assignment,
         location(change.floor, change.side), change.status !== change.assignment && change.status,
-        change.crewStrength === null ? "Crew count unknown" : change.crewStrength && `Crew of ${change.crewStrength}`].filter(Boolean).join(" · ");
+        change.crewStrength === null ? "Crew count unknown" : change.crewStrength && `Crew of ${change.crewStrength}`, change.crewNames].filter(Boolean).join(" · ");
     case "set-radio": return change.radioChannel ? `Radio channel · ${change.radioChannel}` : "Clear radio channel";
     case "assign-position": return `${change.position} · ${change.assignee ? person(String(change.assignee)) : "Clear assignment"}`;
     case "add-manual-unit": return `Add ${change.unitId} on scene`;
     case "set-building": return [change.floorCount == null ? "Height unknown" : `${change.floorCount} ${change.floorCount===1?'floor':'floors'}`, `Basement ${change.basement}`].join(" · ");
     case "set-rit": return [change.unitId || "No RIT unit", chief(change.chiefEmployeeId), change.readiness].join(" · ");
+    case "set-rehab-sector": return [change.providerUnitId || "No Rehab crew", chief(change.chiefEmployeeId), change.assignmentNote || "No location note"].join(" · ");
     case "set-rehab": return [(Array.isArray(change.unitIds) && change.unitIds.join(", ")) || "No Rehab units", chief(change.chiefEmployeeId), change.assignmentNote || "No location note"].join(" · ");
     case "add-hazard": return [change.label, location(change.floor, change.side)].filter(Boolean).join(" · ");
     case "update-hazard": return [hazard(change.hazardId), change.status, change.mitigationNote].filter(Boolean).join(" · ");

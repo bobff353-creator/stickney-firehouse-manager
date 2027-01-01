@@ -23,6 +23,7 @@ export type CommandUnitState = {
   floor: string;
   side: "" | "A" | "B" | "C" | "D";
   crewStrength: number | null;
+  crewNames?: string;
 };
 
 export type TacticalHazard = {
@@ -54,7 +55,7 @@ export type IncidentCommandState = {
   building: { floorCount: number | null; basement: "unknown" | "present" | "none" };
   searches: Record<string, Partial<Record<SearchPhase, SearchStatus>>>;
   rit: { unitId: string; chiefEmployeeId: string; readiness: "not_reported" | "assembling" | "ready" };
-  rehab: { unitIds: string[]; chiefEmployeeId: string; assignmentNote: string };
+  rehab: { providerUnitId: string; unitIds: string[]; chiefEmployeeId: string; assignmentNote: string };
   hazards: TacticalHazard[];
   support: Record<SupportResource, SupportStatus>;
   benchmarks: Record<string, { recordedAt: string; recordedBy: string }>;
@@ -68,7 +69,8 @@ export type CommandAction =
   | { action: "set-radio"; radioChannel: string }
   | { action: "assign-position"; position: CommandPosition; assignee: string }
   | { action: "add-manual-unit"; unitId: string }
-  | { action: "assign-unit"; unitId: string; assignment: AssignmentChoice; customAssignment?: string; status?: UnitStatus; floor?: string; side?: CommandUnitState["side"]; crewStrength?: number | null }
+  | { action: "return-unit"; unitId: string }
+  | { action: "assign-unit"; unitId: string; assignment: AssignmentChoice; customAssignment?: string; status?: UnitStatus; floor?: string; side?: CommandUnitState["side"]; crewStrength?: number | null; crewNames?: string }
   | { action: "set-par-interval"; intervalMinutes: number }
   | { action: "toggle-par" }
   | { action: "reset-par" }
@@ -76,6 +78,7 @@ export type CommandAction =
   | { action: "set-building"; floorCount: number | null; basement: IncidentCommandState["building"]["basement"] }
   | { action: "set-search"; level: string; phase: SearchPhase; status: SearchStatus }
   | { action: "set-rit"; unitId: string; chiefEmployeeId: string; readiness: IncidentCommandState["rit"]["readiness"] }
+  | { action: "set-rehab-sector"; providerUnitId: string; chiefEmployeeId: string; assignmentNote: string }
   | { action: "set-rehab"; unitIds: string[]; chiefEmployeeId: string; assignmentNote?: string }
   | { action: "add-hazard"; label: string; floor: string; side: TacticalHazard["side"] }
   | { action: "update-hazard"; hazardId: string; status: TacticalHazard["status"]; mitigationNote: string }
@@ -99,7 +102,7 @@ export function emptyIncidentCommandState(): IncidentCommandState {
     building: { floorCount: null, basement: "unknown" },
     searches: {},
     rit: { unitId: "", chiefEmployeeId: "", readiness: "not_reported" },
-    rehab: { unitIds: [], chiefEmployeeId: "", assignmentNote: "" },
+    rehab: { providerUnitId: "", unitIds: [], chiefEmployeeId: "", assignmentNote: "" },
     hazards: [],
     support: emptySupport(),
     benchmarks: {},
@@ -125,7 +128,7 @@ export function normalizeIncidentCommandState(value: unknown): IncidentCommandSt
   if (!value || typeof value !== "object") return fallback;
   const candidate = value as Partial<IncidentCommandState>;
   const interval = [10, 15, 20, 30].includes(Number(candidate.par?.intervalMinutes)) ? Number(candidate.par?.intervalMinutes) : 15;
-  return {
+  const state: IncidentCommandState = {
     ...fallback,
     ...candidate,
     revision: Math.max(0, Number(candidate.revision) || 0),
@@ -138,7 +141,7 @@ export function normalizeIncidentCommandState(value: unknown): IncidentCommandSt
       ...(candidate.par ?? {}),
       intervalMinutes: interval,
       remainingSeconds: Number.isFinite(candidate.par?.remainingSeconds) ? Math.max(0, Number(candidate.par?.remainingSeconds)) : interval * 60,
-      confirmations: candidate.par?.confirmations ?? {},
+      confirmations: { ...candidate.par?.confirmations },
     },
     building: { ...fallback.building, ...(candidate.building ?? {}) },
     searches: candidate.searches ?? {},
@@ -161,6 +164,23 @@ export function normalizeIncidentCommandState(value: unknown): IncidentCommandSt
     mayday: { ...fallback.mayday, ...(candidate.mayday ?? {}) },
     closeout: { ...fallback.closeout, ...(candidate.closeout ?? {}) },
   };
+  // Older boards can still link a released unit to an active role.
+  if (!state.closeout.endedAt) {
+    for (const [id, unit] of Object.entries(state.units)) {
+      if (unit?.status === "Released") clearUnitDuties(state, id);
+    }
+  }
+  return state;
+}
+
+function clearUnitDuties(state: IncidentCommandState, id: string) {
+  state.rehab.unitIds = state.rehab.unitIds.filter(unit => unit !== id);
+  if (state.rehab.providerUnitId === id) state.rehab.providerUnitId = "";
+  if (state.rit.unitId === id) state.rit = { ...state.rit, unitId: "", readiness: "not_reported" };
+  for (const role of commandPositions) {
+    if (state.positions[role] === `unit:${id}`) state.positions[role] = "";
+  }
+  delete state.par.confirmations[id];
 }
 
 type ReduceContext = { actor: string; now: string; validPersonnel: Set<string>; validUnits: Set<string>; validLevels: Set<string> };
@@ -229,6 +249,12 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
 
   if (state.closeout.endedAt) throw new Error("This incident is closed. Reopen the active incident from CAD before making more changes.");
 
+  // A dispatch or manual roster entry stays linked for history and return.
+  // Only an explicit return can put a released unit back into active roles.
+  if (mutation.action !== "return-unit" && mutation.action !== "add-manual-unit") {
+    context = { ...context, validUnits: new Set([...context.validUnits].filter(id => state.units[id]?.status !== "Released")) };
+  }
+
   if (mutation.action === "set-radio") {
     state.radioChannel = mutation.radioChannel.trim().slice(0, 80);
     summary = state.radioChannel ? `Radio channel set to ${state.radioChannel}` : "Radio channel cleared";
@@ -242,9 +268,26 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     state.manualUnits = [...state.manualUnits, unitId];
     state.units[unitId] = { assignment: "Staging", status: "On scene", floor: "", side: "", crewStrength: null };
     summary = `${unitId} manually added on scene`;
+  } else if (mutation.action === "return-unit") {
+    const unitId = validUnit(mutation.unitId, context);
+    if (state.units[unitId]?.status !== "Released") throw new Error("Select a released unit to return.");
+    state.units[unitId] = { assignment: "Staging", status: "On scene", floor: "", side: "", crewStrength: null };
+    summary = `${unitId} returned to the scene in Staging`;
+  } else if (mutation.action === "assign-unit" && mutation.status === "Released") {
+    const unitId = validUnit(mutation.unitId, context);
+    const previous = state.units[unitId];
+    const roles = commandPositions.filter(role => state.positions[role] === `unit:${unitId}`);
+    const duties = [...roles, state.rit.unitId === unitId && "RIT", state.rehab.unitIds.includes(unitId) && "Rehab", state.rehab.providerUnitId === unitId && "Rehab crew"].filter(Boolean);
+    clearUnitDuties(state, unitId);
+    state.units[unitId] = { status: "Released", assignment: previous?.assignment ?? "Staging", floor: "", side: "", crewStrength: previous?.crewStrength ?? null };
+    summary = `${unitId} released from the incident${duties.length ? " · Cleared " + duties.join(", ") : ""}`;
   } else if (mutation.action === "assign-unit") {
     const unitId = validUnit(mutation.unitId, context);
     const existing = state.units[unitId] ?? { assignment: "Staging", status: "Responding", floor: "", side: "", crewStrength: null };
+    if (mutation.crewNames !== undefined && (typeof mutation.crewNames !== "string" || mutation.crewNames.length > 500)) {
+      throw new Error("Enter crew names in 500 characters or fewer.");
+    }
+    const crewNames = mutation.crewNames === undefined ? existing.crewNames : mutation.crewNames.trim();
     const crewStrength = mutation.crewStrength === undefined ? existing.crewStrength : mutation.crewStrength === null ? null : Math.max(1, Math.min(20, Math.round(Number(mutation.crewStrength))));
     const floor = String(mutation.floor ?? existing.floor).slice(0, 40);
     if (floor && !context.validLevels.has(floor)) throw new Error("Select a valid tactical level.");
@@ -256,7 +299,11 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
       floor,
       side: mutation.side && ["A", "B", "C", "D"].includes(mutation.side) ? mutation.side : "",
       crewStrength: Number.isFinite(crewStrength) ? crewStrength : null,
+      ...(crewNames ? { crewNames } : {}),
     };
+    if (state.rehab.providerUnitId === unitId && (state.units[unitId].assignment === "Rehab" || state.units[unitId].status === "Rehab")) {
+      throw new Error("Replace or clear the crew running Rehab before sending it to rest.");
+    }
     if (state.units[unitId].assignment === "Rehab") {
       state.units[unitId].status = "Rehab";
       state.rehab.unitIds = [...new Set([...state.rehab.unitIds, unitId])];
@@ -312,8 +359,21 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
       readiness: oneOf(["not_reported", "assembling", "ready"] as const, mutation.readiness, "RIT readiness"),
     };
     summary = `RIT status set to ${state.rit.readiness.replaceAll("_", " ")}`;
+  } else if (mutation.action === "set-rehab-sector") {
+    const provider = mutation.providerUnitId === "" ? "" : validUnit(mutation.providerUnitId, context);
+    if (provider && (state.rehab.unitIds.includes(provider) || state.units[provider]?.status === "Rehab")) {
+      throw new Error("Select a crew that is not resting in Rehab.");
+    }
+    state.rehab = {
+      ...state.rehab,
+      providerUnitId: provider,
+      chiefEmployeeId: validChiefAssignee(mutation.chiefEmployeeId, context),
+      assignmentNote: String(mutation.assignmentNote ?? "").trim().replace(/\s+/g, " ").slice(0, 120),
+    };
+    summary = `Rehab sector updated · Crew / ambulance ${provider || "not assigned"}`;
   } else if (mutation.action === "set-rehab") {
     const unitIds = [...new Set(mutation.unitIds.map((unit) => validUnit(unit, context)))];
+    if (unitIds.includes(state.rehab.providerUnitId)) throw new Error("Replace or clear the crew running Rehab before sending it to rest.");
     for (const previousUnit of state.rehab.unitIds) {
       const existing = state.units[previousUnit];
       if (!unitIds.includes(previousUnit) && existing?.assignment === "Rehab") {
@@ -321,6 +381,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
       }
     }
     state.rehab = {
+      ...state.rehab,
       unitIds,
       chiefEmployeeId: validChiefAssignee(mutation.chiefEmployeeId, context),
       assignmentNote: String(mutation.assignmentNote ?? "").trim().replace(/\s+/g, " ").slice(0, 120),
@@ -392,7 +453,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
 export function tacticalLevels(state: IncidentCommandState, approvedFloorCount?: number | null) {
   const count = state.building.floorCount || approvedFloorCount || 0;
   // Keep recorded crews, hazards and search results visible if the profile is corrected.
-  const recordedLevels = [...Object.values(state.units).map((unit) => unit.floor), ...state.hazards.map((hazard) => hazard.floor), ...Object.keys(state.searches)].filter(Boolean);
+  const recordedLevels = [...Object.values(state.units).filter(unit => unit.status !== "Released").map((unit) => unit.floor), ...state.hazards.map((hazard) => hazard.floor), ...Object.keys(state.searches)].filter(Boolean);
   const recordedFloorCount = Math.max(0, ...recordedLevels.map((level) => Number(/^Floor (\d+)$/.exec(level)?.[1]) || 0));
   const visibleCount = Math.max(count, Math.min(99, recordedFloorCount));
   const levels = Array.from({ length: visibleCount }, (_, index) => `Floor ${visibleCount - index}`);

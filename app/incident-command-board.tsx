@@ -1,5 +1,6 @@
 "use client";
 
+import { Maximize2, Minimize2 } from "lucide-react";
 import PublishedButton from "./arrival/ui/published-button";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type SetStateAction } from "react";
 import CommandReviewTools,{SavedCommandEvidence} from './command-review-tools';
@@ -8,7 +9,7 @@ import { formatEmployeeName } from "./employee-names";
 import styles from "./incident-command-board.module.css";
 import { canDraftCommand, commandDraftKey, commandDraftReview, commandDraftSummary, commandSaveConfirmed, parseCommandDraft, type CommandDraft } from "./incident-command-recovery";
 import { savedTimeLabel } from "./workflow-status";
-import { changeCommandEditor, commandEditorDirty, reconcileCommandEditors, reviewCommandEditor, type CommandEditors } from "./incident-command-editors";
+import { changeCommandEditor, commandEditorDirty, reconcileCommandEditors, reviewCommandEditor, type CommandEditors, type RehabSector } from "./incident-command-editors";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import {
   commandPositions,
@@ -79,6 +80,7 @@ type AssignmentDraft = {
   floor: string;
   side: IncidentCommandState["units"][string]["side"];
   crewStrength: number | null;
+  crewNames: string;
 };
 type BuildingSide = Exclude<AssignmentDraft["side"], "">;
 type HazardStatusDraft = {
@@ -127,7 +129,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const [hazardEditorOpen, setHazardEditorOpen] = useState(false);
   const [hazardDraft, setHazardDraft] = useState<{ label: string; floor: string; side: TacticalHazard["side"] }>({ label: "", floor: "Level unknown", side: "" });
   const [hazardStatusDraft, setHazardStatusDraft] = useState<HazardStatusDraft | null>(null);
-  const [searchExpanded, setSearchExpanded] = useState(false);
+  const [zoom, setZoom] = useState<{scope:string;name:string} | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const editorScope = data?.incident ? `${data.draftScope}:${data.incident.incidentId}` : "";
   const editors = reconcileCommandEditors(editorState, editorScope, data?.state ?? emptyIncidentCommandState());
@@ -146,7 +148,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     const latest = reconcileCommandEditors(current, editorScope, data?.state ?? emptyIncidentCommandState());
     return { ...latest, rit: changeCommandEditor(latest.rit, typeof update === "function" ? update(latest.rit.draft) : update) };
   });
-  const setRehabDraft = (update: SetStateAction<IncidentCommandState["rehab"]>) => setEditorState((current) => {
+  const setRehabDraft = (update: SetStateAction<RehabSector>) => setEditorState((current) => {
     const latest = reconcileCommandEditors(current, editorScope, data?.state ?? emptyIncidentCommandState());
     return { ...latest, rehab: changeCommandEditor(latest.rehab, typeof update === "function" ? update(latest.rehab.draft) : update) };
   });
@@ -337,7 +339,10 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const retainedLevels = levels.filter((level) => level === "Basement" ? state?.building.basement !== "present" : level === "Level unknown" ? Boolean(state?.building.floorCount || data?.preplan?.floorCount) : Number(/^Floor (\d+)$/.exec(level)?.[1]) > floorCount);
   const commandDisabled = !data?.canManage || saving || Boolean(draft) || Boolean(state?.closeout.endedAt);
   const criticalDisabled = commandDisabled || !online || !readHealthy;
-  const onSceneUnits = [...new Set([...(data?.cadUnits ?? []), ...(state?.manualUnits ?? [])])];
+  const incidentUnits = [...new Set([...(data?.cadUnits ?? []), ...(state?.manualUnits ?? [])])];
+  const onSceneUnits = incidentUnits.filter(id => state?.units[id]?.status !== "Released");
+  const releasedUnits = incidentUnits.filter(id => state?.units[id]?.status === "Released");
+  const returningUnit = releasedUnits.find(id => id.toUpperCase() === manualUnitDraft.trim().replace(/\s+/g, " ").toUpperCase());
   const selectedUnit = selection.scope === editorScope && onSceneUnits.includes(selection.unitId) && data?.canManage ? selection.unitId : "";
   const setSelectedUnit = (unitId: string) => setSelection({ scope: editorScope, unitId });
   const toggleUnit = (unitId: string) => {
@@ -372,7 +377,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     if (!unitId) return setNotice("Enter a unit name or identifier.");
     setManualUnitDraft("");
     setShowManualUnitEntry(false);
-    void mutate({ action: "add-manual-unit", unitId });
+    void mutate(returningUnit ? { action: "return-unit", unitId: returningUnit } : { action: "add-manual-unit", unitId });
   };
   const unitsAtLevel = (level: string) => Object.entries(state?.units ?? {}).filter(([unitId, unit]) => onSceneUnits.includes(unitId) && unit.floor === level);
   const roofHazards = state?.hazards.filter(hazard => hazard.floor === "Roof" && !hazard.side) ?? [];
@@ -396,12 +401,16 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       floor: placement.floor ?? current.floor,
       side: placement.side ?? current.side,
       crewStrength: current.crewStrength,
+      crewNames: current.crewNames ?? "",
     });
   };
-  const writeIn = assignmentDraft?.assignment === "write-in" ? validateWriteInAssignment(assignmentDraft.customAssignment) : null;
+  const releasing = assignmentDraft?.status === "Released";
+  const writeIn = !releasing && assignmentDraft?.assignment === "write-in" ? validateWriteInAssignment(assignmentDraft.customAssignment) : null;
   const assignmentIssue = !assignmentDraft ? "" :
     assignmentDraft.scope !== editorScope || assignmentDraft.revision !== state?.revision || !onSceneUnits.includes(assignmentDraft.unitId)
       ? "The board changed. Close this window and review the current assignment before trying again."
+      : releasing ? "" : assignmentDraft.assignment === "Rehab" && assignmentDraft.unitId === state?.rehab.providerUnitId
+        ? "Replace or clear the crew running Rehab before sending it to rest."
       : assignmentDraft.assignment === "Rehab" && (assignmentDraft.floor || assignmentDraft.side || assignmentDraft.status !== "Rehab")
         ? "Choose a new assignment to move this unit out of Rehab."
         : assignmentDraft.assignment !== "Rehab" && assignmentDraft.status === "Rehab"
@@ -416,7 +425,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     if (!assignmentDraft || commandDisabled || assignmentIssue || writeIn?.error) return;
     const { unitId, assignment, status, floor, side, crewStrength } = assignmentDraft;
     closeAssignment();
-    void mutate({ action: "assign-unit", unitId, assignment, status, floor, side, crewStrength, customAssignment: writeIn?.label });
+    void mutate(status === "Released"
+      ? { action: "assign-unit", unitId, assignment, status }
+      : { action: "assign-unit", unitId, assignment, status, floor, side, crewStrength, crewNames: assignmentDraft.crewNames.trim(), customAssignment: writeIn?.label });
   };
   const placeUnitOutside = (unitId: string, side: BuildingSide) => {
     if (commandDisabled) return;
@@ -511,6 +522,62 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     }
   };
 
+  // Enlarge the existing controls in place. Re-mounting a second copy would
+  // lose in-progress edits and duplicate control IDs.
+  const canExpand = !!state && !state.closeout.endedAt && !state.mayday.active && !recoveryPanel && !reviewRadio && !editorConflict && online && readHealthy;
+  const panel = canExpand && zoom?.scope === editorScope ? zoom.name : "";
+  const searchExpanded = panel === "Search Progress";
+  useLayoutEffect(() => {
+    if (!panel) return;
+    const root = boardRef.current?.querySelector<HTMLElement>("[data-large-panel]");
+    if (!root) return;
+    const control = root.querySelector<HTMLButtonElement>("[data-panel-toggle]");
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    control?.focus({preventScroll:true});
+    const keys = (event: KeyboardEvent) => {
+      if (boardRef.current?.querySelector(".icb-editor-backdrop, [role=alertdialog]") || event.defaultPrevented) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setZoom(null);
+      }
+      if (event.key === "Tab") {
+        const items = [...root.querySelectorAll<HTMLElement>("button:enabled, input:enabled, select:enabled, textarea:enabled, [tabindex='0']")].filter(item=>item.getClientRects().length);
+        const first=items[0], last=items.at(-1);
+        if (!root.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown",keys);
+    return () => {
+      document.removeEventListener("keydown",keys);
+      document.body.style.overflow=overflow;
+      control?.focus({preventScroll:true});
+    };
+  },[panel]);
+
+  const panelProps = (name:string) => panel === name
+    ? {"data-large-panel":true,role:"dialog","aria-modal":true,"aria-label":name} as const
+    : {inert:Boolean(panel)};
+  function togglePanel(name:string) {
+    if (panel === name) return setZoom(null);
+    if (name === "Assignment Status") setAssignmentsExpanded(true);
+    if (name === "Units on Scene") setUnitsExpanded(true);
+    if (name === "Rehab Sector") setRehabExpanded(true);
+    if (name === "RIT Team") setRitExpanded(true);
+    setZoom({scope:editorScope,name});
+  }
+  function panelButton(name:string) {
+    const large = panel === name;
+    const label = (large ? "Minimize " : "Expand ") + name;
+    return <button type="button" className={styles.panelButton} data-panel-toggle aria-label={label} disabled={!canExpand} title={canExpand ? label : "Review board alerts before expanding"}
+      aria-expanded={large} onClick={() => togglePanel(name)}>
+      {large ? <><Minimize2 size={18} aria-hidden/> Minimize</> : <Maximize2 size={18} aria-hidden/>}
+    </button>;
+  }
+
   if (loading && !data) return <section ref={boardRef} className="icb-page"><div className="icb-empty"><strong>Loading Command Board…</strong><span>Checking the active incident and command record.</span></div></section>;
   if (!data?.incident || !state) return <section ref={boardRef} className={`icb-page icb-reference${embedded ? ` ${styles.portalBoard}` : ""} icb-idle${recoveryPanel ? ` ${styles.recoveryBoard}` : ""}`}>
     <header className="icb-reference-header">
@@ -586,7 +653,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       <section className={`icb-quick-editor ${styles.assignmentEditor}`} role="dialog" aria-modal="true" aria-labelledby="icb-assignment-title">
         <header><div><small>UNIT ASSIGNMENT</small><strong id="icb-assignment-title">{assignmentDraft.unitId}</strong></div><button type="button" onClick={closeAssignment} aria-label="Close assignment editor">×</button></header>
         <div className="icb-quick-editor-grid">
-          <label><span>Assignment</span><select value={assignmentDraft.assignment} onChange={(event) => {
+          <label><span>Assignment</span><select disabled={releasing} value={assignmentDraft.assignment} onChange={(event) => {
             const assignment = event.target.value as AssignmentChoice;
             setAssignmentDraft(current => !current ? current : assignment === "Rehab"
               ? { ...current, assignment, status: "Rehab", floor: "", side: "" }
@@ -594,13 +661,14 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           }}>{tacticalAssignments.map((assignment) => <option key={assignment}>{assignment}</option>)}<option value="write-in">Write in</option></select></label>
           {writeIn && <label className={styles.writeInAssignment}><span id="icb-write-in-label">Write-in assignment</span><input aria-labelledby="icb-write-in-label" value={assignmentDraft.customAssignment} maxLength={writeInAssignmentLimit} required aria-describedby={writeIn.error ? "icb-write-in-help" : undefined} onChange={event => setAssignmentDraft(current => current ? { ...current, customAssignment: event.target.value } : current)} />{writeIn.error && <small className={styles.editorHint} id="icb-write-in-help">{writeIn.error}</small>}</label>}
           <label><span>Status</span><select value={assignmentDraft.status} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, status: event.target.value as AssignmentDraft["status"] } : current)}>{["Responding", "Staged", "On scene", "Rehab", "Released"].map((status) => <option key={status}>{status}</option>)}</select></label>
-          <label><span>Level</span><select value={assignmentDraft.floor} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, floor: event.target.value } : current)}><option value="">Outside / no level</option>{levels.map((level) => <option key={level}>{level}</option>)}</select></label>
-          <label><span>Side</span><select value={assignmentDraft.side} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, side: event.target.value as AssignmentDraft["side"] } : current)}><option value="">Inside / no side</option>{["A", "B", "C", "D"].map((side) => <option key={side}>{side}</option>)}</select></label>
-          <label><span>Crew count</span><input type="number" inputMode="numeric" min="1" max="20" value={assignmentDraft.crewStrength ?? ""} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, crewStrength: event.target.value ? Number(event.target.value) : null } : current)} placeholder="Not reported" /></label>
+          <label><span>Level</span><select disabled={releasing} value={assignmentDraft.floor} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, floor: event.target.value } : current)}><option value="">Outside / no level</option>{levels.map((level) => <option key={level}>{level}</option>)}</select></label>
+          <label><span>Side</span><select disabled={releasing} value={assignmentDraft.side} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, side: event.target.value as AssignmentDraft["side"] } : current)}><option value="">Inside / no side</option>{["A", "B", "C", "D"].map((side) => <option key={side}>{side}</option>)}</select></label>
+          <label><span>Crew count</span><input disabled={releasing} type="number" inputMode="numeric" min="1" max="20" value={assignmentDraft.crewStrength ?? ""} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, crewStrength: event.target.value ? Number(event.target.value) : null } : current)} placeholder="Not reported" /></label>
+          <label><span>Crew names (optional)</span><input disabled={releasing} type="text" maxLength={500} autoComplete="off" placeholder="Names, separated by commas" value={assignmentDraft.crewNames} onChange={event => setAssignmentDraft(current => current ? { ...current, crewNames: event.target.value } : current)} /></label>
         </div>
         {assignmentIssue && <p role="alert" className={styles.editorHint}>{assignmentIssue}</p>}
-        <p>{assignmentIssue ? "" : assignmentDraft.assignment === "Primary Search" ? "Saving starts the primary search for this level if it has not started." : assignmentDraft.assignment === "Rehab" ? "Saving moves the unit into Rehab automatically." : "Review the assignment and location, then save."}</p>
-        <footer><button type="button" onClick={closeAssignment}>Cancel</button><button type="button" className="primary" disabled={commandDisabled || Boolean(assignmentIssue || writeIn?.error)} onClick={saveAssignment}>Save Assignment</button></footer>
+        <p>{assignmentIssue ? "" : releasing ? `Release ${assignmentDraft.unitId} from the active board and clear its roles and PAR confirmation. History stays available. Return the unit through Add Unit.` : assignmentDraft.assignment === "Primary Search" ? "Saving starts the primary search for this level if it has not started." : assignmentDraft.assignment === "Rehab" ? "Saving moves the unit into Rehab automatically." : "Review the assignment and location, then save."}</p>
+        <footer><button type="button" onClick={closeAssignment}>Cancel</button><button type="button" className="primary" disabled={commandDisabled || Boolean(assignmentIssue || writeIn?.error)} onClick={saveAssignment}>{releasing ? "Release Unit" : "Save Assignment"}</button></footer>
       </section>
     </div>}
 
@@ -680,28 +748,34 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
         <button disabled={commandDisabled} onClick={() => setEditorState({ ...editors, rit: reviewCommandEditor(editors.rit, false) })}>Use saved RIT</button><button disabled={commandDisabled} onClick={() => setEditorState({ ...editors, rit: reviewCommandEditor(editors.rit, true) })}>Keep my RIT draft</button>
       </div>}
       {editors.rehab.conflict && <div className={styles.editorReviewRow}>
-        <p><b>Rehab</b> · Saved: {editors.rehab.saved.unitIds.join(", ") || "No units"} · {employeeName(editors.rehab.saved.chiefEmployeeId)} · {editors.rehab.saved.assignmentNote || "No location entered"}. Your draft remains in the Rehab fields.</p>
+        <p><b>Rehab</b> · Saved: {editors.rehab.saved.providerUnitId || "No crew assigned"} · {employeeName(editors.rehab.saved.chiefEmployeeId)} · {editors.rehab.saved.assignmentNote || "No location entered"}. Your draft remains in the Rehab fields.</p>
         <button disabled={commandDisabled} onClick={() => setEditorState({ ...editors, rehab: reviewCommandEditor(editors.rehab, false) })}>Use saved Rehab</button><button disabled={commandDisabled} onClick={() => setEditorState({ ...editors, rehab: reviewCommandEditor(editors.rehab, true) })}>Keep my Rehab draft</button>
       </div>}
     </section>}
 
     <div className={`icb-reference-grid ${styles.boardGrid}`}>
       <aside className="icb-reference-left">
-        <section className="icb-dark-panel icb-command-positions">
-          <header><span>COMMAND POSITIONS</span><small>{commandPositions.filter((position) => state.positions[position]).length} ROLES</small></header>
+        <section {...panelProps("Command Positions")} className="icb-dark-panel icb-command-positions">
+          <header><span>COMMAND POSITIONS</span><small>{commandPositions.filter((position) => state.positions[position]).length} ROLES</small>{panelButton("Command Positions")}</header>
           <div className="icb-command-grid">
             <datalist id="icb-command-assignees">{onSceneUnits.map((unitId) => <option value={unitId} key={unitId}>On-scene unit</option>)}</datalist>
             {commandPositions.map((position, index) => <label className={index === 0 ? "primary" : ""} key={`${position}:${state.positions[position]}`}><span>{position.toUpperCase()}</span><input list="icb-command-assignees" disabled={commandDisabled} defaultValue={commandAssigneeLabel(state.positions[position])} placeholder="Name / unit" onBlur={(event) => saveCommandPosition(position, event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>)}
           </div>
         </section>
 
-        <section className={`icb-dark-panel icb-onscene${unitsExpanded ? "" : " collapsed"}`}>
-          <header><button type="button" className="icb-panel-toggle" aria-expanded={unitsExpanded} onClick={() => setUnitsExpanded((current) => !current)}><span>UNITS ON SCENE</span><b>{unitsExpanded ? "−" : "+"}</b></button><div className="icb-onscene-heading-actions"><small>{onSceneUnits.length} {onSceneUnits.length === 1 ? "UNIT" : "UNITS"}</small><button type="button" disabled={commandDisabled} aria-expanded={showManualUnitEntry} onClick={() => { setUnitsExpanded(true); setShowManualUnitEntry((current) => !current); }}>+ ADD UNIT</button></div></header>
+        <section {...panelProps("Units on Scene")} className={`icb-dark-panel icb-onscene${unitsExpanded ? "" : " collapsed"}`}>
+          <header><button type="button" className="icb-panel-toggle" aria-expanded={unitsExpanded} onClick={() => panel ? setZoom(null) : setUnitsExpanded((current) => !current)}><span>UNITS ON SCENE</span><b>{unitsExpanded ? "−" : "+"}</b></button><div className="icb-onscene-heading-actions"><small>{onSceneUnits.length} {onSceneUnits.length === 1 ? "UNIT" : "UNITS"}</small><button type="button" disabled={commandDisabled} aria-expanded={showManualUnitEntry} onClick={() => { setUnitsExpanded(true); setShowManualUnitEntry((current) => !current); }}>+ ADD UNIT</button></div>{panelButton("Units on Scene")}</header>
           {unitsExpanded && <>
           {showManualUnitEntry && <form className="icb-add-unit-form" onSubmit={(event) => { event.preventDefault(); addManualUnit(); }}>
             <input autoFocus aria-label="Unit name or identifier" disabled={commandDisabled} maxLength={32} value={manualUnitDraft} onChange={(event) => setManualUnitDraft(event.target.value)} placeholder="Type unit, e.g. BC 1" />
-            <button type="submit" disabled={commandDisabled || !manualUnitDraft.trim()}>ADD</button>
+            <button type="submit" disabled={commandDisabled || !manualUnitDraft.trim()}>{returningUnit ? "RETURN" : "ADD"}</button>
             <button type="button" disabled={commandDisabled} onClick={() => { setManualUnitDraft(""); setShowManualUnitEntry(false); }}>CANCEL</button>
+            {releasedUnits.length > 0 && <label className={styles.returnUnit}>Return a released unit to Staging
+              <select disabled={commandDisabled || Boolean(manualUnitDraft && !returningUnit)} value={returningUnit || ""} onChange={event => setManualUnitDraft(event.target.value)}>
+                <option value="">Select released unit</option>
+                {releasedUnits.map(id => <option key={id}>{id}</option>)}
+              </select>
+            </label>}
           </form>}
           <div className="icb-unit-cards">{onSceneUnits.map((unitId, index) => {
             const unit = state.units[unitId];
@@ -709,19 +783,23 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             return <button key={unitId} draggable={draggable} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} title={draggable ? "Tap to select, or drag to a floor, side or Rehab" : undefined} style={{ "--unit-color": ["#d9932f", "#32a975", "#28a9d1"][index % 3] } as CSSProperties} className={selectedUnit === unitId ? "selected" : ""} onDragStart={(event) => startUnitDrag(event, unitId)} onClick={() => toggleUnit(unitId)}><strong>{unitId}</strong><span>{unit?.status || "Responding"}</span><i /></button>;
           })}</div>
           <div className="icb-stage-strip">
-            <span>{selectedUnit ? `${selectedUnit} selected. Tap a floor, side or Rehab.` : "Tap a unit to place it, or drag it to the building."}</span>
+            <span>{panel === "Units on Scene"
+              ? selectedUnit ? `${selectedUnit} selected. Minimize to place on the board.` : "Tap a unit, then minimize to place it."
+              : selectedUnit ? `${selectedUnit} selected. Tap a floor, side or Rehab.` : "Tap a unit to place it, or drag it to the building."}</span>
             {stagedUnits.map((unitId) => <button type="button" key={unitId} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} onClick={() => toggleUnit(unitId)} draggable={!commandDisabled} onDragStart={(event) => startUnitDrag(event, unitId)}>{unitId}</button>)}
           </div>
           </>}
         </section>
 
-        <section className={`icb-dark-panel icb-assignment-panel${assignmentsExpanded ? "" : " collapsed"}`}>
-          <header><button type="button" className="icb-panel-toggle" aria-expanded={assignmentsExpanded} onClick={() => setAssignmentsExpanded((current) => !current)}><span>ASSIGNMENT STATUS</span><b>{assignmentsExpanded ? "−" : "+"}</b></button><small>{onSceneUnits.length} {onSceneUnits.length === 1 ? "UNIT" : "UNITS"}</small></header>
+        <section {...panelProps("Assignment Status")} className={`icb-dark-panel icb-assignment-panel${assignmentsExpanded ? "" : " collapsed"}`}>
+          <header><button type="button" className="icb-panel-toggle" aria-expanded={assignmentsExpanded} onClick={() => panel ? setZoom(null) : setAssignmentsExpanded((current) => !current)}><span>ASSIGNMENT STATUS</span><b>{assignmentsExpanded ? "−" : "+"}</b></button><small>{onSceneUnits.length} {onSceneUnits.length === 1 ? "UNIT" : "UNITS"}</small>{panelButton("Assignment Status")}</header>
           {assignmentsExpanded && <div className="icb-assignment-list">{onSceneUnits.map((unitId) => {
             const unit = state.units[unitId];
             const confirmed = state.par.confirmations[unitId];
             return <article key={unitId} className={selectedUnit === unitId ? "selected" : ""} onClick={() => toggleUnit(unitId)}>
-              <div><strong>{unitId}</strong><small>{unit ? `${unit.floor || (unit.side ? "Outside" : "No level")} · ${unit.side ? `Side ${unit.side}` : "No side"}` : "Not assigned"}</small></div>
+              <div><strong>{unitId}</strong><small>{unit ? `${unit.floor || (unit.side ? "Outside" : "No level")} · ${unit.side ? `Side ${unit.side}` : "No side"}` : "Not assigned"}</small>
+                {unit?.crewNames && <small className={styles.crewNames}>{unit.crewNames}</small>}
+              </div>
               <button type="button" className="icb-edit-assignment" disabled={commandDisabled} onClick={(event) => { event.stopPropagation(); openAssignmentEditor(unitId); }}>{unit?.assignment || "Assign unit"}</button>
               <button className={confirmed ? "confirmed" : ""} disabled={criticalDisabled || Boolean(confirmed)} onClick={(event) => { event.stopPropagation(); void mutate({ action: "confirm-par-unit", unitId }); }}>{confirmed ? "PAR ✓" : "PAR"}</button>
             </article>;
@@ -730,13 +808,13 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       </aside>
 
       <main className="icb-reference-center">
-        <section className="icb-dark-panel icb-building-panel">
+        <section {...panelProps("Building Profile")} className="icb-dark-panel icb-building-panel">
           <header className="icb-building-heading">
             <div><span>TACTICAL WORKSHEET</span><h2>BUILDING PROFILE</h2></div>
             <div className="icb-building-settings">
               <label><span>BUILDING HEIGHT</span><select disabled={commandDisabled} value={floorCount} onChange={(event) => void mutate({ action: "set-building", floorCount: Number(event.target.value), basement: state.building.basement })}>{Array.from({ length: 20 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} {count === 1 ? "Floor" : "Floors"}</option>)}</select></label>
               <label className="icb-basement"><input type="checkbox" disabled={commandDisabled} checked={state.building.basement === "present"} onChange={(event) => void mutate({ action: "set-building", floorCount, basement: event.target.checked ? "present" : "none" })} /><span>BASEMENT</span></label>
-              <button type="button" className="icb-add-hazard" disabled={commandDisabled} onClick={() => { setHazardDraft({ label: "", floor: activeLevel, side: "" }); setHazardEditorOpen(true); }}>+ HAZARD</button>
+              <button type="button" className="icb-add-hazard" disabled={commandDisabled} onClick={() => { setHazardDraft({ label: "", floor: activeLevel, side: "" }); setHazardEditorOpen(true); }}>+ HAZARD</button>{panelButton("Building Profile")}
             </div>
           </header>
 
@@ -782,28 +860,41 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             {outsideSide("D")}
             {outsideSide("A")}
           </div>
-          <div className="icb-building-instruction"><span>SELECTED TACTICAL LEVEL</span><strong>{activeLevel}</strong></div>
         </section>
 
         <div className="icb-lower-center">
-          <section className={`icb-dark-panel icb-rehab-sector ${styles.centerDisclosure}`} onDragOver={(event) => { if (!commandDisabled) event.preventDefault(); }} onDrop={dropUnitInRehab}>
+          <section {...panelProps("Rehab Sector")} className={`icb-dark-panel icb-rehab-sector ${styles.centerDisclosure}`}>
             <header>
-              <button type="button" className="icb-panel-toggle" aria-expanded={rehabExpanded} aria-controls="icb-rehab-fields" onClick={() => setRehabExpanded(current => !current)}><span>REHAB SECTOR</span><b aria-hidden="true">{rehabExpanded ? "−" : "+"}</b></button>
-              <small>{!rehabExpanded && rehabDirty ? "Unsaved edits" : `${rehabDraft.unitIds.length} UNITS`}</small>
+              <button type="button" className="icb-panel-toggle" aria-expanded={rehabExpanded} aria-controls="icb-rehab-fields" onClick={() => panel ? setZoom(null) : setRehabExpanded(current => !current)}><span>REHAB SECTOR</span><b aria-hidden="true">{rehabExpanded ? "−" : "+"}</b></button>
+              <small>{!rehabExpanded && rehabDirty ? "Unsaved edits" : state.rehab.providerUnitId || "Not assigned"}</small>{panelButton("Rehab Sector")}
             </header>
             <div id="icb-rehab-fields" className="icb-rehab-fields" hidden={!rehabExpanded}>
-              <label><span>REHAB CREW / AMBULANCE</span><div className="icb-rehab-units">{onSceneUnits.map((unitId) => <button type="button" key={unitId} className={rehabDraft.unitIds.includes(unitId) ? "active" : ""} disabled={!data.canManage} onClick={() => setRehabDraft((current) => ({ ...current, unitIds: current.unitIds.includes(unitId) ? current.unitIds.filter((unit) => unit !== unitId) : [...current.unitIds, unitId] }))}>{unitId}</button>)}</div></label>
+              <label><span>REHAB CREW / AMBULANCE</span>
+                <select disabled={commandDisabled} value={rehabDraft.providerUnitId} onChange={event => setRehabDraft({...rehabDraft, providerUnitId:event.target.value})}>
+                  <option value="">Not assigned</option>
+                  {rehabDraft.providerUnitId && !onSceneUnits.includes(rehabDraft.providerUnitId) && <option disabled value={rehabDraft.providerUnitId}>{rehabDraft.providerUnitId} · unavailable</option>}
+                  {onSceneUnits.map(id => {
+                    const resting = state.rehab.unitIds.includes(id) || state.units[id]?.status === "Rehab";
+                    return <option key={id} value={id} disabled={resting}>{id}{resting ? " · resting" : ""}</option>;
+                  })}
+                </select>
+              </label>
               <label><span>REHAB CHIEF</span><datalist id="icb-rehab-chief-suggestions">{data.personnel.map((person) => <option key={person.id} value={formatEmployeeName(person.name)}>{person.rank}</option>)}</datalist><input list="icb-rehab-chief-suggestions" disabled={!data.canManage} maxLength={80} value={commandAssigneeLabel(rehabDraft.chiefEmployeeId)} onChange={(event) => setRehabDraft((current) => ({ ...current, chiefEmployeeId: encodeChiefAssignee(event.target.value) }))} placeholder="Name or unit" /></label>
               <label className="icb-rehab-note"><span>REHAB ASSIGNMENT / LOCATION</span><input disabled={!data.canManage} maxLength={120} value={rehabDraft.assignmentNote} onChange={(event) => setRehabDraft((current) => ({ ...current, assignmentNote: event.target.value }))} placeholder="Type assignment or rehab location" /></label>
               {rehabDirty && <p className={styles.editorHint} role="status">{editors.rehab.conflict ? "Saved Rehab changed. Review the comparison above before saving." : "Unsaved Rehab changes"}</p>}
-              <button disabled={commandDisabled || editors.rehab.conflict} onClick={() => void mutate({ action: "set-rehab", ...rehabDraft })}>SAVE REHAB</button>
+              <p className={styles.sectorHelp}>Choose the unit running Rehab. Use Units in Rehab for crews resting here.</p>
+              <button disabled={commandDisabled || editors.rehab.conflict || Boolean(rehabDraft.providerUnitId && (!onSceneUnits.includes(rehabDraft.providerUnitId) || state.rehab.unitIds.includes(rehabDraft.providerUnitId)))} onClick={() => {
+                const sector = { ...rehabDraft, assignmentNote: rehabDraft.assignmentNote.trim().replace(/\s+/g, " ") };
+                setRehabDraft(sector);
+                void mutate({ action: "set-rehab-sector", ...sector });
+              }}>SAVE REHAB</button>
             </div>
           </section>
 
-          <section className={`icb-dark-panel icb-rit-team ${styles.centerDisclosure}`}>
+          <section {...panelProps("RIT Team")} className={`icb-dark-panel icb-rit-team ${styles.centerDisclosure}`}>
             <header>
-              <button type="button" className="icb-panel-toggle" aria-expanded={ritExpanded} aria-controls="icb-rit-fields" onClick={() => setRitExpanded(current => !current)}><span>RIT TEAM</span><b aria-hidden="true">{ritExpanded ? "−" : "+"}</b></button>
-              <small className={state.rit.readiness === "ready" ? "ready" : ""}>{!ritExpanded && ritDirty ? "Unsaved edits" : sentence(state.rit.readiness)}</small>
+              <button type="button" className="icb-panel-toggle" aria-expanded={ritExpanded} aria-controls="icb-rit-fields" onClick={() => panel ? setZoom(null) : setRitExpanded(current => !current)}><span>RIT TEAM</span><b aria-hidden="true">{ritExpanded ? "−" : "+"}</b></button>
+              <small className={state.rit.readiness === "ready" ? "ready" : ""}>{!ritExpanded && ritDirty ? "Unsaved edits" : sentence(state.rit.readiness)}</small>{panelButton("RIT Team")}
             </header>
             <div id="icb-rit-fields" className="icb-rit-fields" hidden={!ritExpanded}>
               <label><span>RIT CHIEF</span><select disabled={!data.canManage} value={ritDraft.chiefEmployeeId} onChange={(event) => setRitDraft((current) => ({ ...current, chiefEmployeeId: event.target.value }))}><option value="">Assign chief</option>{data.personnel.map((person) => <option key={person.id} value={person.id}>{formatEmployeeName(person.name)}</option>)}</select></label>
@@ -818,8 +909,8 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       </main>
 
       <aside className="icb-reference-right">
-        <section className={`icb-dark-panel icb-search-panel ${styles.searchPanel}${searchExpanded ? ` ${styles.expanded}` : ""}`}>
-          <header><button type="button" className={styles.searchToggle} aria-expanded={searchExpanded} title={searchExpanded ? "Return Search Progress to the board" : "Expand Search Progress"} onClick={() => setSearchExpanded((current) => !current)}><span>SEARCH PROGRESS</span><small>{searchExpanded ? "RESTORE BOARD ↙" : "EXPAND ↗"}</small></button></header>
+        <section {...panelProps("Search Progress")} className={`icb-dark-panel icb-search-panel ${styles.searchPanel}${searchExpanded ? ` ${styles.expanded}` : ""}`}>
+          <header><button type="button" className={styles.searchToggle} disabled={!canExpand} data-panel-toggle aria-label={searchExpanded ? "Minimize Search Progress" : "Expand Search Progress"} aria-expanded={searchExpanded} title={searchExpanded ? "Return Search Progress to the board" : "Expand Search Progress"} onClick={() => togglePanel("Search Progress")}><span>SEARCH PROGRESS</span><small>{searchExpanded ? "MINIMIZE ↙" : "EXPAND ↗"}</small></button></header>
           <div className="icb-search-head"><span>LEVEL</span>{searchPhases.map((phase) => <span key={phase}>{phase.toUpperCase()}</span>)}</div>
           <div className="icb-search-grid">{levels.map((level) => <div className="icb-search-row" key={level}><strong>{level}</strong>{searchPhases.map((phase) => {
             const status = searchStatus(level, phase);
@@ -828,14 +919,14 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           <div className="icb-search-key"><span><i className="active" /> ACTIVE</span><span><i className="clear" /> CLEAR</span></div>
         </section>
 
-        <section className="icb-dark-panel icb-rehab-list" onDragOver={(event) => { if (!commandDisabled) event.preventDefault(); }} onDrop={dropUnitInRehab}>
-          <header><span>UNITS IN REHAB</span><small>{state.rehab.unitIds.length}</small></header>
+        <section {...panelProps("Units in Rehab")} className="icb-dark-panel icb-rehab-list" onDragOver={(event) => { if (!commandDisabled) event.preventDefault(); }} onDrop={dropUnitInRehab}>
+          <header><span>UNITS IN REHAB</span><small>{state.rehab.unitIds.length}</small>{panelButton("Units in Rehab")}</header>
           <div>{selectedUnit && <button className={styles.rehabAction} type="button" disabled={commandDisabled} onClick={() => placeInRehab(selectedUnit)}>Move {selectedUnit} to Rehab</button>}
           {state.rehab.unitIds.length ? state.rehab.unitIds.map((unitId) => <article key={unitId}><button type="button" className={styles.rehabAction} disabled={commandDisabled || !onSceneUnits.includes(unitId)} onClick={() => openAssignmentEditor(unitId)}>{unitId}</button><span>{state.rehab.assignmentNote || employeeName(state.rehab.chiefEmployeeId)}</span></article>) : <p>{data.canManage ? "Select a unit and tap Rehab, or drag it here." : "No units in Rehab"}</p>}</div>
         </section>
 
-        <section className="icb-dark-panel icb-utilities">
-          <header><span>UTILITIES &amp; SUPPORT</span><small>RESOURCE STATUS</small></header>
+        <section {...panelProps("Utilities & Support")} className="icb-dark-panel icb-utilities">
+          <header><span>UTILITIES &amp; SUPPORT</span><small>RESOURCE STATUS</small>{panelButton("Utilities & Support")}</header>
           <small className={styles.resourceHint}>Select a status to record it.</small>
           {supportResources.map(resource => <label key={resource} className={styles.resource}>
             <strong>{resource}</strong>

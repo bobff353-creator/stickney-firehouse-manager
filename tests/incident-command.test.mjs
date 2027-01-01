@@ -209,3 +209,81 @@ test("Roof is a hazard location independent of floor count, assignments and sear
   assert.equal(update.state.hazards[0].floor, "Roof");
   assert.match(update.summary, /on the roof/);
 });
+
+test("Released removes active duties and PAR and preserves incident history until an explicit return", async () => {
+  const {emptyIncidentCommandState, reduceIncidentCommandState, tacticalLevels, normalizeIncidentCommandState}=await loadCommandModule();
+  const ctx=context();
+  const move=(state,mutation)=>reduceIncidentCommandState(state,mutation,ctx);
+  const id="E1201";
+  const active=emptyIncidentCommandState();
+  active.positions.Safety="unit:E1201";
+  active.positions.Operations="manual:Other";
+  active.rit={unitId:id,chiefEmployeeId:"employee-1",readiness:"ready"};
+  active.par.confirmations[id]={confirmedBy:"Test",confirmedAt:ctx.now};
+  active.rehab.unitIds=[id];
+  active.units[id]={status:"Rehab",assignment:"Rehab",floor:"",side:"",crewStrength:3};
+  const result=move(active,{action:"assign-unit",unitId:id,status:"Released",assignment:"Rehab"});
+  assert.match(result.summary,/E1201 released/);
+  assert.equal(active.units[id].status,"Rehab");
+  const released=normalizeIncidentCommandState(JSON.parse(JSON.stringify(result.state)));
+  assert.equal(released.units[id].status,"Released");
+  assert.equal(released.rit.readiness,"not_reported");
+  assert.equal(released.rit.unitId,"");
+  assert.equal(released.positions.Safety,"");
+  assert.equal(released.positions.Operations,"manual:Other");
+  assert.deepEqual(released.rehab.unitIds,[]);
+  assert.deepEqual(released.par.confirmations,{});
+  for(const mutation of [
+    {action:"confirm-par-unit",unitId:id},
+    {action:"set-rit",unitId:id,chiefEmployeeId:"",readiness:"ready"},
+    {action:"set-rehab",unitIds:[id],chiefEmployeeId:""},
+    {action:"assign-position",position:"Safety",assignee:"unit:"+id},
+    {action:"assign-unit",unitId:id,assignment:"Staging",status:"On scene"}
+  ])assert.throws(()=>move(released,mutation),/incident or manually added unit/);
+  const back=move(released,{action:"return-unit",unitId:id});
+  assert.deepEqual(back.state.units[id],{status:"On scene",assignment:"Staging",floor:"",side:"",crewStrength:null});
+  assert.throws(()=>move(back.state,{action:"return-unit",unitId:id}),/released unit/);
+  const old=structuredClone(active);
+  old.units[id].status="Released";
+  old.units[id].floor="Floor 2";
+  assert.deepEqual(tacticalLevels(old),["Level unknown"]);
+  assert.equal(normalizeIncidentCommandState(old).rit.unitId,"");
+  assert.equal(old.rit.unitId,id);
+  const primary=move(back.state,{action:"assign-unit",unitId:id,assignment:"Primary Search",floor:"Floor 2",status:"Released"});
+  assert.deepEqual(primary.state.searches,{});
+});
+
+test("crew names stay optional, preserve partial lists through moves, and clear independently of headcount", async () => {
+  const {emptyIncidentCommandState,reduceIncidentCommandState}=await loadCommandModule();
+  const assign=(s,options)=>reduceIncidentCommandState(s,{action:"assign-unit", unitId:"E1201",assignment:"Staging",...options},context()).state;
+  const saved=assign(emptyIncidentCommandState(),{crewStrength:3,crewNames:" Test One, Test Two "});
+  assert.equal(saved.units.E1201.crewStrength,3);
+  const moved=assign(saved,{floor:"Floor 2",assignment:"Fire Attack"});
+  assert.equal(moved.units.E1201.crewNames,"Test One, Test Two");
+  assert.throws(()=>assign(moved,{crewNames:"x".repeat(501)}),/500/);
+  const cleared=assign(moved,{crewNames:" "});
+  assert.equal(cleared.units.E1201.crewNames,undefined);
+  assert.equal(cleared.units.E1201.crewStrength,3);
+  const noCount=assign(emptyIncidentCommandState(),{crewNames:"Test One"});
+  assert.equal(noCount.units.E1201.crewStrength,null);
+});
+
+test("the unit running Rehab remains separate from resting crews, including older board edits",async()=>{
+  const {reduceIncidentCommandState,emptyIncidentCommandState,normalizeIncidentCommandState}=await loadCommandModule();
+  const change=(s,m)=>reduceIncidentCommandState(s,m,context()).state;
+  const rested=change(emptyIncidentCommandState(),{action:"assign-unit",unitId:"E1201",assignment:"Rehab"});
+  const sector={action:"set-rehab-sector",providerUnitId:"T1204",assignmentNote:"North",chiefEmployeeId:""};
+  const result=normalizeIncidentCommandState(change(rested,sector));
+  assert.deepEqual(result.rehab.unitIds,["E1201"]);
+  assert.equal(result.rehab.providerUnitId,"T1204");
+  assert.deepEqual(result.units,rested.units);
+  assert.throws(()=>change(result,{...sector,providerUnitId:"E1201"}),/resting/);
+  assert.throws(()=>change(result,{...sector,providerUnitId:"not-on-scene"}),/incident or manually/);
+  assert.throws(()=>change(result,{action:"assign-unit",unitId:"T1204",assignment:"Rehab"}),/running Rehab/);
+  assert.throws(()=>change(result,{action:"set-rehab",unitIds:["T1204"],chiefEmployeeId:""}),/running Rehab/);
+  assert.equal(change(result,{action:"set-rehab",unitIds:[],chiefEmployeeId:""}).rehab.providerUnitId,"T1204");
+  const released=change(result,{action:"assign-unit",unitId:"T1204",status:"Released",assignment:"Staging"});
+  assert.equal(released.rehab.providerUnitId,"");
+  assert.deepEqual(released.rehab.unitIds,["E1201"]);
+  assert.throws(()=>change(released,sector),/incident or manually/);
+});

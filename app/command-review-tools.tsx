@@ -23,7 +23,8 @@ export default function CommandReviewTools({ state, incidentId, onRefresh, refre
 }) {
   const [by, setBy] = useWorkspaceViewState<'status' | 'assignment' | 'floor'>('command-view-group', 'assignment');
   const [columns, setColumns] = useWorkspaceViewState('command-view-columns', '');
-  const groups = commandViewGroups(state.units, by, columns.split(',').map(value => value.trim()).filter(Boolean));
+  const activeUnits = Object.fromEntries(Object.entries(state.units).filter(([, unit]) => unit.status !== 'Released'));
+  const groups = commandViewGroups(activeUnits, by, columns.split(',').map(value => value.trim()).filter(Boolean));
 
   return <details className="command-custom-view">
     <summary>Command tools</summary>

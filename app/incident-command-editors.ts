@@ -22,20 +22,24 @@ export function reviewCommandEditor<T>(editor: CommandEditor<T>, keepDraft: bool
   return keepDraft ? { ...editor, baseline: editor.saved, conflict: false } : newCommandEditor(editor.saved);
 }
 
+export type RehabSector = Omit<IncidentCommandState["rehab"], "unitIds">;
 export type CommandEditors = {
   scope: string;
   radio: CommandEditor<string>;
   rit: CommandEditor<IncidentCommandState["rit"]>;
-  rehab: CommandEditor<IncidentCommandState["rehab"]>;
+  rehab: CommandEditor<RehabSector>;
 };
 
 export function reconcileCommandEditors(current: CommandEditors | null, scope: string, state: IncidentCommandState): CommandEditors {
   const existing = current?.scope === scope ? current : null;
+  // Moving a unit into or out of rest must not dirty the sector editor.
+  const { providerUnitId = "", chiefEmployeeId, assignmentNote } = state.rehab;
+  const sector = { providerUnitId, chiefEmployeeId, assignmentNote };
   return {
     scope,
     radio: existing ? reconcileCommandEditor(existing.radio, state.radioChannel) : newCommandEditor(state.radioChannel),
     rit: existing ? reconcileCommandEditor(existing.rit, state.rit) : newCommandEditor(state.rit),
-    rehab: existing ? reconcileCommandEditor(existing.rehab, state.rehab) : newCommandEditor(state.rehab),
+    rehab: existing ? reconcileCommandEditor(existing.rehab, sector) : newCommandEditor(sector),
   };
 }
 
