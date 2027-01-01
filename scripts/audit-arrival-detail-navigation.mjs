@@ -91,6 +91,28 @@ try {
     try {
       await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
       if (!readOnly) {
+      await page.goto(fixture + "?contrast=full&retry&step=5&theme=" + theme);
+      const notes = page.getByPlaceholder("Follow-up needs", { exact: false });
+      const draftButton = page.getByRole("button", { name: "Save draft", exact: true });
+      const reviewButton = page.getByRole("button", { name: "Send for review", exact: true });
+      await notes.fill("Fixture field notes");
+      assert.ok(await reviewButton.isDisabled());
+      await draftButton.click();
+      await page.getByRole("alert").getByText(/Fictional save failed/).waitFor();
+      assert.equal(await notes.inputValue(), "Fixture field notes");
+      await draftButton.click();
+      await page.getByRole("button", { name: "Draft saved", exact: true }).waitFor();
+      assert.equal(await notes.inputValue(), "Fixture field notes");
+      assert.ok(await reviewButton.isDisabled());
+      await checkContrast(page.locator(".editor-footer [data-saved]"), "Saved draft confirmation");
+      await notes.fill("Revised field notes");
+      await draftButton.click();
+      await page.getByRole("button", { name: "Draft saved", exact: true }).waitFor();
+      assert.equal(await page.locator("#fixture-writes").textContent(), "PUT,PUT,PUT");
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("fixture-preplan-edit-navigation")).data.notes), "Revised field notes");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await page.screenshot({ path: `${output}/${width}-${theme}-review-save.png` });
+      console.log(width, theme, "Review screen draft save, failure, retry and edit passed");
       for (const kind of ["full", "details"]) {
         await page.goto(fixture + "?contrast=" + kind + "&step=1&theme=" + theme + "&roof=Legacy%20description");
         const details = page.getByRole("textbox", { name: "Roof details" });

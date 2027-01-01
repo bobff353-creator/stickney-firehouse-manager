@@ -10,7 +10,7 @@ import MaydayEditor, { IncidentNote, ResolveMayday } from "./incident-mayday-det
 import { formatEmployeeName } from "./employee-names";
 import styles from "./incident-command-board.module.css";
 import { canDraftCommand, commandDraftKey, commandDraftReview, commandDraftSummary, commandSaveConfirmed, parseCommandDraft, type CommandDraft } from "./incident-command-recovery";
-import { savedTimeLabel } from "./workflow-status";
+import { parseSavedTime, savedTimeLabel } from "./workflow-status";
 import { changeCommandEditor, commandEditorDirty, reconcileCommandEditors, reviewCommandEditor, type CommandEditors, type RehabSector } from "./incident-command-editors";
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import {
@@ -23,7 +23,7 @@ import {
   tacticalAssignments,
   validateWriteInAssignment,
   writeInAssignmentLimit,
-  assignmentElapsed,
+  assignmentElapsed, withAssignmentStarts,
   freeIncidentUnit,
   tacticalLevels,
   type CommandAction,
@@ -34,6 +34,10 @@ import {
   type AssignmentChoice,
   type TacticalAssignment,
 } from "./incident-command-state";
+
+function historyTime(value: string) {
+  return parseSavedTime(value)?.toLocaleString("en-US", { timeZone: "America/Chicago", timeZoneName: "short" }) ?? "Time unavailable";
+}
 
 type Incident = {
   incidentId: string;
@@ -420,7 +424,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       if (payload.state) {
         setData((current) => current ? {
           ...current,
-          state: payload.state ?? current.state,
+          state: payload.state && current.state && current.incident?.incidentId === entry.incidentId &&
+            current.state.revision === entry.expectedRevision && payload.state.revision === entry.expectedRevision + 1
+            ? withAssignmentStarts(payload.state, current.state) : payload.state ?? current.state,
           events: payload.event ? [payload.event, ...current.events] : current.events,
         } : current);
         setEditorState((current) => reconcileCommandEditors(current, `${entry.scope}:${entry.incidentId}`, payload.state!));
@@ -565,9 +571,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     const unit = state?.units[id];
     if (!unit || unit.status === "Released") return null;
     const elapsed = assignmentElapsed(unit.assignmentStartedAt, assignmentNow);
-    const label = elapsed ? "Time on assignment · " + elapsed.text : "Assignment start not recorded";
+    const label = elapsed ? "Time on assignment · " + elapsed.text : "Assignment start unknown";
     return <span className={styles.assignmentTime} data-review={elapsed?.highlight || undefined}
-      title={label} aria-label={label} role="timer">{elapsed?.text ?? "—"}</span>;
+      data-unknown={!elapsed || undefined} title={label} aria-label={label} role="timer">{elapsed?.text ?? "Start unknown"}</span>;
   };
   const unitsAtLevel = (level: string) => Object.entries(state?.units ?? {}).filter(([unitId, unit]) => onSceneUnits.includes(unitId) && unit.floor === level);
   const roofCrews = unitsAtLevel("Roof");
@@ -983,7 +989,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     `Ended: ${state.closeout.endedAt ? new Date(state.closeout.endedAt).toLocaleString() : "Active"}`,
     "",
     "ACTIVITY HISTORY",
-    ...data.events.slice().reverse().map((event) => `${new Date(event.createdAt).toLocaleString()} — ${event.summary} — ${event.actor}`),
+    ...data.events.slice().reverse().map((event) => `${historyTime(event.createdAt)} — ${event.summary} — ${event.actor}`),
   ];
   const emailReportHref = `mailto:?subject=${encodeURIComponent(`Command Board report ${data.incident.reportNumber || data.incident.address}`)}&body=${encodeURIComponent(reportLines.join("\n"))}`;
 
@@ -1064,7 +1070,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       <header><div><small>DOCUMENTED ACTIVITY</small><strong>{data.events.length} timestamped changes</strong></div><button type="button" onClick={() => setHistoryOpen(false)} aria-label="Close history">×</button></header>
       <div>
         <CommandReviewTools key={editorScope} state={state} incidentId={data.incident.incidentId} onRefresh={() => void load()} refreshing={loading} incidentSource={`${data.incident.source} · Received ${formatTime(data.incident.receivedAt)}`} />
-        {historyOpen && (data.events.length ? data.events.map((event) => <article key={event.id}><time>{new Date(event.createdAt).toLocaleString()}</time><strong>{event.summary}</strong>
+        {historyOpen && (data.events.length ? data.events.map((event) => <article key={event.id}><time>{historyTime(event.createdAt)}</time><strong>{event.summary}</strong>
         {event.incidentNote && <div className={styles.noteText}>{event.incidentNote}</div>}
         {event.firefighterNames && <strong className={styles.noteText}>Firefighter(s) · {event.firefighterNames}</strong>}
         {event.transported && <strong>Firefighter transported · {event.transported}</strong>}
@@ -1088,7 +1094,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       <p><strong>{data.incident.address || "Address not provided"}</strong><br />{data.incident.callType || "Call type not provided"} · Report {data.incident.reportNumber || "Unavailable"}</p>
       <p>Dispatched: {new Date(data.incident.dispatchedAt).toLocaleString()}<br />Ended: {state.closeout.endedAt ? new Date(state.closeout.endedAt).toLocaleString() : "Active"}</p>
       <h2>Timestamped activity</h2>
-      {data.events.slice().reverse().map((event) => <article key={event.id}><time>{new Date(event.createdAt).toLocaleString()}</time><strong>{event.summary}</strong><span>{event.actor}</span></article>)}
+      {data.events.slice().reverse().map((event) => <article key={event.id}><time>{historyTime(event.createdAt)}</time><strong>{event.summary}</strong><span>{event.actor}</span></article>)}
     </section>
 
     <header className="icb-reference-header">

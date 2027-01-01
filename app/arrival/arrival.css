@@ -1671,6 +1671,30 @@
 #portal-workspace .arrival-app .editor-card > .form-error {
   margin: 0 30px 25px;
 }
+#portal-workspace .arrival-app .editor-footer .btn[data-saved]:disabled {
+  opacity: 1;
+  color: var(--green);
+  background: var(--green-soft);
+  border-color: transparent;
+  cursor: default;
+}
+@media (max-width: 540px) {
+  #portal-workspace .arrival-app .editor-footer[data-review-step] {
+    display: grid;
+    grid-template-columns: auto 1fr 1.25fr;
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  #portal-workspace .arrival-app .editor-footer[data-review-step] > .btn:is(.primary, button) {
+    min-width: 0;
+    width: 100%;
+    padding-inline: 6px;
+    justify-content: center;
+  }
+  #portal-workspace .arrival-app .editor-footer[data-review-step] svg {
+    display: none;
+  }
+}
 #portal-workspace .arrival-app .visit-sidebar {
   position: sticky;
   top: 25px;

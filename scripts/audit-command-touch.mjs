@@ -45,6 +45,7 @@ await floorTimer.waitFor();
 assert.equal(await floorTimer.getAttribute("data-review"),"true");
 const statusTimer=page.locator('.icb-assignment-list [data-drag-unit="Medic C"] [role=timer]');
 assert.match(await statusTimer.innerText(),/^15:/);
+assert.equal(await page.locator('.icb-assignment-list [data-drag-unit="Engine A"] [role=timer]').textContent(),"Start unknown");
 await page.screenshot({path:out+"/"+(safari?"webkit-":"")+"timers.png",fullPage:true});
 // Command positions, crew independence, shared RIT Chief, concurrent editing.
 await open("roles&multiple&staging");

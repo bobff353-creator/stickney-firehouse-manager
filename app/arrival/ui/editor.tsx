@@ -72,6 +72,7 @@ export default function Editor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [cloudSaved, setCloudSaved] = useState(false);
+  const [reviewAction, setReviewAction] = useState<"saving" | "sending" | null>(null);
   const [localStatus, setLocalStatus] = useState("");
   const [uploadSide, setUploadSide] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
@@ -175,6 +176,7 @@ export default function Editor({
     return result.plan;
   }
   async function save(exit = false) {
+    if (!exit) setReviewAction("saving");
     showError("");
     setBusy(true);
     try {
@@ -187,6 +189,7 @@ export default function Editor({
       showError((e as Error).message);
     } finally {
       setBusy(false);
+      setReviewAction(null);
     }
   }
   async function recoverCloud() {
@@ -233,6 +236,7 @@ export default function Editor({
       return;
     }
     setBusy(true);
+    setReviewAction("sending");
     showError("");
     try {
       const saved = await persist(p);
@@ -249,6 +253,7 @@ export default function Editor({
       showError((e as Error).message);
     } finally {
       setBusy(false);
+      setReviewAction(null);
     }
   }
   async function upload(side: string, file: File | undefined,pinId?:string) {
@@ -1151,7 +1156,7 @@ export default function Editor({
               )}
             </div>
           )}
-          <footer className="editor-footer">
+          <footer className="editor-footer" data-review-step={step === 5 || undefined}>
             <button
               className="btn"
               disabled={busy || (photosOnly&&!localAvailable) || (!activeDetail && step === 0)}
@@ -1163,7 +1168,7 @@ export default function Editor({
               {activeDetail ? "Saving a draft does not send it for review." : step === 4
                 ? "Missing photos stay marked unknown."
                 : step === 5
-                  ? "Review is separate from publication."
+                  ? "Saving a draft keeps it out of the review queue."
                   : "Progress is saved when you continue."}
             </span>
             {photosOnly ? (
@@ -1185,15 +1190,28 @@ export default function Editor({
                 <ArrowRight size={17} />
               </button>
             ) : (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy || pending.length > 0}
-                onClick={submit}
-              >
-                {busy ? "Sending…" : "Send for review"}
-                <ArrowRight size={17} />
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy || cloudSaved}
+                  data-saved={cloudSaved || undefined}
+                  onClick={() => void save()}
+                  aria-live="polite"
+                >
+                  {cloudSaved ? <Check size={17} /> : <Save size={17} />}
+                  {reviewAction === "saving" ? "Saving…" : cloudSaved ? "Draft saved" : "Save draft"}
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={busy || pending.length > 0}
+                  onClick={submit}
+                >
+                  {reviewAction === "sending" ? "Sending…" : "Send for review"}
+                  <ArrowRight size={17} />
+                </button>
+              </>
             )}
           </footer>
         </section>

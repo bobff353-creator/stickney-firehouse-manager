@@ -80,6 +80,55 @@ async function harness(){
   return{pg,api,request,body,get,close:()=>pg.close(),permission(v){permission=v;},department(v){department=v;},fail(){failEvent=true;},race(cb){beforeBatch=cb;}};
 }
 
+test('older assignment clocks use verified moves, not resaves, and never rewrite the saved call',async()=>{
+  const h=await harness();
+  try {
+    const read=async()=> (await (await h.get("fixture-call")).json());
+    const start=async()=> (await read()).state.units.TEST1.assignmentStartedAt;
+    const attack={action:"assign-unit",unitId:"TEST1",assignment:"Fire Attack",status:"On scene",floor:"Floor 1",side:""};
+    const moves=[
+      {action:"set-building",floorCount:2,basement:"present"},
+      {...attack,assignmentStartedAt:"1999-01-01T00:00:00Z"},
+      {action:"confirm-par-unit",unitId:"TEST1"},
+      {...attack,crewStrength:3},
+    ];
+    const send=async(expectedRevision,mutation)=>{
+      const res=await h.api.POST(h.request({...h.body(),expectedRevision,mutation,...expectedRevision===1&&{requestId:undefined}}));
+      const packet=await res.json();
+      assert.equal(res.status,200,packet.error);
+      return packet.state;
+    };
+    const removeStamp=async()=>h.pg.exec(`UPDATE firehouse.incident_command_boards SET board_state=(board_state::jsonb #- '{units,TEST1,assignmentStartedAt}')::text WHERE incident_id='fixture-call'`);
+    for (const [i,m] of moves.entries()) await send(i,m);
+    await h.pg.exec(`UPDATE firehouse.incident_command_events SET created_at=CASE WHEN revision<=2 THEN '2020-01-01 17:10:28' ELSE '2020-01-01 17:35:10+00' END`);
+    await removeStamp();
+    const board=await read();
+    assert.equal(board.state.units.TEST1.assignmentStartedAt,"2020-01-01T17:10:28.000Z");
+    assert.doesNotMatch(JSON.stringify(board.events),/eventPayload|event_payload|expectedRevision|mutation|1999/);
+    assert.doesNotMatch((await h.pg.query("SELECT board_state FROM firehouse.incident_command_boards")).rows[0].board_state,/assignmentStartedAt/);
+    const repeat=await send(4,attack);
+    assert.equal(state.withAssignmentStarts(repeat,board.state).units.TEST1.assignmentStartedAt,await start());
+    const move=await send(5,{...attack,floor:"Floor 2"});
+    const back=await send(6,attack);
+    assert.equal(await start(),back.units.TEST1.assignmentStartedAt);
+    assert.equal(state.withAssignmentStarts(back,move).units.TEST1.assignmentStartedAt,back.units.TEST1.assignmentStartedAt);
+    await removeStamp();
+    await h.pg.exec("UPDATE firehouse.incident_command_events SET created_at='2020-01-01 18:00:00' WHERE revision IN (5,6); UPDATE firehouse.incident_command_events SET created_at='2020-01-01 18:15:00+00' WHERE revision=7");
+    assert.equal(await start(),"2020-01-01T18:15:00.000Z");
+    for (const sql of [
+      "UPDATE firehouse.incident_command_events SET created_at='bad' WHERE revision=7",
+      "UPDATE firehouse.incident_command_events SET created_at='2999-01-01 00:00:00' WHERE revision=7",
+      "UPDATE firehouse.incident_command_events SET event_payload='bad' WHERE revision=6",
+      "UPDATE firehouse.incident_command_events SET event_payload=replace(event_payload,'Floor 1','Roof') WHERE revision=7",
+      "DELETE FROM firehouse.incident_command_events WHERE revision=3",
+    ]) {
+      await h.pg.exec("BEGIN;"+sql);
+      assert.equal(await start(),undefined,sql);
+      await h.pg.exec("ROLLBACK");
+    }
+  } finally { await h.close(); }
+});
+
 test('incident notes require a nonblank entry, retain their author and do not duplicate on retry',async()=>{
   const h=await harness();
   try {

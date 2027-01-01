@@ -374,6 +374,24 @@ function commandNote(value: unknown, label = "MAYDAY notes"): string {
   return value.replace(/\r\n?/g, "\n").trim();
 }
 
+function sameAssignment(before: IncidentCommandState, after: IncidentCommandState, id: string) {
+  const prior = before.units[id], unit = after.units[id];
+  return !!prior && unit.assignment === prior.assignment && unit.floor === prior.floor &&
+    unit.side === prior.side && unit.status === prior.status && chiefDuty(before,id) === chiefDuty(after,id);
+}
+
+// Merge display times only. Never replace a recorded start or copy a time across a move.
+export function withAssignmentStarts(state: IncidentCommandState, previous: IncidentCommandState) {
+  const units = { ...state.units };
+  for (const [id, unit] of Object.entries(units)) {
+    const start = previous.units[id]?.assignmentStartedAt;
+    if (start && !unit.assignmentStartedAt && unit.status !== "Released" && sameAssignment(previous,state,id)) {
+      units[id] = { ...unit, assignmentStartedAt: start };
+    }
+  }
+  return { ...state, units };
+}
+
 export function reduceIncidentCommandState(current: IncidentCommandState, mutation: CommandAction, context: ReduceContext): ReduceResult {
   const before = normalizeIncidentCommandState(current);
   const state = structuredClone(before);
@@ -648,15 +666,14 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
   validateChiefChange(before,state,"rit",context);
   validateChiefChange(before,state,"rehab",context);
   // Stamp the final, validated placement, including moves made through Rehab.
-  // Older assignments without a recorded start stay untimed until they move.
+  // A repeat save cannot establish a missing start. The read path checks history.
   for (const [id, unit] of Object.entries(state.units)) {
     const prior = before.units[id];
     if (unit.status === "Released") {
       delete unit.assignmentStartedAt;
-    } else if (!prior || unit.assignment !== prior.assignment || unit.floor !== prior.floor ||
-      unit.side !== prior.side || unit.status !== prior.status || chiefDuty(before,id) !== chiefDuty(state,id)) {
+    } else if (!sameAssignment(before,state,id)) {
       unit.assignmentStartedAt = context.now;
-    } else if (prior.assignmentStartedAt) {
+    } else if (prior?.assignmentStartedAt) {
       unit.assignmentStartedAt = prior.assignmentStartedAt;
     }
   }

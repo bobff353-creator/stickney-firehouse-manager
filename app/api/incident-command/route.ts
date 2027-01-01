@@ -5,6 +5,8 @@ import {
   parseRespondingUnits,
   reduceIncidentCommandState,
   tacticalLevels,
+  withAssignmentStarts,
+  type IncidentCommandState,
   type CommandAction,
 } from "../../incident-command-state";
 import { chicagoOperationalContext } from "../../operational-day";
@@ -41,11 +43,50 @@ function historyFields(eventType: unknown, action?: CommandAction) {
   };
 }
 
-function historyEntry({ eventPayload, ...event }: Row) {
-  if (!eventPayload) return event;
+function savedAction(eventPayload: unknown) {
   const stored = parseJson<{ mutation: CommandAction } | CommandAction | null>(eventPayload, null);
-  if (!stored || typeof stored !== "object") return event;
-  return { ...event, ...historyFields(event.eventType, "mutation" in stored ? stored.mutation : stored) };
+  if (!stored || typeof stored !== "object") return;
+  return "mutation" in stored ? stored.mutation : stored;
+}
+
+function historyEntry({ eventPayload, ...event }: Row) {
+  return { ...event, ...historyFields(event.eventType, savedAction(eventPayload)) };
+}
+
+// Only replay placement changes, in order, for legacy boards missing timers.
+// The database clock and saved actions are authoritative, never the summary
+// text, request timestamps, or the time someone opened the board.
+const placementEvents = ["assign-unit", "add-manual-unit", "return-unit", "set-rehab", "set-rehab-sector", "set-rit", "assign-position"];
+
+function recoverStarts(state: IncidentCommandState, rows: Row[], cadUnits: string[]) {
+  if (rows.length !== state.revision || !Object.values(state.units).some(unit =>
+    unit.status !== "Released" && !unit.assignmentStartedAt)) return state;
+  let replay = emptyIncidentCommandState();
+  const validUnits = new Set([...cadUnits, ...Object.keys(state.units)].filter(id => !state.manualUnits.includes(id)));
+  let lastTime = 0;
+  try {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i];
+      if (Number(row.revision) !== rows.length - i) return state;
+      if (!placementEvents.includes(String(row.eventType))) continue;
+      const action = savedAction(row.eventPayload);
+      const time = parseSavedTime(row.createdAt);
+      if (!action || action.action !== row.eventType || !time || time.getTime() < lastTime || time.getTime() > Date.now()) return state;
+      lastTime = time.getTime();
+      if (action.action === "assign-position" && action.position !== "RIT Chief") continue;
+      // A floor or manual unit may no longer be on today's roster or profile.
+      const level = action.action === "assign-unit" && (action.floor ?? replay.units[action.unitId]?.floor);
+      replay = reduceIncidentCommandState(replay, action, {
+        actor: String(row.actor), now: time.toISOString(), validUnits,
+        validLevels: new Set(level ? [level] : []), validPersonnel: new Set(),
+      }).state;
+      if (action.action === "add-manual-unit") validUnits.add(replay.manualUnits[replay.manualUnits.length - 1]);
+    }
+  } catch {
+    // Incompatible legacy records must never prevent opening the board.
+    return state;
+  }
+  return withAssignmentStarts(state, replay);
 }
 
 async function activeIncidents(db: Db, selected = ""): Promise<ActiveIncident[]> {
@@ -113,20 +154,21 @@ async function responseData(request: Request, db: Db) {
   const [preplan, boardRow, eventRows] = await Promise.all([
     matchedPreplan(db, incident),
     db.prepare("SELECT board_state boardState,revision,updated_by updatedBy,updated_at updatedAt FROM incident_command_boards WHERE incident_id=?").bind(incident.incidentId).first<Row>(),
-    db.prepare("SELECT id,revision,event_type eventType,summary,actor,created_at createdAt,CASE WHEN event_type IN ('mayday-details','mayday-resolved','add-note') THEN event_payload END eventPayload FROM incident_command_events WHERE incident_id=? ORDER BY revision DESC").bind(incident.incidentId).all<Row>(),
+    db.prepare(`SELECT id,revision,event_type eventType,summary,actor,created_at createdAt,CASE WHEN event_type IN ('mayday-details','mayday-resolved','add-note',${placementEvents.map(type => `'${type}'`).join(",")}) THEN event_payload END eventPayload FROM incident_command_events WHERE incident_id=? ORDER BY revision DESC`).bind(incident.incidentId).all<Row>(),
   ]);
   const state = normalizeIncidentCommandState(boardRow ? parseJson(boardRow.boardState, emptyIncidentCommandState()) : emptyIncidentCommandState());
   state.revision = Number(boardRow?.revision ?? state.revision);
   state.updatedBy = String(boardRow?.updatedBy ?? state.updatedBy);
   state.updatedAt = boardRow?.updatedAt ? String(boardRow.updatedAt) : state.updatedAt;
+  const cadUnits = parseRespondingUnits(incident.respondingUnits);
   const isStale = stale(incident.receivedAt);
   return {
     departmentId: department.id, draftScope, selectedIncident: selected, activeCalls,
     incident,
     preplan,
     personnel: people,
-    cadUnits: parseRespondingUnits(incident.respondingUnits),
-    state,
+    cadUnits,
+    state: recoverStarts(state, eventRows.results, cadUnits),
     events: eventRows.results.map(historyEntry),
     canManage,
     connection: {

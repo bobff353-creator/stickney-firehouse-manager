@@ -1464,6 +1464,12 @@
   white-space:nowrap;
   letter-spacing:0;
 }
+.activeBoard .boardGrid .assignmentTime[data-unknown] {
+  max-width:100%;
+  white-space:normal;
+  font:600 10px/1.2 system-ui,sans-serif;
+  color:#d5e2f0;
+}
 .activeBoard .boardGrid .assignmentTime[data-review] { background:#ffcd69; color:#302004; }
 .activeBoard .boardGrid :global(.icb-floor-unit) .assignmentTime { margin-left:4px; }
 .activeBoard .boardGrid .outsideUnits .assignmentTime { margin:auto; padding-inline:1px; font-size:10px; }
