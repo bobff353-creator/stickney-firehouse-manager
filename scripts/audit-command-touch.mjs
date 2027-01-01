@@ -444,6 +444,9 @@ const perimeter=await page.locator(".mayday-active").evaluate(board=>[...board.c
 }));
 assert.ok(perimeter);
 assert.ok(await button("End Call").isDisabled());
+await button("Expand Units on Scene").tap();
+await large.getByText("MAYDAY ACTIVE",{exact:true}).waitFor();
+await button("Minimize Units on Scene").tap();
 await button("MAYDAY Details").tap();
 const emergencyForm=page.getByRole("dialog",{name:"MAYDAY details",exact:true});
 await emergencyForm.waitFor();
@@ -466,11 +469,39 @@ await button("MAYDAY Details").tap();
 assert.equal(await emergencyForm.getByLabel("MAYDAY channel").inputValue(),"Fixture 2");
 await emergencyForm.getByText("Close",{exact:true}).tap();
 await page.screenshot({path:out+(safari?"/webkit-mayday.png":"/mayday.png")});
+const exerciseMaydayPanel=async name=>{
+  await button("Expand "+name).tap();
+  const banner=large.getByText("MAYDAY ACTIVE · Floor 2",{exact:true});
+  await banner.waitFor();
+  const visible=await banner.evaluate(el=>{
+    const rect=el.getBoundingClientRect(), header=el.closest("header");
+    return rect.top>=0 && rect.bottom<=innerHeight && el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)) &&
+      [...header.querySelectorAll("button, select")].every(item=>!item.getClientRects().length || item.getBoundingClientRect().top>=rect.bottom-1);
+  });
+  assert.ok(visible,"MAYDAY warning overlaps controls or is obscured in "+name);
+  if(name==="Units on Scene"){
+    await large.getByText("+ ADD UNIT",{exact:true}).tap();
+    await large.getByText("+ ADD UNIT",{exact:true}).tap();
+  }
+  await button("Minimize "+name).tap();
+  assert.ok(await alertText.isVisible());
+  assert.ok(await button("End Call").isDisabled());
+  assert.equal((await saved()).revision,withDetails.revision);
+};
+for(const name of Object.values(panels))await exerciseMaydayPanel(name);
 await resolveMayday.tap();
 await cancelAlert();
 assert.ok(await alertText.isVisible());
 await leaveFit();
 assert.ok(await alertText.isVisible());
+for(const [width,height] of [[1440,721],[820,1180],[390,844]]){
+  await page.setViewportSize({width,height});
+  await exerciseMaydayPanel("Units on Scene");
+  await exerciseMaydayPanel("RIT Team");
+  await exerciseMaydayPanel("Building Profile");
+}
+await page.setViewportSize({width:1440,height:721});
+console.log("MAYDAY panels expanded and minimized with a visible warning and no incident changes");
 await page.evaluate(()=>{
   const send=window.fetch;
   window.fetch=async(input,options)=>{
@@ -491,16 +522,27 @@ await record(()=>page.getByRole("alertdialog").getByText("Resolve MAYDAY",{exact
 assert.equal(await alertText.count(),0);
 assert.equal(await page.locator(".mayday-active").count(),0);
 assert.equal(await page.locator("[data-mayday-floor]").count(),0);
-await open();
+await open("staging");
 await button("Expand RIT Team").tap();
 await large.locator(".icb-rit-fields select").nth(1).selectOption("Engine A");
-await large.getByText("+ Truck B",{exact:true}).tap();
-await large.getByText("+ Engine D",{exact:true}).tap();
+const addRit=large.getByRole("button",{name:"+ Add unit",exact:true});
+const stagedPicker=large.getByRole("combobox",{name:"Unit in staging"});
+assert.equal(await stagedPicker.count(),0);
+await addRit.tap();
+assert.deepEqual(await stagedPicker.locator("option:enabled").allTextContents(),["Truck B","Engine D"]);
+await stagedPicker.selectOption("Truck B");
+await addRit.tap();
+assert.deepEqual(await stagedPicker.locator("option:enabled").allTextContents(),["Engine D"]);
+await stagedPicker.selectOption("Engine D");
+await addRit.tap();
+await large.getByText("No additional units in staging.").waitFor();
+await large.getByText("Cancel",{exact:true}).tap();
+assert.equal(await saved(),null);
 const team=await record(()=>button("SAVE RIT").tap());
 assert.deepEqual(team.rit.additionalUnitIds,["Truck B","Engine D"]);
 await button("Minimize RIT Team").tap();
 await button("Expand RIT Team").tap();
-await large.getByText("✓ Engine D",{exact:true}).tap();
+await large.getByRole("button",{name:"Remove Engine D from RIT"}).tap();
 const smallerTeam=await record(()=>button("SAVE RIT").tap());
 assert.deepEqual(smallerTeam.rit.additionalUnitIds,["Truck B"]);
 await button("Minimize RIT Team").tap();

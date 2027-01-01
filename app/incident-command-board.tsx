@@ -14,6 +14,7 @@ import { changeCommandEditor, commandEditorDirty, reconcileCommandEditors, revie
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import {
   commandPositions,
+  availableForRit,
   emptyIncidentCommandState,
   searchPhases,
   supportResources,
@@ -96,6 +97,28 @@ const hazardOptions = ["Collapse", "Electrical", "Hazardous material", "Hole / o
 
 const sentence = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const formatTime = (value?: string | null) => savedTimeLabel(value, "—");
+
+function AddRitUnit({ units, onAdd }: { units: string[]; onAdd: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  return <>
+    <button type="button" ref={addButton} aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? "Cancel" : "+ Add unit"}
+    </button>
+    {open && (units.length ? <label>Unit in staging
+      <select value="" onChange={event => {
+        const id = event.target.value;
+        if (!units.includes(id)) return;
+        onAdd(id);
+        setOpen(false);
+        addButton.current?.focus({preventScroll:true});
+      }}>
+        <option value="" disabled>Select a staged unit</option>
+        {units.map(id => <option key={id} value={id}>{id}</option>)}
+      </select>
+    </label> : <span role="status">No additional units in staging.</span>)}
+  </>;
+}
 
 export default function IncidentCommandBoard({ embedded = false, onExit }: { embedded?: boolean; onExit?: () => void } = {}) {
   const returnToPortal = () => { if (onExit) onExit(); else if (confirmLeavingWork()) window.location.href = window.location.pathname; };
@@ -571,7 +594,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
 
   // Enlarge the existing controls in place. Re-mounting a second copy would
   // lose in-progress edits and duplicate control IDs.
-  const canExpand = !!state && !state.closeout.endedAt && !state.mayday.active && !recoveryPanel && !reviewRadio && !editorConflict && online && readHealthy;
+  const canExpand = !!state && !state.closeout.endedAt && !recoveryPanel && !reviewRadio && !editorConflict && online && readHealthy;
   const panel = canExpand && zoom?.scope === editorScope ? zoom.name : "";
   const searchExpanded = panel === "Search Progress";
   useLayoutEffect(() => {
@@ -631,13 +654,18 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     if (name === "RIT Team") setRitExpanded(true);
     setZoom({scope:editorScope,name});
   }
+  const panelMayday = panel && state?.mayday.active && (
+    <strong className={styles.panelMayday} role="alert">
+      MAYDAY ACTIVE{state.mayday.details?.floor && ` · ${state.mayday.details.floor}`}
+    </strong>
+  );
   function panelButton(name:string) {
     const large = panel === name;
     const label = (large ? "Minimize " : "Expand ") + name;
-    return <button type="button" className={styles.panelButton} data-panel-toggle aria-label={label} disabled={!canExpand} title={canExpand ? label : "Review board alerts before expanding"}
+    return <><button type="button" className={styles.panelButton} data-panel-toggle aria-label={label} disabled={!canExpand} title={canExpand ? label : "Review board alerts before expanding"}
       aria-expanded={large} onClick={() => togglePanel(name)}>
       {large ? <><Minimize2 size={18} aria-hidden/> Minimize</> : <Maximize2 size={18} aria-hidden/>}
-    </button>;
+    </button>{large && panelMayday}</>;
   }
 
   if (loading && !data) return <section ref={boardRef} className="icb-page"><div className="icb-empty"><strong>Loading Command Board…</strong><span>Checking the active incident and command record.</span></div></section>;
@@ -674,7 +702,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   </section>;
 
   const extraRit = ritDraft.additionalUnitIds ?? [];
-  const ritUnits = [ritDraft.unitId,...extraRit].filter(Boolean);
+  const ritOptions = stagedUnits.filter(id => id !== ritDraft.unitId && !extraRit.includes(id) && availableForRit(state, id));
+  const unavailableRit = extraRit.filter(id => !onSceneUnits.includes(id) ||
+    (!state.rit.additionalUnitIds.includes(id) && !availableForRit(state, id)));
   const emergency = state.mayday.active ? state.mayday.details : undefined;
   const confirmCopy = confirm?.kind === "mayday"
     ? {
@@ -995,18 +1025,19 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
               <label><span>RIT UNIT</span><select disabled={!data.canManage} value={ritDraft.unitId} onChange={(event) => setRitDraft((current) => ({ ...current, unitId: event.target.value }))}><option value="" disabled={extraRit.length>0}>Assign unit</option>{onSceneUnits.map((unitId) => <option key={unitId} disabled={extraRit.includes(unitId)}>{unitId}</option>)}</select></label>
               <label><span>READINESS</span><select disabled={!data.canManage} value={ritDraft.readiness} onChange={(event) => setRitDraft((current) => ({ ...current, readiness: event.target.value as typeof current.readiness }))}><option value="not_reported">Not reported</option><option value="assembling">Assembling</option><option value="ready">Ready</option></select></label>
               {ritDraft.unitId && <fieldset className={styles.extraRit} disabled={!data.canManage || saving}>
-                <legend>Additional RIT units · {ritUnits.length} assigned</legend>
-                <div>{[...new Set([...onSceneUnits,...extraRit])].filter(id=>id!==ritDraft.unitId).map(id=>
-                  <button type="button" key={id} aria-pressed={extraRit.includes(id)}
-                    onClick={()=>setRitDraft({...ritDraft,additionalUnitIds:extraRit.includes(id) ? extraRit.filter(unit=>unit!==id) : [...extraRit,id]})}>
-                    {extraRit.includes(id) ? "✓" : "+"} {id}{!onSceneUnits.includes(id) && " · unavailable"}
-                  </button>)}
-                  {onSceneUnits.length<2 && !extraRit.length && <span>No other units on scene.</span>}
-                </div>
+                <legend>Additional RIT units</legend>
+                {extraRit.map(id => <div key={id}>
+                  <span>{id}{unavailableRit.includes(id) && " · unavailable"}</span>
+                  <button type="button" aria-label={`Remove ${id} from RIT`}
+                    onClick={() => setRitDraft({...ritDraft, additionalUnitIds:extraRit.filter(unit => unit !== id)})}>Remove</button>
+                </div>)}
+                {unavailableRit.length > 0 && <span role="alert">Remove unavailable units before saving RIT.</span>}
+                <AddRitUnit key={editorScope} units={ritOptions}
+                  onAdd={id => setRitDraft({...ritDraft, additionalUnitIds:[...extraRit,id]})}/>
               </fieldset>}
               {ritDirty && <p className={styles.editorHint} role="status">{editors.rit.conflict ? "Saved RIT changed. Review the comparison above before saving." : "Unsaved RIT changes"}</p>}
               {ritDraft.readiness === "ready" && !ritDraft.unitId && <p className={styles.editorHint} role="status">Assign a RIT unit before marking the team ready.</p>}
-              <button disabled={commandDisabled || editors.rit.conflict || (ritDraft.readiness === "ready" && !ritDraft.unitId)} onClick={() => void mutate({ action: "set-rit", ...ritDraft })}>SAVE RIT</button>
+              <button disabled={commandDisabled || editors.rit.conflict || unavailableRit.length > 0 || (ritDraft.readiness === "ready" && !ritDraft.unitId)} onClick={() => void mutate({ action: "set-rit", ...ritDraft })}>SAVE RIT</button>
             </div>
           </section>
         </div>
@@ -1014,7 +1045,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
 
       <aside className="icb-reference-right">
         <section {...panelProps("Search Progress")} className={`icb-dark-panel icb-search-panel ${styles.searchPanel}${searchExpanded ? ` ${styles.expanded}` : ""}`}>
-          <header><button type="button" className={styles.searchToggle} disabled={!canExpand} data-panel-toggle aria-label={searchExpanded ? "Minimize Search Progress" : "Expand Search Progress"} aria-expanded={searchExpanded} title={searchExpanded ? "Return Search Progress to the board" : "Expand Search Progress"} onClick={() => togglePanel("Search Progress")}><span>SEARCH PROGRESS</span><small>{searchExpanded ? "MINIMIZE ↙" : "EXPAND ↗"}</small></button></header>
+          <header><button type="button" className={styles.searchToggle} disabled={!canExpand} data-panel-toggle aria-label={searchExpanded ? "Minimize Search Progress" : "Expand Search Progress"} aria-expanded={searchExpanded} title={searchExpanded ? "Return Search Progress to the board" : "Expand Search Progress"} onClick={() => togglePanel("Search Progress")}><span>SEARCH PROGRESS</span><small>{searchExpanded ? "MINIMIZE ↙" : "EXPAND ↗"}</small></button>{searchExpanded && panelMayday}</header>
           <div className="icb-search-head"><span>LEVEL</span>{searchPhases.map((phase) => <span key={phase}>{phase.toUpperCase()}</span>)}</div>
           <div className="icb-search-grid">{levels.map((level) => <div className="icb-search-row" key={level} data-mayday-floor={emergency?.floor === level || undefined}><strong>{level}</strong>{searchPhases.map((phase) => {
             const status = searchStatus(level, phase);

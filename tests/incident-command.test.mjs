@@ -125,10 +125,27 @@ test("MAYDAY information belongs to its activation and retains a reported floor"
   assert.equal(reduce(closed,activate,ctx).state.mayday.details,undefined);
 });
 
+test("new RIT additions must still be in staging when saved, existing crews stay linked",async()=>{
+  const {emptyIncidentCommandState,reduceIncidentCommandState:reduce}=await loadCommandModule();
+  const ctx=context(), start=emptyIncidentCommandState();
+  const add={action:"set-rit",unitId:"E1201",additionalUnitIds:["T1204"],chiefEmployeeId:"",readiness:"assembling"};
+  const move=(state,assignment,status)=>reduce(state,{action:"assign-unit",unitId:"T1204",assignment,status},ctx).state;
+  assert.throws(()=>reduce(start,add,ctx),/staging/);
+  const staged=move(start,"Staging","Staged");
+  for (const changed of [move(staged,"Staging","Responding"),move(staged,"Ventilation","On scene"),
+    move(staged,"Rehab","Rehab"),{...staged,rehab:{...staged.rehab,providerUnitId:"T1204"}}]) {
+    assert.throws(()=>reduce(changed,add,ctx),/staging/);
+  }
+  const team=reduce(staged,add,ctx).state;
+  const changed=move(team,"RIT","On scene");
+  assert.deepEqual(reduce(changed,{...add,readiness:"ready"},ctx).state.rit.additionalUnitIds,["T1204"]);
+});
+
 test("RIT validates every additional unit and release leaves the rest assigned for review",async()=>{
   const {emptyIncidentCommandState, reduceIncidentCommandState:reduce}=await loadCommandModule();
   const ctx=context(), start=emptyIncidentCommandState();
   const set={action:"set-rit",unitId:"E1201",chiefEmployeeId:"employee-1",readiness:"ready"};
+  start.units.T1204={assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
   const team=reduce(start,{...set,additionalUnitIds:["T1204"]},ctx).state;
   assert.deepEqual(reduce(team,set,ctx).state.rit.additionalUnitIds,["T1204"]);
   for(const additionalUnitIds of [["E1201"],["not-authorized"],["T1204","T1204"]]) {

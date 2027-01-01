@@ -18,6 +18,12 @@ if(params.has('retained')) {
   state.building = {...state.building, floorCount:1, basement:'present'};
   state.searches['Floor 2'] = {primary:'confirmed', secondary:'confirmed'};
 }
+if (params.has("staging")) {
+  state.units["Engine A"] = {assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
+  state.units["Truck B"] = {assignment:"Staging",status:"Staged",floor:"",side:"",crewStrength:null};
+  state.units["Engine D"] = {assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
+  state.units["Medic C"] = {assignment:"Ventilation",status:"On scene",floor:"Floor 1",side:"",crewStrength:null};
+}
 const data = {
   departmentId:'fixture', draftScope:'fixture-layout', selectedIncident:'fixture-incident',
   incident:{incidentId:'fixture-incident',reportNumber:'FICTIONAL',callType:'Fictional training call',address:'100 Example Street',city:'Test City',dispatchedAt:now,source:'Local fixture',receivedAt:now},

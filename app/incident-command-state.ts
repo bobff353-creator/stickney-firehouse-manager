@@ -262,6 +262,13 @@ function remainingParSeconds(state: IncidentCommandState, now: string) {
   return Math.max(0, state.par.remainingSeconds - elapsed);
 }
 
+// Only new additions must be in staging. Preserve saved crews when their duties change.
+export function availableForRit(state: IncidentCommandState, id: string) {
+  const unit = state.units[id];
+  return !!unit && (unit.status === "Staged" || (unit.status === "On scene" && unit.assignment === "Staging")) &&
+    unit.assignment !== "Rehab" && !state.rehab.unitIds.includes(id) && state.rehab.providerUnitId !== id;
+}
+
 export function reduceIncidentCommandState(current: IncidentCommandState, mutation: CommandAction, context: ReduceContext): ReduceResult {
   const state = structuredClone(normalizeIncidentCommandState(current));
   let eventType: string = mutation.action;
@@ -385,6 +392,11 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     const unitId = mutation.unitId ? validUnit(mutation.unitId, context) : "";
     const additionalUnitIds = extras.map(id=>validUnit(id,context));
     if (new Set([unitId,...additionalUnitIds]).size !== 1 + extras.length) throw new Error("Choose each RIT unit only once.");
+    for (const id of additionalUnitIds) {
+      if (!state.rit.additionalUnitIds.includes(id) && !availableForRit(state, id)) {
+        throw new Error("Select additional RIT units from staging. Review the current unit assignments.");
+      }
+    }
     state.rit = {
       unitId,
       chiefEmployeeId: validEmployee(mutation.chiefEmployeeId, context),

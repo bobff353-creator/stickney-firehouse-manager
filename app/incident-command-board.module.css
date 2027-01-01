@@ -1020,6 +1020,20 @@
 /* Only the confirmed incident state drives the warning. Keep the perimeter
    visible over the worksheet without intercepting taps or flashing. */
 @media screen {
+  .activeBoard:global(.mayday-active) .boardGrid [data-large-panel] > header {
+    padding-top:38px;
+  }
+  .activeBoard .boardGrid [data-large-panel] .panelMayday {
+    position:absolute;
+    inset:0 0 auto;
+    background:#a61123;
+    color:white;
+    font-size:16px;
+    font-weight:900;
+    line-height:32px;
+    letter-spacing:.04em;
+    text-align:center;
+  }
   .maydayFrame {
     position:fixed;
     inset:0;
@@ -1192,7 +1206,7 @@
   .activeBoard[data-fit-screen]:global(.mayday-active) .placement small { display:none; }
   .activeBoard[data-fit-screen]:global(.mayday-active) .emergencySummary { justify-content:space-between; }
   .activeBoard[data-fit-screen]:global(.mayday-active) .emergencySummary::after { content:"View details ›"; }
-  .activeBoard[data-fit-screen]:global(.mayday-active) :global(.icb-building-heading) { padding:1px; }
+  .activeBoard[data-fit-screen]:global(.mayday-active) :global(.icb-building-panel:not([data-large-panel]) .icb-building-heading) { padding:1px; }
   .activeBoard[data-fit-screen] .emergencyActions button { padding-inline:3px; font-size:11px; }
 }
 @media(max-width:550px) {
@@ -1216,7 +1230,10 @@
   color:#deebfa;
 }
 .extraRit legend { font-size:13px; font-weight:700; }
-.extraRit div { display:flex; flex-wrap:wrap; gap:6px; }
+.extraRit div { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px; }
+.extraRit span { display:block; font-size:14px; overflow-wrap:anywhere; }
+.extraRit label { display:grid; gap:4px; margin-top:6px; font-size:14px; }
+.activeBoard .boardGrid .extraRit select { min-width:0; width:100%; min-height:44px; font-size:16px; }
 .extraRit button {
   min-height:44px;
   padding:6px 12px;
@@ -1228,5 +1245,5 @@
   background:#23364e;
   overflow-wrap:anywhere;
 }
-.extraRit button[aria-pressed=true] { background:#34462a; color:#d7ff6c; border-color:#c9ff2f; }
+.extraRit > button { background:#34462a; color:#d7ff6c; border-color:#c9ff2f; }
 .activeBoard :global(.icb-rit-fields) > .editorHint { grid-column:1/-1; }
