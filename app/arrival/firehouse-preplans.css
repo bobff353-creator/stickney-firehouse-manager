@@ -112,6 +112,8 @@
   .roof-meta:empty {display:none}
   .roof-section .btn,.roof-dialog .btn,.roof-row .icon-button,.roof-row summary {min-height:44px;max-width:100%;white-space:normal}
   .roof-dialog {width:min(900px,96vw);max-width:96vw;max-height:94dvh;overscroll-behavior:contain;margin:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:0 clamp(12px,2vw,24px) 20px;box-shadow:0 10px 55px #07172966}
+  .roof-dialog.hydrant-area {scrollbar-gutter:stable}
+  .roof-dialog.hydrant-area .roof-meta {min-height:44px}
   .roof-dialog::backdrop {background:#071729bd}
   .roof-dialog-bar {position:sticky;top:0;z-index:10;background:var(--surface);padding:12px 0;margin-bottom:14px;border-bottom:1px solid var(--line);flex-wrap:nowrap}
   .roof-dialog-bar strong {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

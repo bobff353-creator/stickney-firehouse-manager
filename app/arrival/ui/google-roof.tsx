@@ -34,6 +34,16 @@ export default function GoogleRoof({
     const abort = new AbortController();
     const listeners: { remove(): void }[] = [];
     let observer: ResizeObserver | undefined;
+    // Bounds can alternate between unusable and aligned as Chrome lays out
+    // the dialog. Hide an invalid overlay immediately, then wait for stable
+    // geometry before revealing it again. Duplicate tile events are harmless.
+    let pending: number | undefined;
+    let candidate: number | undefined;
+    const invalidate = () => {
+      window.clearTimeout(pending);
+      candidate = undefined;
+      onView(null);
+    };
     const stop = () => {
       if (!active) return;
       active = false;
@@ -42,7 +52,7 @@ export default function GoogleRoof({
       observer?.disconnect();
       listeners.forEach((l) => l.remove());
       element.replaceChildren();
-      onView(null);
+      invalidate();
     };
     const timeout = window.setTimeout(stop, 10000);
     const unsubscribe = subscribeGoogleMapFailure(stop);
@@ -84,7 +94,7 @@ export default function GoogleRoof({
       function sync() {
         if (!active || !ready || !element || !url) return;
         const bounds = map.getBounds();
-        if (!bounds || map.getTilt() || map.getHeading()) return onView(null);
+        if (!bounds || map.getTilt() || map.getHeading()) return invalidate();
         const sw = bounds.getSouthWest(),
           ne = bounds.getNorthEast();
         const size = alignedRoofSpan(
@@ -96,15 +106,21 @@ export default function GoogleRoof({
           [ne.lng(), ne.lat()],
         );
         if (!size) {
-          onView(null);
+          invalidate();
           // Some devices render raster zoom as an integer. Round outward.
           const zoom = map.getZoom();
           if (zoom !== undefined && zoom > target() + 0.001)
             map.setZoom(Math.floor(target()));
           return;
         }
-        window.clearTimeout(timeout);
-        onView({ url, span: size, requestedSpan: span });
+        if (candidate === size) return;
+        invalidate();
+        candidate = size;
+        pending = window.setTimeout(() => {
+          if (!active || candidate !== size) return;
+          window.clearTimeout(timeout);
+          onView({ url, span: size, requestedSpan: span });
+        }, 220);
       }
       listeners.push(
         map.addListener("tilesloaded", () => {
@@ -118,7 +134,7 @@ export default function GoogleRoof({
         if (!active || !element.clientWidth || element.clientWidth === width)
           return;
         width = element.clientWidth;
-        onView(null);
+        invalidate();
         map.setCenter(center);
         map.setZoom(target());
         sync();

@@ -191,7 +191,7 @@ function HydrantArea({ plan, span, rows, origin, close }: {
     return () => el.close();
   }, []);
   const area = sketchFrame(plan.footprint, span);
-  return <dialog className="roof-dialog" ref={dialog} aria-label="Nearby Stickney hydrants"
+  return <dialog className="roof-dialog hydrant-area" ref={dialog} aria-label="Nearby Stickney hydrants"
     onCancel={e => { e.preventDefault(); close(); }}>
     <div className="roof-dialog-bar">
       <strong>Within {nearbyFeet} ft of {origin.label} · {plan.address}</strong>
@@ -381,7 +381,12 @@ function RoofSurface({
             <AerialImage
               key={frame.aerial}
               url={frame.aerial}
-              onReady={(source) => setLoaded({ url: frame.aerial!, source })}
+              onReady={(source) => {
+                setLoaded({ url: frame.aerial!, source });
+                // Keep the first loaded neighborhood image and its pin scale.
+                // A late satellite result can still be selected explicitly.
+                if (areaRows) setAlternate(true);
+              }}
               onFailure={() => setFailed(frame.aerial!)}
             />
           )}
