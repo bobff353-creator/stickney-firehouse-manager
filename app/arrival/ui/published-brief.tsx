@@ -16,9 +16,17 @@ type Snapshot = {
 export default function PublishedBrief({
   id,
   close,
+  command,
 }: {
   id: string;
   close: () => void;
+  command?: {
+    address: string;
+    nearbyFeet?: number;
+    mayday: boolean;
+    parDue: boolean;
+    interrupted: boolean;
+  };
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<Snapshot>(),
@@ -42,6 +50,7 @@ export default function PublishedBrief({
     return () => dialog.close();
   }, []);
   useEffect(() => {
+    if (!id) return;
     const controller = new AbortController(),
       signal = controller.signal;
     const key = encodeURIComponent(id);
@@ -80,16 +89,27 @@ export default function PublishedBrief({
         <dialog
           ref={ref}
           className="roof-dialog crew-published"
-          aria-label="Approved preplan"
+          aria-label={id ? "Approved preplan" : "Incident preplan"}
           onCancel={close}
         >
-          <div className="roof-dialog-bar">
-            <strong>Approved preplan</strong>
+          <div className="roof-dialog-bar" style={command ? {flexWrap:"wrap"} : undefined}>
+            <strong>{id ? "Approved preplan" : "Incident preplan"}</strong>
             <button className="btn" type="button" onClick={close}>
-              Close
+              {command ? "← Back to Command Board" : "Close"}
             </button>
+            {command && (command.mayday || command.parDue || command.interrupted) && (
+              <strong className="crew-alert" role="alert" style={{whiteSpace:"normal",flexBasis:"100%",padding:"5px 10px"}}>
+                {[command.mayday && "MAYDAY ACTIVE", command.parDue && "PAR DUE", command.interrupted && "Board updates interrupted"].filter(Boolean).join(" · ")}
+              </strong>
+            )}
           </div>
-          {error ? (
+          {command && <p>Call · {command.address}</p>}
+          {command?.nearbyFeet !== undefined && (
+            <p className="crew-alert" role="alert">Nearby GPS match · {command.nearbyFeet} ft away. Verify the building and address before use.</p>
+          )}
+          {!id ? (
+            <p role="status">No approved preplan matched this call.</p>
+          ) : error ? (
             <p role="alert">
               {error}{" "}
               <button

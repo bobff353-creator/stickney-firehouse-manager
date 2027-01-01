@@ -19,6 +19,41 @@ function context() {
   };
 }
 
+test("assignment clocks use saved moves, survive refresh and PAR, and flag 15 minutes", async () => {
+  const {emptyIncidentCommandState,reduceIncidentCommandState,normalizeIncidentCommandState,assignmentElapsed}=await loadCommandModule();
+  let state=emptyIncidentCommandState();
+  const start=Date.parse(context().now);
+  const at=seconds=>new Date(start+seconds*1000).toISOString();
+  const save=(seconds,action)=>{
+    state=reduceIncidentCommandState(state,action,{...context(),now:at(seconds)}).state;
+    state=normalizeIncidentCommandState(JSON.parse(JSON.stringify(state)));
+    return state.units.E1201.assignmentStartedAt;
+  };
+  state.units.T1204={assignment:"Staging",status:"Staged",floor:"",side:"",crewStrength:null};
+  const attack={action:"assign-unit",unitId:"E1201",assignment:"Fire Attack",floor:"Floor 1",status:"On scene"};
+  const par=structuredClone(state.par);
+  assert.equal(save(0,{...attack,assignmentStartedAt:at(-60)}),at(0));
+  assert.equal(state.units.T1204.assignmentStartedAt,undefined);
+  assert.equal(save(50,{...attack,crewNames:"Example",crewStrength:3}),at(0));
+  assert.deepEqual(state.par,par);
+  assert.equal(save(60,{action:"confirm-par-unit",unitId:"E1201"}),at(0));
+  assert.equal(save(70,{...attack,unitId:"T1204"}),at(0));
+  assert.deepEqual(assignmentElapsed(at(0),start+899999),{text:"14:59",highlight:false});
+  assert.deepEqual(assignmentElapsed(at(0),start+900000),{text:"15:00",highlight:true});
+  assert.equal(assignmentElapsed(at(0),start+3601000).text,"1:00:01");
+  for(const value of [undefined,"invalid",at(1)]) assert.equal(assignmentElapsed(value,start),null);
+  assert.equal(save(905,{...attack,floor:"Floor 2"}),at(905));
+  assert.equal(save(910,{...attack,floor:"Floor 2",assignment:"Overhaul"}),at(910));
+  assert.equal(save(920,{...attack,floor:"",side:"C"}),at(920));
+  assert.equal(save(930,{...attack,floor:"",side:"D"}),at(930));
+  assert.equal(save(940,{...attack,floor:"",crewStrength:4}),at(930));
+  const rest={action:"set-rehab",unitIds:["E1201"],chiefEmployeeId:""};
+  assert.equal(save(950,rest),at(950));
+  assert.equal(save(960,rest),at(950));
+  assert.equal(save(990,{...rest,unitIds:[]}),at(990));
+  assert.equal(state.units.T1204.assignmentStartedAt,at(70));
+});
+
 test("command roles survive refreshes, keep legacy assignments, and clear only linked unit duties on release", async () => {
   const {emptyIncidentCommandState,reduceIncidentCommandState,normalizeIncidentCommandState,positionList,positionLabel} = await loadCommandModule();
   let state = emptyIncidentCommandState();
@@ -111,7 +146,7 @@ test("an outside side assignment clears the prior floor and keeps the unit assig
   const inside = reduceIncidentCommandState(emptyIncidentCommandState(), { action: "assign-unit", unitId: "E1201", assignment: "Fire Attack", floor: "Floor 1" }, context());
   for (const side of ["A", "B", "C", "D"]) {
     const outside = reduceIncidentCommandState(inside.state, { action: "assign-unit", unitId: "E1201", assignment: "Overhaul", floor: "", side, status: "On scene" }, context());
-    assert.deepEqual(outside.state.units.E1201, { assignment: "Overhaul", floor: "", side, status: "On scene", crewStrength: null });
+    assert.deepEqual(outside.state.units.E1201, { assignment: "Overhaul", floor: "", side, status: "On scene", crewStrength: null, assignmentStartedAt:context().now });
     assert.match(outside.summary, new RegExp(`outside on Side ${side}`));
     assert.deepEqual(outside.state.searches, {});
   }
@@ -411,7 +446,7 @@ test("Released removes active duties and PAR and preserves incident history unti
     {action:"assign-unit",unitId:id,assignment:"Staging",status:"On scene"}
   ])assert.throws(()=>move(released,mutation),/incident or manually added unit/);
   const back=move(released,{action:"return-unit",unitId:id});
-  assert.deepEqual(back.state.units[id],{status:"On scene",assignment:"Staging",floor:"",side:"",crewStrength:null});
+  assert.deepEqual(back.state.units[id],{status:"On scene",assignment:"Staging",floor:"",side:"",crewStrength:null,assignmentStartedAt:context().now});
   assert.throws(()=>move(back.state,{action:"return-unit",unitId:id}),/released unit/);
   const old=structuredClone(active);
   old.units[id].status="Released";

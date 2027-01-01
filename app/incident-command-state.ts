@@ -75,6 +75,7 @@ export type CommandUnitState = {
   floor: string;
   side: "" | "A" | "B" | "C" | "D";
   crewStrength: number | null;
+  assignmentStartedAt?: string;
   crewNames?: string;
 };
 
@@ -442,7 +443,8 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
       assignment: writeIn ? writeIn.label : oneOf(tacticalAssignments, mutation.assignment, "tactical assignment"),
       status: mutation.status ? oneOf(unitStatuses, mutation.status, "unit status") : existing.status,
       floor,
-      side: mutation.side && ["A", "B", "C", "D"].includes(mutation.side) ? mutation.side : "",
+      side: mutation.side === undefined && floor === existing.floor ? existing.side :
+        mutation.side && ["A", "B", "C", "D"].includes(mutation.side) ? mutation.side : "",
       crewStrength: Number.isFinite(crewStrength) ? crewStrength : null,
       ...(crewNames ? { crewNames } : {}),
     };
@@ -639,10 +641,36 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
 
   validateChiefChange(before,state,"rit",context);
   validateChiefChange(before,state,"rehab",context);
+  // Stamp the final, validated placement, including moves made through Rehab.
+  // Older assignments without a recorded start stay untimed until they move.
+  for (const [id, unit] of Object.entries(state.units)) {
+    const prior = before.units[id];
+    if (unit.status === "Released") {
+      delete unit.assignmentStartedAt;
+    } else if (!prior || unit.assignment !== prior.assignment || unit.floor !== prior.floor ||
+      unit.side !== prior.side || unit.status !== prior.status || chiefDuty(before,id) !== chiefDuty(state,id)) {
+      unit.assignmentStartedAt = context.now;
+    } else if (prior.assignmentStartedAt) {
+      unit.assignmentStartedAt = prior.assignmentStartedAt;
+    }
+  }
   state.revision += 1;
   state.updatedAt = context.now;
   state.updatedBy = context.actor;
   return { state, eventType, summary };
+}
+
+export function assignmentElapsed(startedAt: string | undefined, now: number) {
+  if (!startedAt) return null;
+  const seconds = Math.floor((now - Date.parse(startedAt)) / 1000);
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return {
+    text: (hours ? hours + ":" : "") + pad(minutes) + ":" + pad(seconds % 60),
+    highlight: seconds >= 15 * 60,
+  };
 }
 
 export function tacticalLevels(state: IncidentCommandState, approvedFloorCount?: number | null) {

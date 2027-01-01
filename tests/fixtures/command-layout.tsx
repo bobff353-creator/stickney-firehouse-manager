@@ -1,4 +1,5 @@
 import React from 'react';
+import {blankPlan} from "../../app/arrival/lib/preplan";
 import {createRoot} from 'react-dom/client';
 import CommandBoard from '../../app/incident-command-board';
 import {emptyIncidentCommandState, reduceIncidentCommandState, tacticalLevels} from '../../app/incident-command-state';
@@ -24,6 +25,7 @@ if (params.has("staging")) {
   state.units["Engine D"] = {assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
   state.units["Medic C"] = {assignment:"Ventilation",status:"On scene",floor:"Floor 1",side:"",crewStrength:null};
 }
+if (params.has("timers") && state.units["Medic C"]) state.units["Medic C"].assignmentStartedAt=new Date(Date.now()-905000).toISOString();
 if (params.has("chiefs")) {
   state.manualUnits=["AID BC 1","EN ROUTE"];
   state.units["AID BC 1"]={assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
@@ -32,12 +34,13 @@ if (params.has("chiefs")) {
 const data = {
   departmentId:'fixture', draftScope:'fixture-layout', selectedIncident:'fixture-incident',
   incident:{incidentId:'fixture-incident',reportNumber:'FICTIONAL',callType:'Fictional training call',address:'100 Example Street',city:'Test City',dispatchedAt:now,source:'Local fixture',receivedAt:now},
-  preplan:null, personnel:params.has('roles') ? [{id:'employee-1',name:'Example, Sam',rank:'Officer'}] : [], cadUnits:params.has('stickney') ? ['STIF'] : params.has('touch') ? ['Engine A','Truck B','Medic C','Engine D'] : ['Fixture Engine'],
+  preplan:params.has('plan') ? {id:"fixture-plan",match:params.has("near") ? {method:"gps",distanceFeet:130} : {method:"address",distanceFeet:0}} : null, personnel:params.has('roles') ? [{id:'employee-1',name:'Example, Sam',rank:'Officer'}] : [], cadUnits:params.has('stickney') ? ['STIF'] : params.has('touch') ? ['Engine A','Truck B','Medic C','Engine D'] : ['Fixture Engine'],
   state, events:[] as Record<string,unknown>[], canManage:!params.has('reader'),
   connection:{status:'stale',label:'Older stored incident · Upstream CAD connection not independently verified',stale:true,lastUpdatedAt:now}, generatedAt:now
 };
 const other=structuredClone(data);
 other.incident={...data.incident,incidentId:'other & call',reportNumber:'SECOND',callType:'Second response'};
+other.preplan=null;
 other.state.radioChannel='Second channel';
 other.state.par.remainingSeconds=600;
 other.state.par.intervalMinutes=10;
@@ -47,8 +50,17 @@ let fail = params.has('retry');
 let requests = 0;
 const root = document.getElementById('root')!;
 window.fetch=async(input,options)=>{
+  if (String(input)==="/api/arrival/brief/fixture-plan") {
+    if (params.has("planRetry") && !root.dataset.failedPlan) {
+      root.dataset.failedPlan="yes";
+      return Response.json({error:"Preplan unavailable"},{status:503});
+    }
+    return Response.json({plan:{...blankPlan(),name:"Training building",address:data.incident.address},revision:2,publishedAt:now});
+  }
+  if (String(input).startsWith("/api/arrival/observations?")) return Response.json({observations:[],limited:false});
   if (String(input).startsWith('/api/incident-command')) {
     if(!options?.method || options.method==='GET') {
+      data.generatedAt=other.generatedAt=new Date().toISOString();
       if (!params.has('multiple')) return Response.json(data);
       const id=new URL(String(input),location.origin).searchParams.get('incident');
       const available=calls.filter(call=>call.incident.incidentId!==root.dataset.cleared);

@@ -39,6 +39,13 @@ const save=async()=>{
   return await saved();
 };
 const field=name=>dialog.getByRole(name==="Crew count"?"spinbutton":"combobox",{name,exact:true});
+await open("staging&timers");
+const floorTimer=page.locator('.icb-floor-unit[data-drag-unit="Medic C"] [role=timer]');
+await floorTimer.waitFor();
+assert.equal(await floorTimer.getAttribute("data-review"),"true");
+const statusTimer=page.locator('.icb-assignment-list [data-drag-unit="Medic C"] [role=timer]');
+assert.match(await statusTimer.innerText(),/^15:/);
+await page.screenshot({path:out+"/"+(safari?"webkit-":"")+"timers.png",fullPage:true});
 // Command positions, crew independence, shared RIT Chief, concurrent editing.
 await open("roles&multiple&staging");
 const positions = page.locator(".icb-command-positions");
@@ -319,6 +326,8 @@ const names=dialog.getByLabel("Crew names (optional)",{exact:true});
 await names.fill("Test One, Test Two");
 let state=await save();
 assert.equal(state.units["Engine A"].floor,"Floor 2");
+assert.ok(state.units["Engine A"].assignmentStartedAt);
+await page.locator('.icb-floor-unit[data-drag-unit="Engine A"] [role=timer]').filter({hasText:/^00:/}).waitFor();
 assert.equal(state.units["Engine A"].crewNames,"Test One, Test Two");
 assert.match(await page.locator(".icb-assignment-list").innerText(),/Test One, Test Two/);
 assert.equal(state.searches["Floor 2"].primary,"in_progress");
@@ -504,8 +513,37 @@ assert.equal(await page.locator(".icb-building-floor > strong").innerText(),"Flo
 await record(()=>heightPicker.selectOption("2"));
 assert.equal(await floors.locator("button").count(),2);
 console.log("Single unconfirmed level is blank and confirmed levels remain selectable");
+const planButton=page.locator(".icb-address").getByRole("button",{name:/100 Example Street/i});
+const backToCommand=page.getByRole("button",{name:/Back to Command Board/});
+for (const [width,height,params] of [[1024,768,"plan&planRetry"],[390,844,"plan&near&reader"],[1440,721,""]]) {
+  await page.setViewportSize({width,height});
+  await open("staging&timers&multiple&"+params);
+  await page.evaluate(()=>Object.defineProperty(document,"fullscreenEnabled",{value:false}));
+  await enterFit();
+  if (width===1024) await card.tap();
+  if (width===390) await page.evaluate(()=>localStorage.setItem("stickney-arrival-theme","dark"));
+  await planButton.tap();
+  if(width===1024) {
+    await page.getByText("Preplan unavailable").waitFor();
+    await button("Retry").tap();
+  }
+  if(params) await page.getByRole("heading",{name:"Training building"}).waitFor();
+  else await page.getByText("No approved preplan matched this call.").waitFor();
+  if(width===390) await page.getByText(/Nearby GPS match/).waitFor();
+  await page.locator("dialog.crew-published").evaluate(el=>el.scrollTop=el.scrollHeight);
+  assert.ok(await backToCommand.evaluate(el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
+  await page.screenshot({path:out+"/"+(safari?"webkit-":"")+"plan"+width+".png"});
+  await backToCommand.tap();
+  if (width===390) await page.evaluate(()=>localStorage.removeItem("stickney-arrival-theme"));
+  await fitBoard.waitFor();
+  assert.equal(await saved(),null);
+  assert.equal(await floorTimer.getAttribute("data-review"),"true");
+  if(width===1024) assert.equal(await card.getAttribute("aria-pressed"),"true");
+  await checkFit(false);
+}
+console.log("Preplan read, retry, GPS warning, no match, selection, timers and return passed");
 // Same address, distinct calls. A switch is a read, never an assignment.
-const switchButton=page.locator(".icb-address button[aria-haspopup=dialog]");
+const switchButton=page.locator(".icb-address").getByRole("button",{name:"Choose open call (2)"});
 const callsDialog=page.getByRole("dialog",{name:"Open calls"});
 const second=callsDialog.getByRole("button",{name:/SECOND/});
 const firstCall=callsDialog.getByRole("button",{name:/FICTIONAL/});
@@ -524,11 +562,11 @@ for(const [width,height] of [[1440,721],[1024,768],[390,844],[320,640]]) {
   await page.evaluate(()=>{document.querySelector("#root").dataset.failSwitch="other & call";});
   await second.tap();
   await callsDialog.getByText(/Could not open/).waitFor();
-  assert.match(await switchButton.innerText(),/FICTIONAL/i);
+  assert.match(await page.locator(".icb-address").innerText(),/FICTIONAL/i);
   await second.tap();
   await callsDialog.waitFor({state:"hidden"});
   assert.equal(new URL(page.url()).searchParams.get("incident"),"other & call");
-  assert.match(await switchButton.innerText(),/SECOND/i);
+  assert.match(await page.locator(".icb-address").innerText(),/SECOND/i);
   assert.equal(await radio.inputValue(),"Second channel");
   assert.equal(await page.locator(".icb-header-par strong").innerText(),"10:00");
   assert.ok(await fitBoard.isVisible());
@@ -736,6 +774,10 @@ assert.equal(await alertText.count(),0);
 await mayday.tap();
 assert.equal(await alertText.count(),0);
 await record(()=>button("Activate MAYDAY").tap());
+await alertText.waitFor();
+await planButton.tap();
+await page.locator("dialog.crew-published").getByRole("alert").filter({hasText:"MAYDAY ACTIVE"}).waitFor();
+await backToCommand.tap();
 await alertText.waitFor();
 await checkFit(false);
 const perimeter=await page.locator(".mayday-active").evaluate(board=>[...board.children].some(child=>{

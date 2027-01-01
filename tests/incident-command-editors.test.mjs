@@ -77,7 +77,7 @@ test("removing Rehab units stages their actual assignment and preserves crew cou
   state = reduce(state, { action: "set-rehab", unitIds: ["FIXTURE-E1", "FIXTURE-T1"], chiefEmployeeId: "" });
   state = reduce(state, { action: "set-rehab", unitIds: ["FIXTURE-T1"], chiefEmployeeId: "" });
   assert.deepEqual(state.rehab.unitIds, ["FIXTURE-T1"]);
-  assert.deepEqual(state.units["FIXTURE-E1"], { assignment: "Staging", status: "Staged", floor: "", side: "", crewStrength: 4 });
+  assert.deepEqual(state.units["FIXTURE-E1"], { assignment: "Staging", status: "Staged", floor: "", side: "", crewStrength: 4, assignmentStartedAt:state.updatedAt });
   assert.equal(state.units["FIXTURE-T1"].assignment, "Rehab");
   assert.equal(state.units["FIXTURE-T1"].status, "Rehab");
 });
