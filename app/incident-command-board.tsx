@@ -15,7 +15,7 @@ import { changeCommandEditor, commandEditorDirty, reconcileCommandEditors, revie
 import { confirmLeavingWork, useUnsavedWork } from "./use-unsaved-work";
 import {
   positionList, positionLabel, positionAssignee, type CommandPosition,
-  availableForRit, availableChief, chiefDuty, idleOnScene, type ChiefSector,
+  availableForRit, availableChief, chiefDuty, idleOnScene, incidentRoster, inRit, ritConflicts, type ChiefSector,
   emptyIncidentCommandState,
   searchPhases,
   supportResources,
@@ -79,9 +79,9 @@ type BoardData = {
 };
 type ConfirmState =
   | { kind: "mayday"; scope:string; revision:number }
-  | { kind: "search"; level: string; phase: SearchPhase }
+  | { kind: "search"; level: string; phase: SearchPhase; scope: string; revision: number }
   | { kind: "call-par"; scope: string; revision: number }
-  | { kind: "end-call" }
+  | { kind: "end-call" | "reset-par"; scope: string; revision: number }
   | null;
 type AssignmentDraft = {
   unitId: string;
@@ -95,6 +95,8 @@ type AssignmentDraft = {
 };
 type BuildingSide = Exclude<AssignmentDraft["side"], "">;
 type HazardStatusDraft = {
+  original: TacticalHazard;
+  scope: string;
   hazardId: string;
   status: TacticalHazard["status"];
   mitigationNote: string;
@@ -258,6 +260,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const [assignmentDraft, setAssignmentDraft] = useState<(AssignmentDraft & { scope: string; revision: number }) | null>(null);
   const [hazardEditorOpen, setHazardEditorOpen] = useState(false);
   const [hazardDraft, setHazardDraft] = useState<{ label: string; floor: string; side: TacticalHazard["side"] }>({ label: "", floor: "Level unknown", side: "" });
+  const [sideList, setSideList] = useState<BuildingSide | null>(null);
   const [hazardStatusDraft, setHazardStatusDraft] = useState<HazardStatusDraft | null>(null);
   const [zoom, setZoom] = useState<{scope:string;name:string} | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -330,6 +333,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
         setPlanScope("");
         setFreeFirst(false);
         setHazardEditorOpen(false);
+        setSideList(null);
         setHazardStatusDraft(null);
         setHazardDraft({label:"", floor:"Level unknown", side:""});
         setManualUnitDraft("");
@@ -488,8 +492,8 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const parSeconds = useMemo(() => {
     if (!state) return 0;
     if (state.par.status !== "running" || !state.par.startedAt) return state.par.remainingSeconds;
-    return Math.max(0, state.par.remainingSeconds - Math.max(0, Math.floor((clock - Date.parse(state.par.startedAt)) / 1000)));
-  }, [clock, state]);
+    return Math.max(0, state.par.remainingSeconds - Math.max(0, Math.floor((clock + serverOffset - Date.parse(state.par.startedAt)) / 1000)));
+  }, [clock, serverOffset, state]);
   const parText = `${String(Math.floor(parSeconds / 60)).padStart(2, "0")}:${String(parSeconds % 60).padStart(2, "0")}`;
   const [toneUnavailable, setToneUnavailable] = useState(false);
   const armAlertTone = useCallback(async () => {
@@ -537,7 +541,8 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const retainedLevels = levels.filter((level) => level === "Basement" ? state?.building.basement !== "present" : level === "Level unknown" ? Boolean(state?.building.floorCount || data?.preplan?.floorCount) : Number(/^Floor (\d+)$/.exec(level)?.[1]) > floorCount);
   const commandDisabled = !data?.canManage || saving || Boolean(draft) || Boolean(state?.closeout.endedAt);
   const criticalDisabled = commandDisabled || !online || !readHealthy;
-  const incidentUnits = [...new Set([...(data?.cadUnits ?? []), ...(state?.manualUnits ?? [])])];
+  const incidentUnits = state ? incidentRoster(state, data?.cadUnits ?? []) : [];
+  const missingFromDispatch = (id:string) => !data?.cadUnits.includes(id) && !state?.manualUnits.includes(id);
   const onSceneUnits = incidentUnits.filter(id => state?.units[id]?.status !== "Released");
   const releasedUnits = incidentUnits.filter(id => state?.units[id]?.status === "Released");
   const returningUnit = releasedUnits.find(id => id.toUpperCase() === manualUnitDraft.trim().replace(/\s+/g, " ").toUpperCase());
@@ -562,6 +567,8 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const addManualUnit = () => {
     const unitId = manualUnitDraft.trim().replace(/\s+/g, " ");
     if (!unitId) return setNotice("Enter a unit name or identifier.");
+    const existing = onSceneUnits.find(id => id.toUpperCase() === unitId.toUpperCase());
+    if (existing) return setNotice(`${existing} is already on the board. Review its saved assignment.`);
     setManualUnitDraft("");
     setShowManualUnitEntry(false);
     void mutate(returningUnit ? { action: "return-unit", unitId: returningUnit } : { action: "add-manual-unit", unitId });
@@ -578,7 +585,10 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const unitsAtLevel = (level: string) => Object.entries(state?.units ?? {}).filter(([unitId, unit]) => onSceneUnits.includes(unitId) && unit.floor === level);
   const roofCrews = unitsAtLevel("Roof");
   const roofHazards = state?.hazards.filter(hazard => hazard.floor === "Roof" && !hazard.side) ?? [];
-  const hazardForSide = (side: TacticalHazard["side"]) => state?.hazards.find((hazard) => hazard.side === side && hazard.status !== "resolved") ?? state?.hazards.find((hazard) => hazard.side === side);
+  const hazardsOn = (side: BuildingSide) => state?.hazards.filter(h => h.side === side) ?? [];
+  const latestHazard = state?.hazards.find(h => h.id === hazardStatusDraft?.hazardId);
+  const hazardChanged = hazardStatusDraft && (editorScope !== hazardStatusDraft.scope ||
+    JSON.stringify(latestHazard) !== JSON.stringify(hazardStatusDraft.original));
 
   const openAssignmentEditor = (
     unitId: string,
@@ -674,11 +684,12 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   };
   const openHazardStatusEditor = (hazard: TacticalHazard) => {
     if (commandDisabled) return;
-    setHazardStatusDraft({ hazardId: hazard.id, status: hazard.status, mitigationNote: hazard.mitigationNote });
+    setSideList(null);
+    setHazardStatusDraft({ original: hazard, scope: editorScope, hazardId: hazard.id, status: hazard.status, mitigationNote: hazard.mitigationNote });
   };
   const outsideSide = (side: BuildingSide) => {
     const outsideUnits = unitsAtLevel("").filter(([, unit]) => unit.side === side);
-    const hazard = hazardForSide(side);
+    const hazards = hazardsOn(side);
     return <div className={styles.outsideSide} data-side={side} onDragOver={event => {
       if (commandDisabled) return;
       event.preventDefault();
@@ -692,21 +703,25 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           {unitId}{assignmentTimer(unitId)}
         </button></li>)}
       </ul>}
-      {hazard && <button type="button" className={styles.outsideHazard} disabled={commandDisabled} aria-label={`Edit Side ${side} hazard`} onClick={() => openHazardStatusEditor(hazard)}>!</button>}
+      {hazards.length > 0 && <button type="button" className={styles.outsideHazard}
+        aria-label={`Side ${side} hazards (${hazards.length})`} aria-haspopup="dialog"
+        onClick={() => hazards.length === 1 && !commandDisabled ? openHazardStatusEditor(hazards[0]) : setSideList(side)}>
+        {hazards.every(h => h.status === "resolved") ? "✓" : "!"} {hazards.length}
+      </button>}
     </div>;
   };
   const saveHazardStatus = () => {
-    if (!hazardStatusDraft) return;
+    if (!hazardStatusDraft || hazardChanged || commandDisabled) return;
     if (hazardStatusDraft.status !== "active" && !hazardStatusDraft.mitigationNote.trim()) return setNotice("Describe how the hazard was mitigated or resolved.");
-    const draft = hazardStatusDraft;
+    const {hazardId,status,mitigationNote} = hazardStatusDraft;
     setHazardStatusDraft(null);
-    void mutate({ action: "update-hazard", ...draft });
+    void mutate({ action: "update-hazard", hazardId, status, mitigationNote });
   };
   const searchStatus = (level: string, phase: SearchPhase): SearchStatus => state?.searches[level]?.[phase] ?? "not_started";
   const changeSearch = (level: string, phase: SearchPhase) => {
     const current = searchStatus(level, phase);
     if (current === "not_started") void mutate({ action: "set-search", level, phase, status: "in_progress" });
-    else if (current === "in_progress") setConfirm({ kind: "search", level, phase });
+    else if (current === "in_progress" && state) setConfirm({ kind: "search", level, phase, scope: editorScope, revision: state.revision });
   };
   // Some tablet browsers only support full screen for video. Fit the same
   // mounted board to the visible viewport there, preserving every draft.
@@ -739,17 +754,19 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     const pending = confirm;
     setConfirm(null);
     if (!pending) return;
-    if (pending.kind === "call-par") {
-      if (criticalDisabled || pending.scope !== editorScope || pending.revision !== state?.revision) {
-        setNotice("PAR was not cleared. Review the current board and call for PAR again.");
-        return;
-      }
+    if (criticalDisabled || pending.scope !== editorScope || pending.revision !== state?.revision) {
+      setNotice(pending.kind === "call-par" ? "PAR was not cleared. Review the current board and call for PAR again."
+        : pending.kind === "mayday" ? "MAYDAY status was not changed. Review the current board and confirm again."
+        : "The board changed or is unavailable. Review the current board and confirm again.");
+      return;
+    }
+    if (pending.kind === "reset-par") {
+      void armAlertTone();
+      alertedParRef.current = "";
+      await mutate({action:"reset-par"});
+    } else if (pending.kind === "call-par") {
       await mutate({ action: "call-par", confirmation: "CALL FOR PAR" });
     } else if (pending.kind === "mayday") {
-      if (criticalDisabled || pending.scope !== editorScope || pending.revision !== state?.revision) {
-        setNotice("MAYDAY status was not changed. Review the current board and confirm again.");
-        return;
-      }
       await mutate({ action: "set-mayday", active: true, confirmation: "CONFIRM MAYDAY" });
     } else if (pending.kind === "search") {
       await mutate({ action: "set-search", level: pending.level, phase: pending.phase, status: "confirmed" });
@@ -913,7 +930,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   </>;
   const proposed = { ...state, rit:ritDraft, rehab:{ ...state.rehab, ...rehabDraft } };
   const reservedChief = (id:string) => chiefDuty(state,id) || chiefDuty(proposed,id);
-  const chiefOptions = (sector:ChiefSector) => onSceneUnits.filter(id=>
+  const chiefOptions = (sector:ChiefSector) => onSceneUnits.filter(id=>!missingFromDispatch(id) &&
     availableChief(state,id,sector) && availableChief(proposed,id,sector));
   const ritChiefs = chiefOptions("rit"), rehabChiefs = chiefOptions("rehab");
   const staleChief = (sector:ChiefSector, options:string[]) => {
@@ -939,13 +956,18 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       </select>
     </label>;
   }
-  const freeCrews = new Set(onSceneUnits.filter(id=>freeIncidentUnit(state,id) && freeIncidentUnit(proposed,id)));
+  const freeCrews = new Set(onSceneUnits.filter(id=>!missingFromDispatch(id) && freeIncidentUnit(state,id) && freeIncidentUnit(proposed,id)));
   const largeRoster = onSceneUnits.length > 6;
   const unitCards = largeRoster && freeFirst
     ? [...freeCrews, ...onSceneUnits.filter(id=>!freeCrews.has(id))]
     : onSceneUnits;
+  const ritProblems = (board: IncidentCommandState) => [...new Set([...ritConflicts(board),
+    ...[board.rit.unitId,...board.rit.additionalUnitIds].filter(id => id && missingFromDispatch(id))])];
+  const savedRitProblems = ritProblems(state);
+  const blockedReady = ritProblems(proposed);
+  const reservedRit = (id:string) => inRit(state,id) || inRit(proposed,id);
   const extraRit = ritDraft.additionalUnitIds ?? [];
-  const ritOptions = stagedUnits.filter(id => !reservedChief(id) && id !== ritDraft.unitId && !extraRit.includes(id) && availableForRit(state, id));
+  const ritOptions = stagedUnits.filter(id => !missingFromDispatch(id) && !reservedChief(id) && id !== ritDraft.unitId && !extraRit.includes(id) && availableForRit(state, id));
   const unavailableRit = extraRit.filter(id => !onSceneUnits.includes(id) ||
     (!state.rit.additionalUnitIds.includes(id) && !availableForRit(state, id)));
   const emergency = state.mayday.active ? state.mayday.details : undefined;
@@ -956,6 +978,13 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
         label: "Activate MAYDAY",
         tone: "danger" as const,
       }
+    : confirm?.kind === "reset-par"
+      ? {
+          title: "Reset PAR and clear checkmarks?",
+          description: "The countdown will restart. Previous confirmations stay in History.",
+          label: "Reset and clear PAR",
+          tone: "warning" as const,
+        }
     : confirm?.kind === "call-par"
       ? {
           title: "Call for a new PAR?",
@@ -1050,9 +1079,19 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       </section>
     </div>}
 
-    {hazardStatusDraft && (() => {
-      const hazard = state.hazards.find((candidate) => candidate.id === hazardStatusDraft.hazardId);
-      if (!hazard) return null;
+    {sideList && <div className="icb-editor-backdrop" role="presentation" onKeyDown={event => { if (event.key === "Escape") setSideList(null); }}>
+      <section className={`icb-quick-editor ${styles.hazardEditor}`} role="dialog" aria-modal="true" aria-label={`Side ${sideList} hazards`}>
+        <header><strong>Side {sideList} hazards</strong><button autoFocus type="button" onClick={() => setSideList(null)}>Close</button></header>
+        <div className={styles.sideList}>
+          {hazardsOn(sideList).map(h => <button type="button" key={h.id} disabled={commandDisabled} onClick={() => openHazardStatusEditor(h)}>
+            <b>{sentence(h.status)} · {h.label}</b>
+            {h.mitigationNote && <span>{h.mitigationNote}</span>}
+          </button>)}
+        </div>
+      </section>
+    </div>}
+    {hazardStatusDraft && hazardStatusDraft.scope === editorScope && (() => {
+      const hazard = hazardStatusDraft.original;
       return <div className="icb-editor-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHazardStatusDraft(null); }}>
         <section className={`icb-quick-editor icb-hazard-status-editor ${styles.hazardEditor}`} role="dialog" aria-modal="true" aria-labelledby="icb-hazard-status-title">
           <header><div><small>TACTICAL HAZARD</small><strong id="icb-hazard-status-title">{hazard.label}</strong></div><button type="button" onClick={() => setHazardStatusDraft(null)} aria-label="Close hazard editor">×</button></header>
@@ -1061,8 +1100,13 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             {(["active", "mitigated", "resolved"] as const).map((status) => <button type="button" key={status} className={hazardStatusDraft.status === status ? `active ${status}` : status} onClick={() => setHazardStatusDraft((current) => current ? { ...current, status } : current)}>{status === "active" ? "⚠ Active" : status === "mitigated" ? "◐ Mitigated" : "✓ Resolved"}</button>)}
           </div>
           <label className="icb-hazard-note"><span>MITIGATION / RESOLUTION NOTE {hazardStatusDraft.status === "active" ? "(OPTIONAL)" : "(REQUIRED)"}</span><textarea autoFocus={hazardStatusDraft.status !== "active"} maxLength={240} value={hazardStatusDraft.mitigationNote} onChange={(event) => setHazardStatusDraft((current) => current ? { ...current, mitigationNote: event.target.value } : current)} placeholder="Describe what was corrected, isolated, or made safe" /></label>
+          {hazardChanged && <p role="alert" className={styles.editorHint}>
+            This hazard changed. Your draft has not been saved. {latestHazard
+              ? <button type="button" disabled={commandDisabled} onClick={() => openHazardStatusEditor(latestHazard)}>Discard draft and view latest · {sentence(latestHazard.status)}</button>
+              : "Close and review the board."}
+          </p>}
           <p>Saving creates a timestamped Command Board history entry. The hazard stays visible so crews can see its current status.</p>
-          <footer><button type="button" onClick={() => setHazardStatusDraft(null)}>Cancel</button><button type="button" className="primary" disabled={commandDisabled || (hazardStatusDraft.status !== "active" && !hazardStatusDraft.mitigationNote.trim())} onClick={saveHazardStatus}>Save Hazard Status</button></footer>
+          <footer><button type="button" onClick={() => setHazardStatusDraft(null)}>Cancel</button><button type="button" className="primary" disabled={commandDisabled || !!hazardChanged || (hazardStatusDraft.status !== "active" && !hazardStatusDraft.mitigationNote.trim())} onClick={saveHazardStatus}>Save Hazard Status</button></footer>
         </section>
       </div>;
     })()}
@@ -1122,7 +1166,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       <div className="icb-header-par"><span>PAR COUNTDOWN</span><strong className={parSeconds === 0 ? "due" : ""}>{parSeconds === 0 ? "DUE" : parText}</strong></div>
       <label className="icb-interval"><span>INTERVAL</span><select disabled={criticalDisabled} value={state.par.intervalMinutes} onChange={(event) => void mutate({ action: "set-par-interval", intervalMinutes: Number(event.target.value) })}>{[10, 15, 20, 30].map((minutes) => <option key={minutes} value={minutes}>{minutes}</option>)}</select></label>
       <button className="icb-header-action" disabled={criticalDisabled} onClick={() => { void armAlertTone(); void mutate({ action: "toggle-par" }); }}>{state.par.status === "running" ? "Pause" : "Start"}</button>
-      <button className="icb-header-action" disabled={criticalDisabled} onClick={() => { void armAlertTone(); alertedParRef.current = ""; void mutate({ action: "reset-par" }); }}>Reset</button>
+      <button className="icb-header-action" disabled={criticalDisabled} onClick={() => setConfirm({ kind: "reset-par", scope: editorScope, revision: state.revision })}>Reset</button>
       <label className="icb-radio"><span>RADIO CHANNEL</span><input disabled={commandDisabled} value={radioDraft} maxLength={80} onFocus={() => setEditingRadio(true)} onChange={(event) => setRadioDraft(event.target.value)} onBlur={saveRadio} placeholder="Not assigned" /></label>
       <button className="icb-fullscreen" onClick={() => void toggleFullscreen()}>{isFullscreen ? "EXIT FULL SCREEN" : "FULL SCREEN"}</button>
       <div className={styles.emergencyActions}>
@@ -1202,7 +1246,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             const index = onSceneUnits.indexOf(unitId);
             const unit = state.units[unitId];
             const draggable = !commandDisabled;
-            return <button key={unitId} data-drag-unit={unitId} draggable={draggable} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} title={draggable ? "Tap to select, or drag to a floor, side or Rehab" : undefined} style={{ "--unit-color": ["#d9932f", "#32a975", "#28a9d1"][index % 3] } as CSSProperties} className={selectedUnit === unitId ? "selected" : ""} onDragStart={(event) => startUnitDrag(event, unitId)} onClick={() => toggleUnit(unitId)}><strong>{unitId}</strong><span>{largeRoster && freeCrews.has(unitId) ? "Free · " : ""}{unit?.status || "Responding"}</span><i /></button>;
+            return <button key={unitId} data-drag-unit={unitId} draggable={draggable} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} title={draggable ? "Tap to select, or drag to a floor, side or Rehab" : undefined} style={{ "--unit-color": ["#d9932f", "#32a975", "#28a9d1"][index % 3] } as CSSProperties} className={selectedUnit === unitId ? "selected" : ""} onDragStart={(event) => startUnitDrag(event, unitId)} onClick={() => toggleUnit(unitId)}><strong>{unitId}</strong>{missingFromDispatch(unitId) && <span className={styles.editorHint} title="Saved on the board but missing from the latest dispatch list">Verify roster</span>}<span>{largeRoster && freeCrews.has(unitId) ? "Free · " : ""}{unit?.status || "Responding"}</span><i /></button>;
           })}</div>
           <div className="icb-stage-strip">
             <span>{panel === "Units on Scene"
@@ -1228,7 +1272,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
                 {assignmentTimer(unitId)}
                 {unit?.crewNames && <small className={styles.crewNames}>{unit.crewNames}</small>}
               </div>
-              <button type="button" className="icb-edit-assignment" disabled={commandDisabled} onClick={(event) => { event.stopPropagation(); openAssignmentEditor(unitId); }}>{chiefDuty(state,unitId) || unit?.assignment || "Assign unit"}</button>
+              <button type="button" className="icb-edit-assignment" disabled={commandDisabled} onClick={(event) => { event.stopPropagation(); openAssignmentEditor(unitId); }}>{chiefDuty(state,unitId) || (idleOnScene(unit) && inRit(state,unitId) ? "RIT" : idleOnScene(unit) && state.rehab.providerUnitId === unitId ? "Rehab crew" : unit?.assignment || "Assign unit")}</button>
               <button className={confirmed ? "confirmed" : ""} disabled={criticalDisabled || Boolean(confirmed)} onClick={(event) => { event.stopPropagation(); void mutate({ action: "confirm-par-unit", unitId }); }}>{confirmed ? "PAR ✓" : "PAR"}</button>
             </article>;
           })}</div>}
@@ -1324,7 +1368,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
                   {rehabDraft.providerUnitId && !onSceneUnits.includes(rehabDraft.providerUnitId) && <option disabled value={rehabDraft.providerUnitId}>{rehabDraft.providerUnitId} · unavailable</option>}
                   {onSceneUnits.map(id => {
                     const resting = state.rehab.unitIds.includes(id) || state.units[id]?.status === "Rehab";
-                    return <option key={id} value={id} disabled={resting || !!reservedChief(id)}>{id}{resting ? " · resting" : reservedChief(id) ? " · Chief" : ""}</option>;
+                    return <option key={id} value={id} disabled={resting || reservedRit(id) || !!reservedChief(id)}>{id}{reservedRit(id) ? " · RIT" : resting ? " · resting" : reservedChief(id) ? " · Chief" : ""}</option>;
                   })}
                 </select>
               </label>
@@ -1333,7 +1377,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
               <label className="icb-rehab-note"><span>REHAB ASSIGNMENT / LOCATION</span><input disabled={!data.canManage} maxLength={120} value={rehabDraft.assignmentNote} onChange={(event) => setRehabDraft((current) => ({ ...current, assignmentNote: event.target.value }))} placeholder="Type assignment or rehab location" /></label>
               {rehabDirty && <p className={styles.editorHint} role="status">{editors.rehab.conflict ? "Saved Rehab changed. Review the comparison above before saving." : "Unsaved Rehab changes"}</p>}
               <p className={styles.sectorHelp}>Choose the unit running Rehab. Use Units in Rehab for crews resting here.</p>
-              <button disabled={commandDisabled || staleRehabChief || editors.rehab.conflict || Boolean(rehabDraft.providerUnitId && (!onSceneUnits.includes(rehabDraft.providerUnitId) || state.rehab.unitIds.includes(rehabDraft.providerUnitId)))} onClick={() => {
+              <button disabled={commandDisabled || staleRehabChief || editors.rehab.conflict || Boolean(rehabDraft.providerUnitId && (!onSceneUnits.includes(rehabDraft.providerUnitId) || reservedRit(rehabDraft.providerUnitId) || state.rehab.unitIds.includes(rehabDraft.providerUnitId)))} onClick={() => {
                 const sector = { ...rehabDraft, assignmentNote: rehabDraft.assignmentNote.trim().replace(/\s+/g, " ") };
                 setRehabDraft(sector);
                 void mutate({ action: "set-rehab-sector", ...sector });
@@ -1344,12 +1388,12 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           <section {...panelProps("RIT Team")} className={`icb-dark-panel icb-rit-team ${styles.centerDisclosure}`}>
             <header>
               <button type="button" className="icb-panel-toggle" aria-expanded={ritOpen} aria-controls="icb-rit-fields" onClick={() => toggleSector("RIT Team", () => setRitExpanded(current => !current))}><span>RIT TEAM</span><b aria-hidden="true">{ritOpen ? "−" : "+"}</b></button>
-              <small className={state.rit.readiness === "ready" ? "ready" : ""}>{!ritOpen && ritDirty ? "Unsaved edits" : `${sentence(state.rit.readiness)}${state.rit.additionalUnitIds?.length ? ` · ${state.rit.additionalUnitIds.length+1} units` : ""}`}</small>{panelButton("RIT Team")}
+              <small className={!savedRitProblems.length && state.rit.readiness === "ready" ? "ready" : ""}>{savedRitProblems.length ? "Review units" : !ritOpen && ritDirty ? "Unsaved edits" : `${sentence(state.rit.readiness)}${state.rit.additionalUnitIds?.length ? ` · ${state.rit.additionalUnitIds.length+1} units` : ""}`}</small>{panelButton("RIT Team")}
             </header>
             <div id="icb-rit-fields" className="icb-rit-fields" hidden={!ritOpen}>
               {chiefPicker("rit",ritChiefs)}
               {staleRitChief && <p className={styles.editorHint} role="alert">RIT Chief is unavailable. Choose another unit or clear the selection.</p>}
-              <label><span>RIT UNIT</span><select disabled={!data.canManage} value={ritDraft.unitId} onChange={(event) => setRitDraft((current) => ({ ...current, unitId: event.target.value }))}><option value="" disabled={extraRit.length>0}>Assign unit</option>{onSceneUnits.map((unitId) => <option key={unitId} disabled={extraRit.includes(unitId) || !!reservedChief(unitId)}>{unitId}</option>)}</select></label>
+              <label><span>RIT UNIT</span><select disabled={!data.canManage} value={ritDraft.unitId} onChange={(event) => setRitDraft((current) => ({ ...current, unitId: event.target.value }))}><option value="" disabled={extraRit.length>0}>Assign unit</option>{onSceneUnits.map((unitId) => <option key={unitId} value={unitId} disabled={extraRit.includes(unitId) || !!reservedChief(unitId) || unitId === state.rehab.providerUnitId || unitId === rehabDraft.providerUnitId || state.rehab.unitIds.includes(unitId)}>{unitId}</option>)}</select></label>
               <label><span>READINESS</span><select disabled={!data.canManage} value={ritDraft.readiness} onChange={(event) => setRitDraft((current) => ({ ...current, readiness: event.target.value as typeof current.readiness }))}><option value="not_reported">Not reported</option><option value="assembling">Assembling</option><option value="ready">Ready</option></select></label>
               {ritDraft.unitId && <fieldset className={styles.extraRit} disabled={!data.canManage || saving}>
                 <legend>Additional RIT units</legend>
@@ -1363,8 +1407,9 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
                   onAdd={id => setRitDraft({...ritDraft, additionalUnitIds:[...extraRit,id]})}/>
               </fieldset>}
               {ritDirty && <p className={styles.editorHint} role="status">{editors.rit.conflict ? "Saved RIT changed. Review the comparison above before saving." : "Unsaved RIT changes"}</p>}
+              {blockedReady.length > 0 && <p className={styles.editorHint} role="alert">Review {blockedReady.join(", ")}. Ready requires available crews on scene, staged or assigned to RIT. Check dispatch and Rehab.</p>}
               {ritDraft.readiness === "ready" && !ritDraft.unitId && <p className={styles.editorHint} role="status">Assign a RIT unit before marking the team ready.</p>}
-              <button disabled={commandDisabled || staleRitChief || editors.rit.conflict || unavailableRit.length > 0 || (ritDraft.readiness === "ready" && !ritDraft.unitId)} onClick={() => void mutate({ action: "set-rit", ...ritDraft })}>SAVE RIT</button>
+              <button disabled={commandDisabled || staleRitChief || editors.rit.conflict || unavailableRit.length > 0 || inRit(proposed,state.rehab.providerUnitId) || (ritDraft.readiness === "ready" && (!ritDraft.unitId || blockedReady.length > 0))} onClick={() => void mutate({ action: "set-rit", ...ritDraft })}>SAVE RIT</button>
             </div>
           </section>
         </div>
@@ -1403,7 +1448,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
 
     <footer className="icb-reference-footer">
       <span role="status" title={`Revision ${state.revision}${state.updatedBy ? ` · ${state.updatedBy}` : ""}`}>{saving ? "Saving…" : state.updatedAt ? `Last saved ${formatTime(state.updatedAt)}` : "No board changes yet"}</span>
-      <div className="icb-footer-actions"><button type="button" onClick={() => setHistoryOpen(true)}>History · {data.events.length}</button><button type="button" className="end" disabled={criticalDisabled || state.mayday.active} onClick={() => setConfirm({ kind: "end-call" })}>End Call</button></div>
+      <div className="icb-footer-actions"><button type="button" onClick={() => setHistoryOpen(true)}>History · {data.events.length}</button><button type="button" className="end" disabled={criticalDisabled || state.mayday.active} onClick={() => setConfirm({ kind: "end-call", scope: editorScope, revision: state.revision })}>End Call</button></div>
     </footer>
   </section>;
 }

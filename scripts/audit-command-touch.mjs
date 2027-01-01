@@ -1070,6 +1070,58 @@ await button("Use saved radio").tap();
 assert.equal(await radio.inputValue(),"Blue");
 assert.equal(await review.count(),0);
 assert.equal(await saved(),null);
+
+// Two events on one side must stay independently reachable on a tablet.
+await open("staging");
+for (const title of ["Wire", "Opening"]) {
+  await button("+ HAZARD").tap();
+  await page.locator(".icb-hazard-editor input").fill(title);
+  await page.locator(".icb-hazard-editor select").selectOption("side:A");
+  await record(()=>button("Place Hazard").tap());
+}
+await button("Side A hazards (2)").tap();
+await button("Active · Opening").tap();
+assert.equal(await page.locator("#icb-hazard-status-title").innerText(),"Opening");
+await dialog.locator("textarea").fill("Local draft");
+await page.evaluate(async()=>{
+  const {revision,hazards}=JSON.parse(document.getElementById("root").dataset.saved);
+  await fetch("/api/incident-command",{method:"POST",body:JSON.stringify({
+    incidentId:"fixture-incident",expectedRevision:revision,
+    mutation:{action:"update-hazard",hazardId:hazards[1].id,status:"resolved",mitigationNote:"Second device"}
+  })});
+});
+await dialog.getByText(/This hazard changed/).waitFor({timeout:18000});
+assert.ok(await button("Save Hazard Status").isDisabled());
+assert.equal(await dialog.locator("textarea").inputValue(),"Local draft");
+await dialog.getByRole("button",{name:/Discard draft and view latest/}).tap();
+assert.equal(await dialog.locator("textarea").inputValue(),"Second device");
+await button("Close hazard editor").tap();
+assert.equal((await saved()).hazards[0].status,"active");
+
+await open("staging&chiefs");
+const teamFields=page.locator(".icb-rit-fields select");
+await teamFields.nth(1).selectOption("EN ROUTE");
+await teamFields.last().selectOption("ready");
+assert.ok(await button("SAVE RIT").isDisabled());
+await teamFields.nth(1).selectOption("Engine A");
+await record(()=>button("SAVE RIT").tap());
+assert.ok(await page.locator('#icb-rehab-fields label:first-child option[value="Engine A"]').isDisabled());
+await card.tap();
+await button("Move Engine A to Rehab").tap();
+assert.equal((await save()).rit.readiness,"not_reported");
+assert.match(await page.locator(".icb-rit-team header").innerText(),/Review units/i);
+await record(()=>button("Start").tap());
+await record(()=>button("PAR").first().tap());
+const adjusted=await record(()=>page.locator(".icb-interval select").selectOption("10"));
+assert.equal(adjusted.par.status,"running");
+assert.equal(Object.keys(adjusted.par.confirmations).length,1);
+await button("Reset").tap();
+await cancelAlert();
+assert.equal((await saved()).revision,adjusted.revision);
+await button("Reset").tap();
+assert.deepEqual((await record(()=>button("Reset and clear PAR").tap())).par.confirmations,{});
+console.log("Multiple side hazards, remote resolution, RIT conflicts and PAR interval changes passed");
+
 assert.deepEqual(errors,[]);
 console.log("Tall building, read-only, failed save, retry and concurrent update passed");
 } catch (error) {for(const p of browser.contexts().flatMap(c=>c.pages())) await p.screenshot({path:out+(safari?"/webkit-failure.png":"/failure.png")}); throw error;} finally {await browser.close();await server.close()}

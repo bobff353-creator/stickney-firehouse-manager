@@ -81,6 +81,23 @@ async function harness(){
   return{pg,api,request,body,get,close:()=>pg.close(),permission(v){permission=v;},department(v){department=v;},fail(){failEvent=true;},race(cb){beforeBatch=cb;}};
 }
 
+test("a dispatch roster change cannot erase or orphan an assigned crew", async () => {
+  const h = await harness();
+  try {
+    const post = (expectedRevision,mutation) => h.api.POST(h.request({...h.body(),expectedRevision,mutation}));
+    assert.equal((await post(0,{action:"set-building",floorCount:2,basement:"none"})).status,200);
+    const crew = {action:"assign-unit",unitId:"TEST1",assignment:"Fire Attack",status:"On scene",floor:"Floor 2",crewNames:"Test crew",crewStrength:4};
+    assert.equal((await post(1,crew)).status,200);
+    await h.pg.exec("UPDATE firehouse.dispatch_incidents SET responding_units='TEST2' WHERE incident_id='fixture-call'");
+    const current = await (await h.get("fixture-call")).json();
+    assert.deepEqual(state.incidentRoster(current.state,current.cadUnits),["TEST2","TEST1"]);
+    assert.equal((await post(2,{action:"add-manual-unit",unitId:"TEST1"})).status,400);
+    const moved = await (await post(2,{...crew,assignment:"Ventilation",floor:"Floor 1",crewNames:undefined})).json();
+    assert.equal(moved.state.units.TEST1.crewNames,"Test crew");
+    assert.equal((await post(3,{...crew,status:"Released"})).status,200);
+  } finally { await h.close(); }
+});
+
 test('Command identifies a unique published building without crossing apartment or town boundaries', () => {
   const { rankCommandPreplan } = load('app/respond-match.ts');
   const call = { address:'4319 S Harlem Ave #4, Stickney', latitude:41.81, longitude:-87.78 };

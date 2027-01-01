@@ -94,6 +94,8 @@ test("RIT Ready requires a valid unit and does not impose a chief requirement", 
   const empty = command.emptyIncidentCommandState();
   assert.throws(() => reduce(empty, { action: "set-rit", unitId: "", chiefEmployeeId: "", readiness: "ready" }), /Assign a RIT unit/);
   assert.throws(() => reduce(empty, { action: "set-rit", unitId: "UNAUTHORIZED", chiefEmployeeId: "", readiness: "ready" }), /incident or manually added/);
+  assert.throws(() => reduce(empty, { action: "set-rit", unitId: "FIXTURE-E1", chiefEmployeeId: "", readiness: "ready" }), /Review RIT/);
+  empty.units["FIXTURE-E1"] = {assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
   assert.equal(reduce(empty, { action: "set-rit", unitId: "FIXTURE-E1", chiefEmployeeId: "", readiness: "ready" }).rit.readiness, "ready");
   assert.equal(reduce(empty, { action: "set-rit", unitId: "", chiefEmployeeId: "", readiness: "not_reported" }).rit.unitId, "");
   const legacy = { ...empty, rit: { unitId: "", chiefEmployeeId: "", readiness: "ready" } };

@@ -3,6 +3,7 @@ import {
   emptyIncidentCommandState,
   normalizeIncidentCommandState,
   parseRespondingUnits,
+  incidentRoster,
   reduceIncidentCommandState,
   tacticalLevels,
   withAssignmentStarts,
@@ -232,13 +233,14 @@ export async function POST(request: Request) {
     if (Number(body.expectedRevision ?? -1) !== state.revision) return Response.json({ error: "The board changed on another device. It has been refreshed.", conflict: true }, { status: 409 });
 
     const cadUnits = parseRespondingUnits(incident.respondingUnits);
-    const incidentUnits = [...new Set([...cadUnits, ...state.manualUnits])];
+    const incidentUnits = incidentRoster(state, cadUnits);
     const now = new Date().toISOString();
     const result = reduceIncidentCommandState(state, body.mutation, {
       actor,
       now,
       validPersonnel: new Set(people.map((person) => person.id)),
       validUnits: new Set(incidentUnits),
+      rosteredUnits: new Set([...cadUnits, ...state.manualUnits]),
       validLevels: new Set(tacticalLevels(state, preplan ? Number(preplan.floorCount) : null)),
     });
     const writes = boardRow

@@ -473,7 +473,27 @@
   font-size:11px;
 }
 .outsideUnits button { width:100%; padding:2px 4px; overflow-wrap:anywhere; }
-.activeBoard .outsideHazard { flex:none; background:#513a23; color:#ffd36b; border-color:#d6a63f; }
+.sideList {
+  display:grid;
+  gap:8px;
+  padding:12px;
+  max-height:55dvh;
+  overflow:auto;
+}
+.activeBoard .sideList button {
+  display:grid;
+  gap:4px;
+  min-height:48px;
+  padding:10px;
+  text-align:left;
+  overflow-wrap:anywhere;
+  background:#243640;
+  color:#e7edef;
+  border:1px solid #829ab5;
+  border-radius:4px;
+}
+.activeBoard .sideList button:disabled { opacity:1; }
+.activeBoard .outsideHazard { min-width:44px; min-height:44px; flex:none; background:#513a23; color:#ffd36b; border-color:#d6a63f; }
 .activeBoard :global(.icb-assignment-list article small),
 .activeBoard :global(.icb-quick-editor-grid label > span) { color:var(--command-control-label); }
 @media(max-width:1180px) {

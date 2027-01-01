@@ -19,6 +19,49 @@ function context() {
   };
 }
 
+test("interval edits preserve elapsed PAR, confirmations, pause and due status",async()=>{
+  const {emptyIncidentCommandState,reduceIncidentCommandState}=await loadCommandModule();
+  let state=emptyIncidentCommandState();
+  const at=(minutes,change)=>{
+    state=reduceIncidentCommandState(state,change,{...context(),now:new Date(Date.parse(context().now)+minutes*60000).toISOString()}).state;
+  };
+  at(0,{action:"toggle-par"});
+  at(1,{action:"confirm-par-unit",unitId:"E1201"});
+  at(3,{action:"set-par-interval",intervalMinutes:10});
+  assert.equal(state.par.status,"running");
+  assert.equal(state.par.remainingSeconds,420);
+  at(4,{action:"toggle-par"});
+  at(6,{action:"set-par-interval",intervalMinutes:20});
+  assert.equal(state.par.status,"paused");
+  assert.equal(state.par.remainingSeconds,960);
+  at(7,{action:"toggle-par"});
+  at(24,{action:"set-par-interval",intervalMinutes:30});
+  assert.equal(state.par.remainingSeconds,0);
+  assert.ok(state.par.confirmations.E1201);
+});
+
+test("RIT readiness cannot follow a responding, resting or reassigned crew",async()=>{
+  const {emptyIncidentCommandState,reduceIncidentCommandState}=await loadCommandModule();
+  const ctx=context(), start=emptyIncidentCommandState();
+  const save=(state,change)=>reduceIncidentCommandState(state,change,ctx).state;
+  const stage={action:"assign-unit",unitId:"E1201",assignment:"Staging",status:"On scene",floor:"",side:""};
+  const ready={action:"set-rit",unitId:"E1201",readiness:"ready",chiefEmployeeId:""};
+  const provider={action:"set-rehab-sector",providerUnitId:"E1201",assignmentNote:"",chiefEmployeeId:""};
+  assert.throws(()=>save(save(start,{...stage,status:"Responding"}),ready),/Review RIT/);
+  const arrived=save(start,stage);
+  ctx.now="2026-07-29T15:06:00.000Z";
+  const team=save(arrived,ready);
+  assert.equal(team.units.E1201.assignmentStartedAt,ctx.now);
+  assert.throws(()=>save(team,provider),/separate crews/);
+  assert.throws(()=>save(save(arrived,provider),ready),/separate crews/);
+  for(const move of [{assignment:"Rehab",status:"Rehab"},{assignment:"Fire Attack",floor:"Floor 1"}]){
+    const moved=save(team,{...stage,...move});
+    assert.equal(moved.rit.readiness,"not_reported");
+    assert.equal(moved.rit.unitId,"E1201");
+    assert.throws(()=>save(moved,ready),/Review RIT/);
+  }
+});
+
 test("assignment clocks use saved moves, survive refresh and PAR, and flag 15 minutes", async () => {
   const {emptyIncidentCommandState,reduceIncidentCommandState,normalizeIncidentCommandState,assignmentElapsed}=await loadCommandModule();
   let state=emptyIncidentCommandState();
@@ -256,6 +299,7 @@ test("MAYDAY information belongs to its activation and retains a reported floor"
 test("new RIT additions must still be in staging when saved, existing crews stay linked",async()=>{
   const {emptyIncidentCommandState,reduceIncidentCommandState:reduce}=await loadCommandModule();
   const ctx=context(), start=emptyIncidentCommandState();
+  start.units.E1201={assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
   const add={action:"set-rit",unitId:"E1201",additionalUnitIds:["T1204"],chiefEmployeeId:"",readiness:"assembling"};
   const move=(state,assignment,status)=>reduce(state,{action:"assign-unit",unitId:"T1204",assignment,status},ctx).state;
   assert.throws(()=>reduce(start,add,ctx),/staging/);
@@ -273,6 +317,7 @@ test("RIT validates every additional unit and release leaves the rest assigned f
   const {emptyIncidentCommandState, reduceIncidentCommandState:reduce}=await loadCommandModule();
   const ctx=context(), start=emptyIncidentCommandState();
   start.rit.chiefEmployeeId="employee-1";
+  start.units.E1201={assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
   const set={action:"set-rit",unitId:"E1201",chiefEmployeeId:"employee-1",readiness:"ready"};
   start.units.T1204={assignment:"Staging",status:"On scene",floor:"",side:"",crewStrength:null};
   const team=reduce(start,{...set,additionalUnitIds:["T1204"]},ctx).state;
@@ -383,7 +428,7 @@ test("Command Board is under Field, permission gated, durable, and contains no c
   assert.match(page, /armAlertTone/);
   assert.match(page, /icb-hazard-editor/);
   assert.match(page, /icb-history-drawer/);
-  assert.match(page, /setConfirm\(\{ kind: "end-call" \}\)[^\n]*>End Call<\/button>/);
+  assert.match(page, /setConfirm\(\{ kind: "end-call", scope: editorScope, revision: state\.revision \}\)[^\n]*>End Call<\/button>/);
   assert.match(page, /Print Report/);
   assert.match(route, /UPDATE dispatch_incidents SET active=0,cleared_at/);
   assert.match(page, /ACTIVE-INCIDENT LAYOUT/);

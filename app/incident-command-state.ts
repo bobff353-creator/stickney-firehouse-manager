@@ -193,6 +193,11 @@ export function parseRespondingUnits(value: unknown) {
   return [...new Set(String(value ?? "").toUpperCase().split(/[^A-Z0-9-]+/).map((unit) => unit.trim()).filter(Boolean))];
 }
 
+// Dispatch may shorten a roster without releasing a crew from command.
+export function incidentRoster(state: IncidentCommandState, cadUnits: string[]) {
+  return [...new Set([...cadUnits, ...state.manualUnits, ...Object.keys(state.units)])];
+}
+
 export function normalizeManualUnit(value: unknown) {
   const unitId = String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase().slice(0, 32);
   if (!unitId || !/^[A-Z0-9][A-Z0-9 .#/-]*$/.test(unitId)) throw new Error("Enter a valid unit name or identifier.");
@@ -266,7 +271,7 @@ function clearUnitDuties(state: IncidentCommandState, id: string) {
   delete state.par.confirmations[id];
 }
 
-type ReduceContext = { actor: string; now: string; validPersonnel: Set<string>; validUnits: Set<string>; validLevels: Set<string> };
+type ReduceContext = { actor: string; now: string; validPersonnel: Set<string>; validUnits: Set<string>; rosteredUnits?: Set<string>; validLevels: Set<string> };
 type ReduceResult = { state: IncidentCommandState; eventType: string; summary: string };
 
 function oneOf<T extends readonly string[]>(values: T, value: unknown, label: string): T[number] {
@@ -367,6 +372,19 @@ export function availableForRit(state: IncidentCommandState, id: string) {
   return idleOnScene(unit) && !chiefDuty(state,id) && !state.rehab.unitIds.includes(id) && state.rehab.providerUnitId !== id;
 }
 
+export function inRit(state: IncidentCommandState, id: string) {
+  return !!id && (state.rit.unitId === id || state.rit.additionalUnitIds.includes(id));
+}
+
+export function ritConflicts(state: IncidentCommandState) {
+  return [state.rit.unitId, ...state.rit.additionalUnitIds].filter(id => {
+    if (!id) return false;
+    const unit = state.units[id];
+    return !unit || (!idleOnScene(unit) && !(unit.status === "On scene" && unit.assignment === "RIT")) ||
+      state.rehab.providerUnitId === id || state.rehab.unitIds.includes(id) || !!chiefDuty(state,id);
+  });
+}
+
 function commandNote(value: unknown, label = "MAYDAY notes"): string {
   if (typeof value !== "string" || value.length > commandNoteLimit || /\p{Cc}/u.test(value.replace(/[\r\n]/g, ""))) {
     throw new Error(`Check the ${label} and its length.`);
@@ -377,7 +395,8 @@ function commandNote(value: unknown, label = "MAYDAY notes"): string {
 function sameAssignment(before: IncidentCommandState, after: IncidentCommandState, id: string) {
   const prior = before.units[id], unit = after.units[id];
   return !!prior && unit.assignment === prior.assignment && unit.floor === prior.floor &&
-    unit.side === prior.side && unit.status === prior.status && chiefDuty(before,id) === chiefDuty(after,id);
+    unit.side === prior.side && unit.status === prior.status && chiefDuty(before,id) === chiefDuty(after,id) &&
+    inRit(before,id) === inRit(after,id) && (before.rehab.providerUnitId === id) === (after.rehab.providerUnitId === id);
 }
 
 // Merge display times only. Never replace a recorded start or copy a time across a move.
@@ -433,7 +452,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     }
   } else if (mutation.action === "add-manual-unit") {
     const unitId = normalizeManualUnit(mutation.unitId);
-    if (context.validUnits.has(unitId) || state.manualUnits.includes(unitId)) throw new Error(`${unitId} is already listed on this incident.`);
+    if (context.validUnits.has(unitId) || state.manualUnits.includes(unitId) || Object.hasOwn(state.units,unitId)) throw new Error(`${unitId} is already listed on this incident.`);
     state.manualUnits = [...state.manualUnits, unitId];
     state.units[unitId] = { assignment: "Staging", status: "On scene", floor: "", side: "", crewStrength: null };
     summary = `${unitId} manually added on scene`;
@@ -492,8 +511,14 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
   } else if (mutation.action === "set-par-interval") {
     const interval = Number(mutation.intervalMinutes);
     if (![10, 15, 20, 30].includes(interval)) throw new Error("Select a valid PAR interval.");
-    state.par = { intervalMinutes: interval, status: "paused", startedAt: null, remainingSeconds: interval * 60, confirmations: {} };
-    summary = `PAR interval set to ${interval} minutes`;
+    const left = remainingParSeconds(state, context.now);
+    const elapsed = state.par.intervalMinutes * 60 - left;
+    state.par = {
+      ...state.par, intervalMinutes: interval,
+      remainingSeconds: left === 0 ? 0 : Math.max(0, interval * 60 - elapsed),
+      startedAt: state.par.status === "running" ? context.now : null,
+    };
+    summary = `PAR interval set to ${interval} minutes · confirmations kept`;
   } else if (mutation.action === "toggle-par") {
     if (state.par.status === "running") {
       state.par.remainingSeconds = remainingParSeconds(state, context.now);
@@ -547,9 +572,15 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
       readiness: oneOf(["not_reported", "assembling", "ready"] as const, mutation.readiness, "RIT readiness"),
       additionalUnitIds,
     };
+    if (inRit(state,state.rehab.providerUnitId)) throw new Error("Choose separate crews for RIT and Rehab.");
+    const unlisted = context.rosteredUnits && [unitId,...additionalUnitIds].some(id => !context.rosteredUnits?.has(id));
+    if (state.rit.readiness === "ready" && (unlisted || ritConflicts(state).length)) {
+      throw new Error("Review RIT assignments. Each crew must be available on scene, staged or assigned to RIT.");
+    }
     summary = `RIT status set to ${state.rit.readiness.replaceAll("_", " ")} · ${[unitId,...additionalUnitIds].filter(Boolean).join(", ") || "No units"}`;
   } else if (mutation.action === "set-rehab-sector") {
     const provider = mutation.providerUnitId === "" ? "" : validUnit(mutation.providerUnitId, context);
+    if (inRit(state,provider)) throw new Error("Choose separate crews for RIT and Rehab.");
     if (provider && (state.rehab.unitIds.includes(provider) || state.units[provider]?.status === "Rehab")) {
       throw new Error("Select a crew that is not resting in Rehab.");
     }
@@ -663,6 +694,11 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     summary = "Incident command board ended and locked for reporting";
   }
 
+  // Retain the listed team for review, but never carry Ready into a conflicting move.
+  if ((mutation.action === "assign-unit" || mutation.action === "set-rehab") && state.rit.readiness === "ready" && ritConflicts(state).length) {
+    state.rit.readiness = "not_reported";
+    summary += " · RIT readiness cleared — review crew assignments";
+  }
   validateChiefChange(before,state,"rit",context);
   validateChiefChange(before,state,"rehab",context);
   // Stamp the final, validated placement, including moves made through Rehab.
