@@ -127,7 +127,7 @@ export default function QuickPreplan({
     return r.plan;
   }
   async function next() {
-    const missing = blockers(p, "review").filter((x) =>
+    const missing = blockers(p).filter((x) =>
       index === 0 ? x.step === 0 : x.step !== 0,
     );
     if (missing.length) {
@@ -158,7 +158,7 @@ export default function QuickPreplan({
     }
   }
   async function send() {
-    const missing = blockers(p, "review");
+    const missing = blockers(p);
     if (missing.length) {
       fail(missing.map((x) => x.text).join(" "));
       return;

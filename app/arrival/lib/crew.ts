@@ -25,7 +25,6 @@ export function missingItems(p: PlanData) {
   return [
     ...(!g || !p.footprint?.checked ? ["Roof outline"] : []),
     ...(!g?.labels.length ? ["Side A"] : []),
-    ...(!p.entrance.trim() ? ["Main entrance"] : []),
     ...unknowns(p),
   ];
 }

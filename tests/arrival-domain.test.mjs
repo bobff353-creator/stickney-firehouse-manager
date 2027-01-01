@@ -32,7 +32,7 @@ test("blank plan does not treat missing observations as absent", () => {
   const p = blankPlan();
   assert.equal(p.hazardStatus, "");
   assert.ok(systemKeys.every((k) => p.systems[k].answer === ""));
-  assert.ok(blockers(p).length >= 12);
+  assert.deepEqual(blockers(p).map(issue => issue.step), [0, 0]);
   assert.equal(answered(p), 0);
 });
 test("explicit unknown answers can be reviewed and remain visible", () => {
@@ -48,14 +48,23 @@ test("explicit unknown answers can be reviewed and remain visible", () => {
   ])
     assert.ok(list.includes(value));
 });
-test("positive systems require a location or explicit Unknown location", () => {
+test("a named and addressed visit can publish without inventing answers", () => {
+  const p = {...blankPlan(), name:"Fixture", address:"100 Example",visited:""};
+  const before = structuredClone(p);
+  assert.deepEqual(blockers(p), []);
+  for (const field of ["Address confirmation","City / region","Visit date","Main entrance","Water supply","Hazards"])
+    assert.ok(unknowns(p).includes(field));
+  assert.deepEqual(p,before);
+  p.flow = "1200";
+  assert.ok(unknowns(p).includes("Flow-test date"));
+  p.flowDate = "2026-02-31";
+  assert.ok(blockers(p).some(issue => issue.text.includes("flow-test date")));
+});
+test("positive systems retain an unknown location when left blank", () => {
   const p = complete();
   p.systems.fdc.answer = "Yes";
-  assert.ok(
-    blockers(p).some((x) =>
-      x.text.includes("location of fire department connection"),
-    ),
-  );
+  assert.deepEqual(blockers(p), []);
+  assert.ok(unknowns(p).includes("Fire department connection (FDC) location"));
   p.systems.fdc.location = "Unknown";
   assert.deepEqual(blockers(p), []);
   assert.ok(unknowns(p).includes("Fire department connection (FDC) location"));
@@ -66,14 +75,15 @@ test("None observed cannot contradict selected hazard tags", () => {
   p.hazards = ["Lightweight truss"];
   assert.ok(blockers(p).some((x) => x.text.includes("Hazard tags")));
 });
-test("present hazards need written locations", () => {
+test("present hazards remain visible with an unknown location", () => {
   const p = complete();
   p.hazardStatus = "Present";
-  assert.ok(blockers(p).some((x) => x.text.includes("Describe the hazards")));
+  assert.deepEqual(blockers(p), []);
+  assert.ok(unknowns(p).includes("Hazard locations"));
   p.hazardNotes = "TEST ONLY: roof truss, documentation pending";
   assert.deepEqual(blockers(p), []);
 });
-test("flow cannot be inferred and requires a positive value and valid historical test date", () => {
+test("supplied flow and test dates must be valid", () => {
   const p = complete();
   p.flow = "-1";
   p.flowDate = "2026-02-31";

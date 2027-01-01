@@ -105,19 +105,18 @@ test('actual migration and API preserve published records, reject conflicts, and
     const path='plans/'+native.id;
     const transition=(revision,action,acknowledged=true)=>call('POST',path+'/transition',{revision,action,acknowledged});
     const partial={...published.body.plan.working,entrance:"",addressConfirmed:false,hazardStatus:"",hydrant:"",city:""};
-    assert.ok(domain.blockers(partial).length>0);
-    assert.deepEqual(domain.blockers(partial,"review"),[]);
+    assert.deepEqual(domain.blockers(partial),[]);
     for(const invalid of [{name:""},{address:""},{flow:"-1"},{floors:"-1"},{visited:"2099-01-01"},{hazardStatus:"None observed",hazards:["Fixture tag"]}]){
-      assert.ok(domain.blockers({...partial,...invalid},"review").length>0);
+      assert.ok(domain.blockers({...partial,...invalid}).length>0);
     }
     assert.equal((await call("PUT",path,{revision:4,data:partial})).status,200);
-    assert.equal((await transition(5,"submit-and-publish")).status,422);
+    assert.equal((await transition(5,"submit-and-publish",false)).status,422);
     const queued=await transition(5,"submit");
     assert.equal(queued.body.plan.status,"review");
     assert.equal(queued.body.plan.working.entrance,"");
     assert.equal(queued.body.plan.published.entrance,draft.entrance);
-    assert.equal((await transition(6,"publish")).status,422);
-    const complete={...published.body.plan.working,name:"QA Confirmed"};
+    assert.equal((await transition(6,"publish",false)).status,422);
+    const complete={...partial,name:"QA Confirmed"};
     assert.equal((await call("PUT",path,{revision:6,data:complete})).status,200);
     permissions=new Set(["field_preplans.view","field_preplans.edit"]);
     assert.equal((await transition(7,"submit-and-publish")).status,403);
@@ -142,6 +141,21 @@ test('actual migration and API preserve published records, reject conflicts, and
     assert.equal((await call("GET",path)).body.plan.published.name,complete.name);
     assert.equal((await transition(7,"submit-and-publish")).status,409);
     assert.equal((await pg.query("SELECT count(*)::int n FROM arrival_preplan_records WHERE kind='event'")).rows[0].n,8);
+    assert.equal(approved.body.plan.published.entrance,"");
+    assert.equal(approved.body.plan.published.hydrant,"");
+    assert.equal(approved.body.plan.published.addressConfirmed,false);
+    assert.ok(domain.unknowns(approved.body.plan.published).includes("Main entrance"));
+    const queuedData={...approved.body.plan.working,notes:"Partial queue test"};
+    assert.equal((await call("PUT",path,{revision:9,data:queuedData})).status,200);
+    assert.equal((await transition(10,"submit")).status,200);
+    const viaQueue=await transition(11,"publish");
+    assert.equal(viaQueue.status,200);
+    assert.equal(viaQueue.body.plan.published.entrance,"");
+    assert.equal(viaQueue.body.plan.published.hydrant,"");
+    assert.equal(viaQueue.body.plan.published.notes,queuedData.notes);
+    assert.equal((await call("PUT",path,{revision:12,data:{...viaQueue.body.plan.working,floors:"-1"}})).status,200);
+    assert.equal((await transition(13,"submit-and-publish")).status,422);
+    assert.equal((await call("GET",path)).body.plan.publishedRevision,12);
     const policies=(await pg.query("select policyname,permissive from pg_policies where schemaname='firehouse' and tablename='arrival_preplan_records'")).rows;assert.equal(policies.length,2);assert.ok(policies.some(p=>p.permissive==='RESTRICTIVE'));
   }finally{await pg.close();}
 });

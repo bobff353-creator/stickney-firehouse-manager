@@ -441,8 +441,7 @@ export default function RecordView({
                       {p.flow
                         ? "Recorded test: " +
                           p.flow +
-                          " GPM on " +
-                          formatDate(p.flowDate) +
+                          " GPM" + (p.flowDate ? " on " + formatDate(p.flowDate) : " (test date unknown)") +
                           ". This is not a current flow guarantee."
                         : "No verified flow test recorded."}
                     </small>
@@ -758,7 +757,7 @@ export default function RecordView({
       {review && record.status === "review" && !demo && (
         <section className="panel approval-panel">
           <div>
-            <h2>{pending.length ? "Complete these items before publishing" : "Make this the approved arrival version?"}</h2>
+            <h2>{pending.length ? "Check these entries before publishing" : "Make this the approved arrival version?"}</h2>
             {pending.length > 0 && <>
               <ul>{pending.map(issue => <li key={issue.text}>{issue.text}</li>)}</ul>
               {canEdit && onEditDetails && <button className="btn" onClick={() => onEditDetails(record, "Review")}>Edit working copy</button>}

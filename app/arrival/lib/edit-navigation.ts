@@ -6,10 +6,10 @@ export function preplanDetailDestination(label: string) {
   const system = Object.values(systemLabels).some(name => label === name || label === `${name} location`);
   let step = 5;
   if (photo || label==="Side A" || label==="Add location" || label==="Take photo" || label==="Photos & plans") step = 4;
-  else if (system || label === "Hazards") step = 3;
-  else if (["Water supply", "Emergency contact", "Main entrance"].includes(label)) step = 2;
+  else if (system || label === "Hazards" || label === "Hazard locations") step = 3;
+  else if (["Water supply", "Flow-test date", "Emergency contact", "Main entrance"].includes(label)) step = 2;
   else if (["Construction", "Roof", "Floor count", "Basement", "Occupancy", "Occupant / rescue considerations"].includes(label)) step = 1;
-  else if (["Building", "Address", "Location", "Roof outline"].includes(label)) step = 0;
+  else if (["Building", "Address", "City / region", "Address confirmation", "Visit date", "Location", "Roof outline"].includes(label)) step = 0;
   return { step, section: steps[step], target: step === 5 ? "" : label === "Location" ? "Address" : label, photo };
 }
 

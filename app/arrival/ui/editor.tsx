@@ -102,7 +102,6 @@ export default function Editor({
   const destination = preplanDetailDestination(draft.detailTarget || "");
   const activeDetail = destination.step === step ? destination.target : "";
   const pending = blockers(p);
-  const reviewIssues = blockers(p, "review");
   const u = unknowns(p);
   useEffect(() => {
     try {
@@ -220,7 +219,7 @@ export default function Editor({
     }
   }
   async function next(review = false) {
-    const failures = reviewIssues.filter((x) => x.step === step);
+    const failures = pending.filter((x) => x.step === step);
     if (failures.length) {
       showError(failures.map((x) => x.text).join(" "));
       return;
@@ -237,8 +236,8 @@ export default function Editor({
   }
   async function submit(publish = false) {
     if (busy || (publish && (!canPublish || !acknowledged || pending.length))) return;
-    if (reviewIssues.length) {
-      showError(reviewIssues.map(issue => issue.text).join(" "));
+    if (pending.length) {
+      showError(pending.map(issue => issue.text).join(" "));
       return;
     }
     setBusy(true);
@@ -481,7 +480,7 @@ export default function Editor({
                   />
                 </Field>
                 <div className="form-grid">
-                  <Field label="City / town">
+                  <Field label="City / town" detail="City / region">
                     <input
                       autoComplete="address-level2"
                       value={p.city}
@@ -512,7 +511,7 @@ export default function Editor({
                     />
                   </Field>
                 </div>
-                <label className="check-card">
+                <label className="check-card" data-preplan-detail="Address confirmation" tabIndex={-1}>
                   <input
                     type="checkbox"
                     checked={p.addressConfirmed}
@@ -528,7 +527,7 @@ export default function Editor({
                     </small>
                   </span>
                 </label>
-                <Field label="Date of field visit">
+                <Field label="Date of field visit" detail="Visit date">
                   <input
                     type="date"
                     max={chicagoDate()}
@@ -697,7 +696,7 @@ export default function Editor({
                     update("hydrantStatus", v as PlanData["hydrantStatus"])
                   }
                 />
-                <details className="optional">
+                <details className="optional" open={activeDetail === "Flow-test date" || undefined}>
                   <summary>
                     Record a tested flow <span>Optional</span>
                   </summary>
@@ -715,7 +714,7 @@ export default function Editor({
                         placeholder="Not entered"
                       />
                     </Field>
-                    <Field label="Flow-test date">
+                    <Field label="Flow-test date" detail="Flow-test date">
                       <input
                         type="date"
                         max={chicagoDate()}
@@ -837,9 +836,10 @@ export default function Editor({
                 )}
                 <Field
                   label="Hazard observations and locations"
+                  detail="Hazard locations"
                   help={
                     p.hazardStatus === "Present"
-                      ? "Required when hazards are present. Record locations and what is unverified."
+                      ? "Record known locations and what is unverified."
                       : "Optional. Record limitations or follow-up needs."
                   }
                 >
@@ -1022,12 +1022,12 @@ export default function Editor({
                   <div>
                     <b>
                       {pending.length
-                        ? pending.length + (pending.length === 1 ? " item required before publication" : " items required before publication")
+                        ? "Check these entries before sending or publishing"
                         : "Ready to send for review"}
                     </b>
                     <p>
                       {pending.length
-                        ? reviewIssues.length ? "Before sending for review, correct the following. " + reviewIssues.map(issue => issue.text).join(" ") : "You can send this visit for review now. Select an item to complete it."
+                        ? "Select an item to correct it."
                         : "Unknown answers remain visible. Sending for review does not publish this plan."}
                     </p>
                   </div>
@@ -1182,7 +1182,7 @@ export default function Editor({
               {activeDetail ? "Saving a draft does not send it for review." : step === 4
                 ? "Missing photos stay marked unknown."
                 : step === 5
-                  ? pending.length ? "Review can include missing details." : "Review and publication are separate."
+                  ? "Missing details stay marked unknown."
                   : "Progress is saved when you continue."}
             </span>
             {photosOnly ? (
@@ -1239,11 +1239,11 @@ export default function Editor({
           {canPublish && step === 5 && (
             <dialog className="preplan-publish" ref={publishDialog} aria-labelledby="preplan-publish-title"
               onCancel={event => { if (busy) event.preventDefault(); }}>
-              <h2 id="preplan-publish-title">{pending.length ? "Complete before publishing" : "Publish this preplan?"}</h2>
+              <h2 id="preplan-publish-title">{pending.length ? "Check entries before publishing" : "Publish this preplan?"}</h2>
               <strong>{p.name}</strong>
               <p>{[p.address, p.city, p.region].filter(Boolean).join(", ")}</p>
               {pending.length ? <>
-                <p>Send this visit for review now or complete the items below to publish it.</p>
+                <p>Select an item to correct it. Unanswered questions can stay blank.</p>
                 <div className="issue-list">
                   {pending.map(issue => <button type="button" key={issue.text} onClick={() => {
                     publishDialog.current?.close();
@@ -1253,7 +1253,7 @@ export default function Editor({
               </> : <>
                 <p>This will make the working copy the approved arrival version for crews.</p>
                 {u.length > 0 && <div className="unknown-box">
-                  <b>Unknown or missing details ({u.length})</b>
+                  <b>Publishing with {u.length} unknown or missing {u.length === 1 ? "detail" : "details"}</b>
                   <p>{u.join(" · ")}</p>
                 </div>}
                 <label className="check-card">

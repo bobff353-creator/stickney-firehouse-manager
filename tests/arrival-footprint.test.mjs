@@ -86,7 +86,7 @@ test("stored polygon needs explicit check and is validated server side", () => {
   bad.rings[0][1] = [NaN, 42];
   assert.equal(footprintSchema.safeParse(bad).success, false);
 });
-test("quick preplan requires first-in essentials but does not force the advanced survey", () => {
+test("quick and full preplans both permit unfinished surveys", () => {
   const p = {
     ...blankPlan(),
     scope: "quick",
@@ -101,7 +101,7 @@ test("quick preplan requires first-in essentials but does not force the advanced
     hazardStatus: "Unknown",
   };
   assert.deepEqual(blockers(p), []);
-  assert.ok(blockers({ ...p, scope: "full" }).length >= 8);
+  assert.deepEqual(blockers({ ...p, scope: "full" }), []);
   assert.ok(planSchema.safeParse(p).success);
 });
 test("deep detail entries persist separately and impaired systems produce explicit warnings", () => {

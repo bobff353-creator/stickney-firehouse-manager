@@ -122,15 +122,17 @@ try {
       assert.equal(await writes.textContent(),"PUT,PUT,PUT,submit");
       await page.goto(fixture + "?contrast=full&publisher&step=5&theme="+theme);
       await publish.click();
-      await approval.getByText("Complete before publishing").waitFor();
-      assert.equal(await confirm.count(),0);
-      await approval.getByRole("button",{name:"Back to review"}).click();
+      await approval.getByText("Publish this preplan?").waitFor();
+      assert.match(await approval.innerText(), /Main entrance/);
+      assert.match(await approval.innerText(), /Water supply/);
+      assert.ok(await confirm.isDisabled());
+      await approval.getByRole("button",{name:"Cancel"}).click();
       assert.equal(await writes.textContent(),"");
       await reviewButton.click();
       await page.locator('#fixture-writes[data-confirmed="review"]').waitFor();
       assert.equal(await writes.textContent(),"PUT,submit");
       for (const conflict of [true,false]) {
-        await page.goto(fixture + "?contrast=full&publisher&ready&step=5&theme="+theme+(conflict?"&conflict":""));
+        await page.goto(fixture + "?contrast=full&publisher&step=5&theme="+theme+(conflict?"&conflict&ready":""));
         await notes.fill("Field visit");
         await publish.scrollIntoViewIfNeeded();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
@@ -156,7 +158,7 @@ try {
         }
         assert.equal(await writes.textContent(),"PUT,submit-and-publish");
       }
-      console.log(width, theme, "Partial submission, permission, publish checks, cancel, approval, conflict and draft retry passed");
+      console.log(width, theme, "Partial publication, submission, permission, cancel, approval, conflict and draft retry passed");
       for (const kind of ["full", "details"]) {
         await page.goto(fixture + "?contrast=" + kind + "&step=1&theme=" + theme + "&roof=Legacy%20description");
         const details = page.getByRole("textbox", { name: "Roof details" });

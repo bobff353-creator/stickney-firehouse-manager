@@ -151,7 +151,7 @@ export default function BuildingDetailEditor({
     setBusy(true);
     setError("");
     try {
-      const missing = blockers(p, "review");
+      const missing = blockers(p);
       if (missing.length)
         throw new Error(missing[0].text);
       const saved = await persist();

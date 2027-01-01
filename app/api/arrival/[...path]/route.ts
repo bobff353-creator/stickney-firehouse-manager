@@ -60,8 +60,10 @@ async function transition(request:Request,c:Context,id:string){
     requirePermission(c,"field_preplans.edit");
     if(fromEditor) requirePermission(c,"field_preplans.publish");
     if(previous.status!=="draft")throw new HttpError(409,"Only a working draft can be sent for review.");
-    const missing=blockers(previous.working,"review");
-    if(missing.length)throw new HttpError(422,missing[0].text);
+    if(action==="submit"){
+      const invalid=blockers(previous.working);
+      if(invalid.length)throw new HttpError(422,invalid[0].text);
+    }
     plan.status="review";
   }
   // A publisher reviewing in the editor confirms the same draft revision.

@@ -174,6 +174,7 @@ export default function CrewBrief({
   const warnings = systemWarnings(p);
   return (
     <section className="crew-brief" aria-label="Building at a glance">
+      {!p.addressConfirmed && <div className="crew-alert">Address not confirmed against the building.</div>}
       {(warnings.length > 0 ||
         p.hydrantStatus === "Out of service" ||
         p.hazards.length > 0 ||
@@ -274,7 +275,7 @@ export default function CrewBrief({
         </div>
         <div>
           <b>Entrance & access</b>
-          {[p.entrance || "Entrance unknown", p.access]
+          {[p.entrance.trim() || "Entrance unknown", p.access]
             .filter(Boolean)
             .join(" · ")}
         </div>
@@ -289,7 +290,7 @@ export default function CrewBrief({
         <div>
           <b>Water supply</b>
           {[
-            p.hydrant || "Location unknown",
+            p.hydrant.trim() || "Location unknown",
             p.hydrantStatus || "Status unknown",
           ].join(" · ")}
           {linked && !!p.imported?.linkedHydrantIds.length && <Water id={id} />}
