@@ -1360,6 +1360,57 @@
 .extraRit > button { background:#34462a; color:#d7ff6c; border-color:#c9ff2f; }
 .activeBoard :global(.icb-rit-fields) > .editorHint { grid-column:1/-1; }
 
+.activeBoard[data-fit-screen] .boardGrid :global(:is(.icb-onscene,.icb-assignment-panel,.icb-command-positions,.icb-rehab-list):not([data-large-panel])) {
+  scroll-padding-top:48px;
+}
+.activeBoard[data-fit-screen] .boardGrid :global(:is(.icb-onscene,.icb-assignment-panel,.icb-command-positions,.icb-rehab-list):not([data-large-panel])) > header {
+  position:sticky;
+  top:0;
+  z-index:5;
+  background:#17283e;
+}
+.activeBoard[data-fit-screen]:global(.mayday-active) .boardGrid :global(.icb-dark-panel) > header { background:#491825; }
+.activeBoard .boardGrid :global(.icb-onscene) header[data-roster] :global(.icb-onscene-heading-actions) { gap:3px; flex-wrap:wrap; }
+.activeBoard .boardGrid :global(.icb-onscene) header[data-roster] button { padding-inline:4px; }
+.activeBoard .boardGrid :global(.icb-onscene) header .freeFirst { color:#ceedff; background:#203952; border:1px solid #7096b6; }
+.activeBoard .boardGrid :global(.icb-onscene) header .freeFirst[aria-pressed=true] { color:#101e2d; background:#bce6ff; }
+.activeBoard .boardGrid .outsideUnits button { font:700 12px/1.15 system-ui,sans-serif; padding:2px; }
+.activeBoard .boardGrid .outsideUnits li { flex:none; }
+.activeBoard .boardGrid .outsideUnits .assignmentTime { margin-top:3px; }
+.activeBoard .boardGrid .roofTarget {
+  grid-area:1 / 1;
+  min-height:44px;
+  padding:2px;
+  background:#243950;
+  border:1px dashed #9db3c9;
+  color:#fff;
+  font-size:12px;
+  font-weight:800;
+}
+.activeBoard .boardGrid .roofTarget[data-mayday-floor] { background:#851529; border:2px solid #ff9c9c; }
+.roofCrews {
+  display:flex;
+  align-items:center;
+  gap:5px;
+  flex:none;
+  padding:3px 6px;
+  overflow-x:auto;
+  font-size:12px;
+  white-space:nowrap;
+}
+.activeBoard .boardGrid .roofCrews button {
+  flex:none;
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-height:44px;
+  padding:3px 7px;
+  font-size:13px;
+  background:#243950;
+  color:#fff;
+  border:1px solid #8da7c2;
+  border-radius:5px;
+}
 .addressActions { display:flex; flex-wrap:wrap; align-items:stretch; gap:4px; }
 .activeBoard :global(.icb-address) .switchCall {
   min-height:44px;

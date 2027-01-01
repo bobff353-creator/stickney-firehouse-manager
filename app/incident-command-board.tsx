@@ -24,6 +24,7 @@ import {
   validateWriteInAssignment,
   writeInAssignmentLimit,
   assignmentElapsed,
+  freeIncidentUnit,
   tacticalLevels,
   type CommandAction,
   type IncidentCommandState,
@@ -245,6 +246,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
   const [screenSection, setScreenSection] = useState("Building Profile");
   const [showManualUnitEntry, setShowManualUnitEntry] = useState(false);
   const [manualUnitDraft, setManualUnitDraft] = useState("");
+  const [freeFirst, setFreeFirst] = useState(false);
   const [unitsExpanded, setUnitsExpanded] = useState(true);
   const [assignmentsExpanded, setAssignmentsExpanded] = useState(true);
   const [rehabExpanded, setRehabExpanded] = useState(true);
@@ -322,6 +324,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
         setPositionEditor(null);
         setNoteScope(null);
         setPlanScope("");
+        setFreeFirst(false);
         setHazardEditorOpen(false);
         setHazardStatusDraft(null);
         setHazardDraft({label:"", floor:"Level unknown", side:""});
@@ -567,6 +570,7 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       title={label} aria-label={label} role="timer">{elapsed?.text ?? "—"}</span>;
   };
   const unitsAtLevel = (level: string) => Object.entries(state?.units ?? {}).filter(([unitId, unit]) => onSceneUnits.includes(unitId) && unit.floor === level);
+  const roofCrews = unitsAtLevel("Roof");
   const roofHazards = state?.hazards.filter(hazard => hazard.floor === "Roof" && !hazard.side) ?? [];
   const hazardForSide = (side: TacticalHazard["side"]) => state?.hazards.find((hazard) => hazard.side === side && hazard.status !== "resolved") ?? state?.hazards.find((hazard) => hazard.side === side);
 
@@ -626,7 +630,8 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
     openAssignmentEditor(unitId, { floor: "", side, status: "On scene" });
   };
   const selectFloor = (level: string, unitId = selectedUnit) => {
-    setSelectedLevel(level);
+    if (level !== "Roof") setSelectedLevel(level);
+    else if (!unitId) return setNotice("Select a unit, then tap Roof.");
     if (unitId && !commandDisabled) openAssignmentEditor(unitId, { status: "On scene", floor: level, side: "" });
   };
   const dropUnitOnFloor = (event: DragEvent<HTMLElement>, level: string) => {
@@ -928,6 +933,11 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
       </select>
     </label>;
   }
+  const freeCrews = new Set(onSceneUnits.filter(id=>freeIncidentUnit(state,id) && freeIncidentUnit(proposed,id)));
+  const largeRoster = onSceneUnits.length > 6;
+  const unitCards = largeRoster && freeFirst
+    ? [...freeCrews, ...onSceneUnits.filter(id=>!freeCrews.has(id))]
+    : onSceneUnits;
   const extraRit = ritDraft.additionalUnitIds ?? [];
   const ritOptions = stagedUnits.filter(id => !reservedChief(id) && id !== ritDraft.unitId && !extraRit.includes(id) && availableForRit(state, id));
   const unavailableRit = extraRit.filter(id => !onSceneUnits.includes(id) ||
@@ -1022,8 +1032,8 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           }}>{tacticalAssignments.map((assignment) => <option key={assignment}>{assignment}</option>)}<option value="write-in">Write in</option></select></label>
           {writeIn && <label className={styles.writeInAssignment}><span id="icb-write-in-label">Write-in assignment</span><input aria-labelledby="icb-write-in-label" value={assignmentDraft.customAssignment} maxLength={writeInAssignmentLimit} required aria-describedby={writeIn.error ? "icb-write-in-help" : undefined} onChange={event => setAssignmentDraft(current => current ? { ...current, customAssignment: event.target.value } : current)} />{writeIn.error && <small className={styles.editorHint} id="icb-write-in-help">{writeIn.error}</small>}</label>}
           <label><span>Status</span><select value={assignmentDraft.status} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, status: event.target.value as AssignmentDraft["status"] } : current)}>{["Responding", "Staged", "On scene", "Rehab", "Released"].map((status) => <option key={status}>{status}</option>)}</select></label>
-          <label><span>Level</span><select disabled={releasing} value={assignmentDraft.floor} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, floor: event.target.value } : current)}><option value="">Outside / no level</option>{levels.map((level) => <option key={level} value={level}>{singleUnconfirmed ? "Inside / floor unconfirmed" : level}</option>)}</select></label>
-          <label><span>Side</span><select disabled={releasing} value={assignmentDraft.side} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, side: event.target.value as AssignmentDraft["side"] } : current)}><option value="">Inside / no side</option>{["A", "B", "C", "D"].map((side) => <option key={side}>{side}</option>)}</select></label>
+          <label><span>Level</span><select disabled={releasing} value={assignmentDraft.floor} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, floor: event.target.value, side: event.target.value === "Roof" ? "" : current.side } : current)}><option value="">Outside / no level</option><option>Roof</option>{levels.map((level) => <option key={level} value={level}>{singleUnconfirmed ? "Inside / floor unconfirmed" : level}</option>)}</select></label>
+          <label><span>Side</span><select disabled={releasing || assignmentDraft.floor === "Roof"} value={assignmentDraft.side} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, side: event.target.value as AssignmentDraft["side"] } : current)}><option value="">{assignmentDraft.floor === "Roof" ? "Roof / no side" : "Inside / no side"}</option>{["A", "B", "C", "D"].map((side) => <option key={side}>{side}</option>)}</select></label>
           <label><span>Crew count</span><input disabled={releasing} type="number" inputMode="numeric" min="1" max="20" value={assignmentDraft.crewStrength ?? ""} onChange={(event) => setAssignmentDraft((current) => current ? { ...current, crewStrength: event.target.value ? Number(event.target.value) : null } : current)} placeholder="Not reported" /></label>
           <label><span>Crew names (optional)</span><input disabled={releasing} type="text" maxLength={500} autoComplete="off" placeholder="Names, separated by commas" value={assignmentDraft.crewNames} onChange={event => setAssignmentDraft(current => current ? { ...current, crewNames: event.target.value } : current)} /></label>
         </div>
@@ -1159,7 +1169,16 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
         </section>
 
         <section {...panelProps("Units on Scene")} className={`icb-dark-panel icb-onscene${unitsExpanded ? "" : " collapsed"}`}>
-          <header><button type="button" className="icb-panel-toggle" aria-expanded={unitsExpanded} onClick={() => panel ? setZoom(null) : setUnitsExpanded((current) => !current)}><span>UNITS ON SCENE</span><b>{unitsExpanded ? "−" : "+"}</b></button><div className="icb-onscene-heading-actions"><small>{onSceneUnits.length} {onSceneUnits.length === 1 ? "UNIT" : "UNITS"}</small><button type="button" disabled={commandDisabled} aria-expanded={showManualUnitEntry} onClick={() => { setUnitsExpanded(true); setShowManualUnitEntry((current) => !current); }}>+ ADD UNIT</button></div>{panelButton("Units on Scene")}</header>
+          <header data-roster={largeRoster || undefined}><button type="button" className="icb-panel-toggle" aria-label="Units on Scene" aria-expanded={unitsExpanded} onClick={() => panel ? setZoom(null) : setUnitsExpanded((current) => !current)}><span>{largeRoster && !panel ? "UNITS" : "UNITS ON SCENE"}</span><b>{unitsExpanded ? "−" : "+"}</b></button><div className="icb-onscene-heading-actions"><small>{onSceneUnits.length} {onSceneUnits.length === 1 ? "UNIT" : "UNITS"}</small>
+            {largeRoster && <button type="button" className={styles.freeFirst} aria-pressed={freeFirst}
+              aria-label={`Show available crews first (${freeCrews.size})`}
+              title="Bring free on-scene and staged crews to the top. Tap again for original order."
+              onClick={event=>{
+                event.currentTarget.closest("section")?.scrollTo(0,0);
+                setUnitsExpanded(true);
+                setFreeFirst(value=>!value);
+              }}>Free {freeCrews.size}</button>}
+            <button type="button" disabled={commandDisabled} aria-expanded={showManualUnitEntry} onClick={(event) => { event.currentTarget.closest("section")?.scrollTo(0,0); setUnitsExpanded(true); setShowManualUnitEntry((current) => !current); }}>+ ADD UNIT</button></div>{panelButton("Units on Scene")}</header>
           {unitsExpanded && <>
           {showManualUnitEntry && <form className="icb-add-unit-form" onSubmit={(event) => { event.preventDefault(); addManualUnit(); }}>
             <input autoFocus aria-label="Unit name or identifier" disabled={commandDisabled} maxLength={32} value={manualUnitDraft} onChange={(event) => setManualUnitDraft(event.target.value)} placeholder="Type unit, e.g. BC 1" />
@@ -1172,16 +1191,17 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
               </select>
             </label>}
           </form>}
-          <div className="icb-unit-cards">{onSceneUnits.map((unitId, index) => {
+          <div className="icb-unit-cards">{unitCards.map((unitId) => {
+            const index = onSceneUnits.indexOf(unitId);
             const unit = state.units[unitId];
             const draggable = !commandDisabled;
-            return <button key={unitId} data-drag-unit={unitId} draggable={draggable} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} title={draggable ? "Tap to select, or drag to a floor, side or Rehab" : undefined} style={{ "--unit-color": ["#d9932f", "#32a975", "#28a9d1"][index % 3] } as CSSProperties} className={selectedUnit === unitId ? "selected" : ""} onDragStart={(event) => startUnitDrag(event, unitId)} onClick={() => toggleUnit(unitId)}><strong>{unitId}</strong><span>{unit?.status || "Responding"}</span><i /></button>;
+            return <button key={unitId} data-drag-unit={unitId} draggable={draggable} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} title={draggable ? "Tap to select, or drag to a floor, side or Rehab" : undefined} style={{ "--unit-color": ["#d9932f", "#32a975", "#28a9d1"][index % 3] } as CSSProperties} className={selectedUnit === unitId ? "selected" : ""} onDragStart={(event) => startUnitDrag(event, unitId)} onClick={() => toggleUnit(unitId)}><strong>{unitId}</strong><span>{largeRoster && freeCrews.has(unitId) ? "Free · " : ""}{unit?.status || "Responding"}</span><i /></button>;
           })}</div>
           <div className="icb-stage-strip">
             <span>{panel === "Units on Scene"
               ? selectedUnit ? `${selectedUnit} selected. Minimize to place on the board.` : "Tap a unit, then minimize to place it."
               : selectedUnit ? `${selectedUnit} selected. Tap a floor, side or Rehab.` : "Tap to select, or hold and drag to a floor, side or Rehab."}</span>
-            {stagedUnits.map((unitId) => <button type="button" key={unitId} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} onClick={() => toggleUnit(unitId)} data-drag-unit={unitId} draggable={!commandDisabled} onDragStart={(event) => startUnitDrag(event, unitId)}>{unitId}</button>)}
+            {stagedUnits.filter(id=>freeCrews.has(id)).map((unitId) => <button type="button" key={unitId} disabled={commandDisabled} aria-pressed={selectedUnit === unitId} onClick={() => toggleUnit(unitId)} data-drag-unit={unitId} draggable={!commandDisabled} onDragStart={(event) => startUnitDrag(event, unitId)}>{unitId}</button>)}
           </div>
           </>}
         </section>
@@ -1237,6 +1257,14 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
             <button type="button" disabled={!selectedUnit} onClick={() => setSelectedUnit("")}>Deselect</button>
             <small role="status">{selectedUnit ? `${selectedUnit} · ${state.units[selectedUnit]?.assignment || "Unassigned"}. Tap a floor or outside side, then review and save.` : "Select a unit to place it. Tap a floor to view it."}</small>
           </div>}
+          {roofCrews.length > 0 && <section className={styles.roofCrews} aria-label="Units on Roof">
+            <strong>Roof · {roofCrews.length}</strong>
+            {roofCrews.map(([id,unit])=><button type="button" key={id} disabled={commandDisabled}
+              aria-label={id+" · "+unit.assignment+" · Roof"} data-drag-unit={id} draggable={!commandDisabled}
+              onDragStart={event=>startUnitDrag(event,id)} onClick={()=>openAssignmentEditor(id)}>
+              {id} · {unit.assignment} {assignmentTimer(id)}
+            </button>)}
+          </section>}
           {roofHazards.length > 0 && <section className={styles.roofHazards} aria-label="Roof hazards">
             <strong>Roof</strong>
             {roofHazards.map(hazard => <button type="button" className={`icb-hazard-chip ${hazard.status}`} key={hazard.id}
@@ -1253,6 +1281,12 @@ export default function IncidentCommandBoard({ embedded = false, onExit }: { emb
           </form>}
 
           <div className={`icb-building-orientation ${styles.outsideOrientation}`}>
+            <button type="button" className={styles.roofTarget} data-drop-floor="Roof" disabled={commandDisabled}
+              data-mayday-floor={emergency?.floor === "Roof" || undefined}
+              onClick={()=>selectFloor("Roof")} onDrop={event=>dropUnitOnFloor(event,"Roof")}
+              onDragOver={event=>{if (!commandDisabled) {event.preventDefault();event.dataTransfer.dropEffect="move";}}}>
+              Roof
+            </button>
             {outsideSide("C")}
             {outsideSide("B")}
             <div className="icb-building-stack" aria-label="Selectable stacked building floors">

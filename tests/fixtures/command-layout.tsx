@@ -38,6 +38,14 @@ const data = {
   state, events:[] as Record<string,unknown>[], canManage:!params.has('reader'),
   connection:{status:'stale',label:'Older stored incident · Upstream CAD connection not independently verified',stale:true,lastUpdatedAt:now}, generatedAt:now
 };
+if(params.has("largeCall")){
+  data.cadUnits=Array.from({length:32},(_,index)=>"Unit "+(index+1));
+  for(const id of ["Unit 25","Unit 26","Unit 27","Unit 28"]){
+    state.units[id]={assignment:"Staging",status:"Staged",floor:"",side:"",crewStrength:4};
+  }
+  state.rit.unitId="Unit 25";
+  state.rehab.providerUnitId="Unit 26";
+}
 const other=structuredClone(data);
 other.incident={...data.incident,incidentId:'other & call',reportNumber:'SECOND',callType:'Second response'};
 other.preplan=null;

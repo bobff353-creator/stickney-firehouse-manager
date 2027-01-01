@@ -305,6 +305,11 @@ export function availableChief(state: IncidentCommandState, id: string, sector: 
     other.chiefEmployeeId !== "unit:"+id;
 }
 
+// Staging alone is not evidence that a crew is free for another task.
+export function freeIncidentUnit(state: IncidentCommandState, id: string) {
+  return availableChief(state, id, "rit") && !chiefDuty(state, id);
+}
+
 function validateChiefChange(before: IncidentCommandState, after: IncidentCommandState, sector: ChiefSector, context: ReduceContext) {
   const value = after[sector].chiefEmployeeId;
   if (value === "") return;
@@ -436,7 +441,8 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     const crewNames = mutation.crewNames === undefined ? existing.crewNames : mutation.crewNames.trim();
     const crewStrength = mutation.crewStrength === undefined ? existing.crewStrength : mutation.crewStrength === null ? null : Math.max(1, Math.min(20, Math.round(Number(mutation.crewStrength))));
     const floor = String(mutation.floor ?? existing.floor).slice(0, 40);
-    if (floor && !context.validLevels.has(floor)) throw new Error("Select a valid tactical level.");
+    if (floor && floor !== "Roof" && !context.validLevels.has(floor)) throw new Error("Select a valid tactical level.");
+    if (floor === "Roof" && mutation.side) throw new Error("Choose Roof or a building side.");
     const writeIn = mutation.assignment === "write-in" ? validateWriteInAssignment(mutation.customAssignment) : null;
     if (writeIn?.error) throw new Error(writeIn.error);
     state.units[unitId] = {
@@ -457,7 +463,7 @@ export function reduceIncidentCommandState(current: IncidentCommandState, mutati
     } else {
       state.rehab.unitIds = state.rehab.unitIds.filter((candidate) => candidate !== unitId);
     }
-    if (state.units[unitId].assignment === "Primary Search" && floor && (state.searches[floor]?.primary ?? "not_started") === "not_started") {
+    if (state.units[unitId].assignment === "Primary Search" && floor && floor !== "Roof" && (state.searches[floor]?.primary ?? "not_started") === "not_started") {
       state.searches[floor] = { ...(state.searches[floor] ?? {}), primary: "in_progress" };
       summary = `${unitId} assigned to Primary Search on ${floor}; primary search started`;
     } else {

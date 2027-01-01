@@ -397,6 +397,41 @@ test("Command Board is under Field, permission gated, durable, and contains no c
   assert.doesNotMatch(page, /360 Incident Command|Command 360|E-201|T-204|DEMO INCIDENT/i);
 });
 
+test("Roof crews retain timers and move off the roof without creating a floor search", async () => {
+  const {emptyIncidentCommandState,reduceIncidentCommandState,tacticalLevels,normalizeIncidentCommandState,freeIncidentUnit}=await loadCommandModule();
+  const initial=emptyIncidentCommandState();
+  const ctx=context();
+  const move={action:"assign-unit",unitId:"E1201",assignment:"Primary Search",floor:"Roof",status:"On scene"};
+  assert.throws(()=>reduceIncidentCommandState(initial,{...move,side:"B"},ctx),/Roof or/);
+  const roof=normalizeIncidentCommandState(JSON.parse(JSON.stringify(reduceIncidentCommandState(initial,move,ctx).state)));
+  assert.equal(roof.units.E1201.floor,"Roof");
+  assert.equal(roof.units.E1201.assignmentStartedAt,ctx.now);
+  assert.deepEqual(tacticalLevels(roof,1),["Floor 1"]);
+  assert.deepEqual(roof.searches,{});
+  assert.equal(freeIncidentUnit(roof,"E1201"),false);
+  const next={...ctx,now:"2026-07-29T15:04:00.000Z"};
+  const floor=reduceIncidentCommandState(roof,{...move,floor:"Floor 2"},next).state;
+  assert.equal(floor.units.E1201.assignmentStartedAt,next.now);
+  assert.equal(floor.searches["Floor 2"].primary,"in_progress");
+  assert.equal(floor.searches.Roof,undefined);
+});
+
+test("free crews exclude responders, released units and sector, RIT and command assignments",async()=>{
+  const {emptyIncidentCommandState,freeIncidentUnit}=await loadCommandModule();
+  const state=emptyIncidentCommandState();
+  const id="E1201";
+  assert.equal(freeIncidentUnit(state,id),false);
+  for(const status of ["Responding","Released","Rehab","Staged","On scene"]){
+    state.units[id]={assignment:"Staging",status,floor:"",side:"",crewStrength:4};
+    assert.equal(freeIncidentUnit(state,id),["Staged","On scene"].includes(status));
+  }
+  for(const update of [{rit:{...state.rit,unitId:id}},{rit:{...state.rit,additionalUnitIds:[id]}},
+    {rehab:{...state.rehab,providerUnitId:id}},{rehab:{...state.rehab,chiefEmployeeId:"unit:"+id}},
+    {rit:{...state.rit,chiefEmployeeId:"unit:"+id}},{positions:{Safety:"unit:"+id}}]){
+    assert.equal(freeIncidentUnit({...state,...update},id),false);
+  }
+});
+
 test("Roof is a hazard location independent of floor count, assignments and search levels", async () => {
   const { emptyIncidentCommandState, reduceIncidentCommandState, tacticalLevels, normalizeIncidentCommandState } = await loadCommandModule();
   const initial = emptyIncidentCommandState();

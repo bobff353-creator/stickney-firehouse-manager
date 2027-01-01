@@ -542,6 +542,46 @@ for (const [width,height,params] of [[1024,768,"plan&planRetry"],[390,844,"plan&
   await checkFit(false);
 }
 console.log("Preplan read, retry, GPS warning, no match, selection, timers and return passed");
+await page.setViewportSize({width:1180,height:820});
+await open("largeCall");
+await enterFit();
+const roster=page.locator(".icb-onscene");
+const rosterCards=roster.locator(".icb-unit-cards button");
+await roster.evaluate(el=>el.scrollTop=el.scrollHeight);
+assert.ok(await roster.locator("header").evaluate(h=>h.getBoundingClientRect().top>=h.parentElement.getBoundingClientRect().top-1));
+await button("+ ADD UNIT").tap();
+await page.getByLabel("Unit name or identifier").fill("Temporary");
+await button("CANCEL").tap();
+await button("Show available crews first (2)").tap();
+assert.equal(await rosterCards.count(),32);
+assert.equal(await card.getAttribute("data-drag-unit"),"Unit 27");
+const roofTarget=page.locator('[data-drop-floor="Roof"]');
+if(!safari){
+  await card.dragTo(roofTarget);
+  assert.equal(await field("Level").inputValue(),"Roof");
+  await close();
+}
+await card.tap();
+await roofTarget.tap();
+assert.equal(await field("Level").inputValue(),"Roof");
+assert.ok(await field("Side").isDisabled());
+await field("Assignment").selectOption("Ventilation");
+const up=await save();
+assert.equal(up.units["Unit 27"].floor,"Roof");
+assert.equal(await page.locator(".icb-search-grid").getByText("Roof").count(),0);
+await button("Show available crews first (1)").waitFor();
+assert.equal(await card.getAttribute("data-drag-unit"),"Unit 28");
+const roofTag=page.getByRole("region",{name:"Units on Roof"}).getByRole("button",{name:/Unit 27/});
+await roofTag.locator("[role=timer]").waitFor();
+await checkFit(false);
+await page.screenshot({path:out+"/"+(safari?"webkit-":"")+"large-roof.png"});
+await roofTag.tap();
+await field("Level").selectOption("Floor 2");
+const down=await save();
+assert.equal(down.units["Unit 27"].floor,"Floor 2");
+assert.equal(await roofTag.count(),0);
+await leaveFit();
+console.log("32-unit drill, pinned controls, free crews, roof placement and reassignment passed");
 // Same address, distinct calls. A switch is a read, never an assignment.
 const switchButton=page.locator(".icb-address").getByRole("button",{name:"Choose open call (2)"});
 const callsDialog=page.getByRole("dialog",{name:"Open calls"});
