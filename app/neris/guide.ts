@@ -4,7 +4,8 @@ export const incidentCategories:Record<string,string>={FIRE:'Fire',MEDICAL:'Medi
 export const incidentTypeGuides:Record<string,string>={FIRE:'https://neris-prod-public.s3.us-east-2.amazonaws.com/docs/fire_types.neris.pdf',MEDICAL:'https://neris-prod-public.s3.us-east-2.amazonaws.com/docs/medical_types.neris.pdf',HAZSIT:'https://neris-prod-public.s3.us-east-2.amazonaws.com/docs/hazsit_types.neris.pdf',RESCUE:'https://neris-prod-public.s3.us-east-2.amazonaws.com/docs/rescue_types.neris.pdf',PUBSERV:'https://neris-prod-public.s3.us-east-2.amazonaws.com/docs/pubserv_types.neris.pdf',NOEMERG:'https://neris-prod-public.s3.us-east-2.amazonaws.com/docs/noemerg_types.neris.pdf'};
 export const sectionHelp:Record<string,string>={
  core:'Choose up to three final incident types based on what responders found. At most one can be primary; the dispatch label may be different.',
- location:'Record the main incident location here. Main-incident displacements belong here; displacement caused by a separate exposure belongs with that exposure.',
+ location:'Record the main incident location here. Choose location modifiers for this site. An exposure can have different modifiers. Record homelessness only when confirmed, independently of the location.',
+ dispatch:'Record dispatch and incident times separately. Rapid intervention established is when a unit was assigned to stand by for firefighter rescue. Do not copy a time from one source to the other without confirmation.',
  actions:'Record each assisting department and the direction and nature of aid. Non-fire agencies have a separate selection.',
  details:'Fire, medical, and hazardous-situation details follow the final incident types selected in Incident. Record a separate medical entry for each patient without adding patient names.',
  emerging:'Use this section for the listed emerging technologies and hazards. Ordinary electrical failures are not automatically emerging hazards.',

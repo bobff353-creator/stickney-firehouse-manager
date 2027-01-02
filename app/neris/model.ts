@@ -4,7 +4,21 @@ import type {CadLocationSource} from './cad-location';
 export type Json=null|boolean|number|string|Json[]|{[key:string]:Json};
 export type Values=Record<string,Json>;
 export type Schema={ $ref?:string; type?:string; title?:string; description?:string; format?:string; enum?:Json[]; const?:Json; properties?:Record<string,Schema>; required?:string[]; items?:Schema; anyOf?:Schema[]; oneOf?:Schema[]; discriminator?:{propertyName:string;mapping:Record<string,string>}; minItems?:number;maxItems?:number;minLength?:number;maxLength?:number;minimum?:number;maximum?:number;additionalProperties?:boolean|Schema; 'x-ui-label'?:string;'x-ui-hint'?:string };
-export const schemaInfo={version:definition.version,verifiedAt:definition.verifiedAt,sha256:definition.sha256,source:definition.source};
+export const schemaInfo = {
+  version: definition.version, verifiedAt: definition.verifiedAt, source: definition.source,
+  sha256: definition.sha256, openApiBase: definition.openApiBase,
+  scope: 'Incident fields and choices from FSRI models with local validation',
+};
+
+// The 1.5 models still accept these older spellings. Keep them on saved records
+// and offer the corrected spelling for new selections.
+const replacements = new Map([
+  ['HAZSIT||HAZARD_NONCHEM||ELEC_POWER_LINE_DOWN_ARCHING_MALFUNC', 'HAZSIT||HAZARD_NONCHEM||ELEC_POWER_LINE_DOWN_ARCING_MALFUNC'],
+  ['RESIDENTIAL||DETATCHED_GARAGE', 'RESIDENTIAL||DETACHED_GARAGE'],
+  ['RESIDENTIAL||DETATCHED_SINGLE_FAMILY_DWELLING', 'RESIDENTIAL||DETACHED_SINGLE_FAMILY_DWELLING'],
+]);
+export function currentCode(code:string){return replacements.get(code) ?? code;}
+export function currentChoices(options:Json[]){return options.filter(value=>!replacements.has(String(value)));}
 export const schemas=definition.components.schemas as unknown as Record<string,Schema>;
 export const ref=(name:string):Schema=>({$ref:`#/components/schemas/${name}`});
 export function resolveSchema(node:Schema):Schema{if(node.$ref)return {...schemas[node.$ref.split('/').pop()!],...Object.fromEntries(Object.entries(node).filter(([k])=>k!=='$ref'))};const choices=node.anyOf?.filter(s=>s.type!=='null');if(choices?.length===1)return {...resolveSchema(choices[0]),...Object.fromEntries(Object.entries(node).filter(([k])=>k!=='anyOf'))};return node;}
@@ -15,7 +29,7 @@ export function setAt(value:Values,path:string,next:Json|undefined):Values{const
 export type Section={id:string;title:string;hint:string;paths:string[]};
 export const sections:Section[]=[
  {id:'core',title:'1 · Incident',hint:'Identify the report and choose what actually happened.',paths:['base.department_neris_id','base.incident_number','incident_types','special_modifiers']},
- {id:'location',title:'2 · Location',hint:'Confirm the final location, use, and people displaced.',paths:['base.location','base.point','base.polygon','base.location_use','base.people_present','base.displacement_count','base.displacement_causes','base.animals_rescued']},
+ {id:'location',title:'2 · Location',hint:'Confirm the final location, use, and people displaced.',paths:['base.location','base.point','base.polygon','base.location_use','base.people_present','base.person_experiencing_homelessness','base.displacement_count','base.displacement_causes','base.animals_rescued']},
  {id:'dispatch',title:'3 · Dispatch & times',hint:'Use actual call times. Times retain their UTC offset; nothing is estimated.',paths:['dispatch','tactic_timestamps']},
  {id:'units',title:'4 · Units & people',hint:'Record responding apparatus and the people who actually responded.',paths:['unit_responses']},
  {id:'actions',title:'5 · Actions & aid',hint:'Record actions taken, or select the actual reason no action was taken.',paths:['actions_tactics','aids','nonfd_aids']},
@@ -40,7 +54,7 @@ export function newReport():NerisRecord{return{id:crypto.randomUUID(),kind:'inci
 export function normalizeData(input:unknown):NerisData{
  if(!input||typeof input!=='object')throw Error('A report is required.');
  const d=input as NerisData;
- if(d.schemaVersion!==schemaInfo.version)throw Error('This report uses a different schema version. Keep your draft and request a schema migration.');
+ if(d.schemaVersion!==schemaInfo.version&&d.schemaVersion!==schemaInfo.openApiBase.version)throw Error('This report uses a different schema version. Keep your draft and request a schema migration.');
  if(!d.payload||Array.isArray(d.payload)||typeof d.payload!=='object')throw Error('Report data must be an object.');
  if(!d.local||!['Draft','Reviewed'].includes(d.local.status)||typeof d.local.test!=='boolean'||typeof d.local.reviewed!=='boolean'||!Array.isArray(d.local.personnel)||d.local.personnel.length>300)throw Error('The local report details are invalid.');
  for(const k of ['title','station','shift','battalion','division','writer','qualityControl','onset','changeReason','cadSourceId','cadNotes'] as const){const v=d.local[k];if(typeof v!=='string'||v.length>(k==='cadNotes'?100000:2000))throw Error('A local report field is invalid or too long.');}
@@ -51,7 +65,18 @@ export function normalizeData(input:unknown):NerisData{
  if(JSON.stringify(d).length>550000)throw Error('The report is too large. Use attachments for supporting documents.');
  return structuredClone(d);
 }
+// Opening or exporting an older revision must never change its schema or facts.
+// The 1.5 additions are optional. Only an explicit edit/save advances a draft.
+export function forCurrentSchema(data:NerisData):NerisData {
+  return data.schemaVersion===schemaInfo.openApiBase.version
+    ? {...data,schemaVersion:schemaInfo.version} : data;
+}
+function recordSchema(version:string) {
+  if(version===schemaInfo.version)return schemaInfo;
+  if(version===schemaInfo.openApiBase.version)return schemaInfo.openApiBase;
+  return {version,scope:'Unknown schema version'};
+}
 export function reportLabel(r:NerisRecord){return r.data.local.title||String(getAt(r.data.payload,'base.incident_number')||'Untitled draft');}
-export function reviewPackage(r:NerisRecord){return{format:'stickney-neris-review-package',version:1,exportedAt:new Date().toISOString(),schema:schemaInfo,delivery:{state:'not_connected',submitted:false,receipt:null},record:r,warning:'Local review package only. Official NERIS validation, enrollment, and receipt reconciliation are required before live submission.'};}
+export function reviewPackage(r:NerisRecord){return{format:'stickney-neris-review-package',version:1,exportedAt:new Date().toISOString(),schema:recordSchema(r.data.schemaVersion),delivery:{state:'not_connected',submitted:false,receipt:null},record:r,warning:'Local review package only. Official NERIS validation, enrollment, and receipt reconciliation are required before live submission.'};}
 export function elapsedSeconds(start:Json|undefined,end:Json|undefined){if(typeof start!=='string'||typeof end!=='string')return null;const a=Date.parse(start),b=Date.parse(end);return Number.isFinite(a)&&Number.isFinite(b)&&b>=a?(b-a)/1000:null;}
 export const officialLinks={userGuide:'https://neris-dev-public.s3.us-east-2.amazonaws.com/docs/NERIS-User-Reference-Guide-V1.4_21JUN2026.pdf',coreSchemas:'https://neris-prod-public.s3.us-east-2.amazonaws.com/docs/NERIS_V1_Core_Schemas.zip',secondarySchemas:'https://neris-prod-public.s3.us-east-2.amazonaws.com/docs/NERIS_V1_Secondary_Schemas.zip',apiClient:'https://github.com/ulfsri/neris-api-client',partners:'https://neris.fsri.org/integration-partners',partnerRequest:'https://neris.atlassian.net/servicedesk/customer/portal/3/group/6/create/10027',illinois:'https://sfm.illinois.gov/iam/firedepartment/national-emergency-response-information-system--neris-.html',compliance:'https://sfm.illinois.gov/content/dam/soi/en/web/sfm/iam/firedepartment/neris-documents/NERIScompliancereport.pdf',api:'https://api.neris.fsri.org/v1/redoc',enrollment:'https://sfm.illinois.gov/content/dam/soi/en/web/sfm/sfmdocuments/documents/neris-website-documents/NERISIntegrationEnrollment.pdf',framework:'https://github.com/ulfsri/neris-framework',help:'https://neris.atlassian.net/wiki/spaces/NKB'};

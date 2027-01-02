@@ -2,7 +2,28 @@
 
 Prepared September 29, 2026. Owner: `bobff353@gmail.com` only. Route: `/?display=portal&page=neris-reporting`.
 
-## Scope
+## NERIS 1.5 private reporting update
+
+The private incident editor now uses the [FSRI incident models](https://github.com/ulfsri/neris-api-client/blob/f3f259bc117456e447b5ba3df760860c3e899b0a/src/neris_api_client/models.py) generated on October 29, 2026. Those models explicitly identify the schema 1.5 corrections. The Python client has its own release numbers. The application does not install or run that client.
+
+The local snapshot retains constraints and conditional review rules from the 1.4.78 OpenAPI document. It adds the incident fields and choices found in the published models. The live OpenAPI download was unavailable during this update. The model comparison does not establish exact API patch parity, server-side validation, partner compatibility or submission. The reference guide links still point to edition 1.4.
+
+- **Incident** offers 139 current incident types, including ice rescue and agricultural vehicle fire. The original power-line spelling remains readable on old drafts. Choosing **Use corrected code** keeps the primary selection.
+- **Location** has a separate unanswered, yes or no choice for a person experiencing homelessness. Location use and exposures allow excessive fuel, hoarding and short-term rental. Corrected detached garage and detached single-family dwelling codes are available alongside any saved legacy selection.
+- **Dispatch & times** separates the dispatch and incident rapid intervention timestamps. Both require a time zone when entered. **Actions & aid** offers 99 action codes.
+- **Findings** includes the local ordinance question for outside fires, affected and inaccessible damage, additional investigation and suppression choices, and plug-in photovoltaics.
+
+Opening an old revision does not rewrite it. Saving an edited draft or reopening a reviewed report with a correction reason creates a 1.5 revision. New facts remain unanswered. Archives, restores and exports preserve the saved version. A saved review packet identifies both the record schema and the model used for local checks. No SQL migration, permission change or external delivery is required.
+
+### Verification
+
+Run `python scripts/verify-neris-model.py /path/to/models.py` with the raw file at the pinned FSRI commit above. The verifier checks the source digest and parses the model declarations without executing them. It compared 150 reachable definitions, 334 fields, required keys, model references and 1,593 values in 71 named enumerations. This comparison does not cover every API constraint.
+
+Run `node scripts/test-isolated.mjs tests/neris-pilot.test.mjs` for the private reporting tests. Start `node scripts/preview-neris.mjs` and run `node scripts/audit-neris-15.mjs` in another terminal for the fictional Chromium exercise. Set `CHROMIUM_PATH` to use a system Chromium. The exercise covers 390, 820 and 1366 CSS pixels with light and dark shells, local check results, a failed save, retry and reopen.
+
+For a direct API comparison, `node scripts/update-neris-schema.mjs` now writes a candidate to `outputs/neris-openapi-candidate.json` and lists changed definitions. Review constraints and version handling before replacing the pilot snapshot. Keep both the earlier schema identity and saved versions when advancing to a new release.
+
+## Original scope and source review, September 2026
 
 The form covers every top-level field in the official IncidentPayload, including all base fields, and the 149 schemas reachable from that payload. Thirteen sections cover identification, location, dispatch, units/personnel, aid/actions, fire/medical/hazmat details, emerging hazards, exposures, risk reduction, casualties/rescues, narratives, attachments, and review. Optional modules have explicit add controls and unanswered booleans remain unanswered. Fire/medical/hazmat sections follow selected incident types. Advanced geometry is entered as verified GeoJSON; no geocoding or map-drawing integration is claimed.
 
@@ -10,7 +31,7 @@ Draft, locally reviewed, correction, archive, saved revision history, private fi
 
 ## Source precedence and review
 
-- Current API: https://api.neris.fsri.org/openapi.json — pinned version **1.4.78** with original SHA-256 and retrieval date in `app/neris/schema.json`. `scripts/update-neris-schema.mjs` is an explicit maintenance action, not a scheduled update. Review schema changes and migrate existing drafts deliberately.
+- Original API baseline **1.4.78** from https://api.neris.fsri.org/openapi.json has its SHA-256 and retrieval date under `openApiBase` in `app/neris/schema.json`. `scripts/update-neris-schema.mjs` is an explicit maintenance action, not a scheduled update. Review schema changes and migrate existing drafts deliberately.
 - Published Python package: https://pypi.org/project/neris-api-client/ — version 1.5.5 released July 29, 2026. Client version numbers differ from API version numbers. Reviewed as an integration reference; no Python runtime dependency was added to this Next.js app.
 - Official Python client: https://github.com/ulfsri/neris-api-client — reviewed authentication, incident validation/create/patch, status updates, listing, station/unit methods and integration enrollment. Its generated models may omit specification detail; retain the full current OpenAPI definition as the validation source. OAuth client credentials and token handling belong only on the server. This pilot does not install or execute the Python client, create credentials, enroll an integration, or submit any incident.
 - Official implementation notes: https://github.com/ulfsri/neris-framework

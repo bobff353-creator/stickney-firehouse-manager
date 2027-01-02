@@ -1,7 +1,7 @@
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 import definition from './schema.json';
-import {getAt,humanLabel,type Json,type Values,type NerisData,sectionFor} from './model';
+import {currentCode,getAt,humanLabel,type Json,type Values,type NerisData,sectionFor} from './model';
 // The published API uses escaped colons in patterns, invalid under JS's /u flag.
 // Preserve those patterns and evaluate with the compatible non-unicode flag.
 const ajv=new Ajv2020({allErrors:true,strict:false,validateFormats:true,allowUnionTypes:true,unicodeRegExp:false});addFormats(ajv);
@@ -31,8 +31,17 @@ export function validateReport(data:NerisData):Issue[]{
  }
  const types=Array.isArray(payload.incident_types)?payload.incident_types as Values[]:[],typeNames=types.map(t=>String(t.type||''));
  if(types.filter(t=>t.primary===true).length>1)add('/incident_types','Only one incident type may be primary.');
- if(new Set(typeNames).size!==typeNames.length)add('/incident_types','Each incident type may be selected only once.');
+ if(new Set(typeNames.map(currentCode)).size!==typeNames.length)add('/incident_types','Each incident type may be selected only once.');
  for(const [field,prefix]of [['fire_detail','FIRE'],['hazsit_detail','HAZSIT'],['medical_details','MEDICAL']])if(payload[field]!=null&&!typeNames.some(t=>t.startsWith(`${prefix}||`)))add(`/${field}`,`This module requires a ${prefix} incident type.`);
+ // Location modifiers use the same 1.5 code list on the incident and exposures.
+ function checkModifiers(locationUse:Json|undefined,path:string){
+  const modifiers=locationUse&&getAt(locationUse,'location_modifiers');
+  if(Array.isArray(modifiers)&&new Set(modifiers).size!==modifiers.length)
+   add(path+'/location_modifiers','Select each location modifier only once.');
+ }
+ checkModifiers(getAt(payload,'base.location_use'),'/base/location_use');
+ if(Array.isArray(payload.exposures))payload.exposures.forEach((exposure,i)=>
+  checkModifiers(getAt(exposure,'location_use'),'/exposures/'+i+'/location_use'));
  const aids=Array.isArray(payload.aids)?payload.aids as Values[]:[];
  const aidIds=aids.map(a=>a.department_neris_id);if(new Set(aidIds).size!==aidIds.length)add('/aids','Aid departments must be unique.');
  if(aidIds.includes(getAt(payload,'base.department_neris_id')??null))add('/aids','Aid cannot be given to or received from the reporting department itself.');

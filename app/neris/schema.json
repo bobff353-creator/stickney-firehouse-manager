@@ -1,8 +1,14 @@
 {
-  "source": "https://api.neris.fsri.org/openapi.json",
-  "version": "1.4.78",
-  "verifiedAt": "2026-09-29",
-  "sha256": "6294f0ee90cc679b1deb81768ac81e50d0c68b25bfc6827847a25c9cab251854",
+  "source": "https://github.com/ulfsri/neris-api-client/blob/f3f259bc117456e447b5ba3df760860c3e899b0a/src/neris_api_client/models.py",
+  "version": "1.5",
+  "verifiedAt": "2027-01-02",
+  "sha256": "be972cc324a9b5a8064a3432699f9d4bad928ea360624630bbb40379cd1e234b",
+  "openApiBase": {
+    "source": "https://api.neris.fsri.org/openapi.json",
+    "version": "1.4.78",
+    "verifiedAt": "2026-09-29",
+    "sha256": "6294f0ee90cc679b1deb81768ac81e50d0c68b25bfc6827847a25c9cab251854"
+  },
   "root": "IncidentPayload",
   "components": {
     "schemas": {
@@ -419,6 +425,18 @@
                 "type": "null"
               }
             ]
+          },
+          "person_experiencing_homelessness": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Experiencing Homelessness",
+            "description": "Did the response involve a person experiencing homelessness? Record this independently of the location use."
           }
         },
         "additionalProperties": false,
@@ -2223,6 +2241,21 @@
             ],
             "description": "Secondary location use type, if there was one that impacted the incident response.",
             "x-ui-label": "Please select the specific use of the secondary location type selected."
+          },
+          "location_modifiers": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TypeLocationModifierValue"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Modifiers",
+            "description": "Select all confirmed conditions or uses that apply to this location."
           }
         },
         "additionalProperties": false,
@@ -2273,10 +2306,14 @@
           "ASSEMBLY||INDOOR_ARENA",
           "ASSEMBLY||MUSEUM_EXHIBIT_HALL_LIBRARY",
           "ASSEMBLY||OUTDOOR_ARENA_AMPHITHEATER_PARK",
+          "ASSEMBLY||POOL_AQUATIC_FACILITY",
           "ASSEMBLY||RELIGIOUS",
           "ASSEMBLY||TEMP_OUTDOOR_STRUCT_EVENT",
           "COMMERCIAL||BAR_NIGHTCLUB",
+          "COMMERCIAL||DATA_CENTER",
           "COMMERCIAL||ENTERTAINMENT_RECREATION",
+          "COMMERCIAL||FITNESS_GYMNASIUM",
+          "COMMERCIAL||MEGA_WAREHOUSE",
           "COMMERCIAL||OFFICE_OTHER_TECHNICAL_SERVICES",
           "COMMERCIAL||RESTAURANT_CAFE",
           "COMMERCIAL||RETAIL_WHOLESALE_TRADE",
@@ -2298,6 +2335,8 @@
           "HEALTH_CARE||HOSPITAL_24_HOUR_MEDICAL_FACILITIES",
           "HEALTH_CARE||MEDICAL_OFFICE_CLINIC",
           "HEALTH_CARE||NURSING_HOME_ASSISTED_LIVING_RESIDENCE_ONSITE",
+          "INDUSTRIAL||AGRICULTURE_GREENHOUSE",
+          "INDUSTRIAL||AUTOMATED_STORAGE_RETRIEVAL",
           "INDUSTRIAL||CHEMICAL",
           "INDUSTRIAL||COLD_STORAGE",
           "INDUSTRIAL||FOOD_DRUGS",
@@ -2315,9 +2354,12 @@
           "OUTDOOR||OPEN_WATER",
           "OUTDOOR||ORCHARD_CROPS_FARMLAND",
           "OUTDOOR||PLAYGROUND_PARK_RECREATIONAL_AREA",
+          "OUTDOOR||TIDAL_WATER",
           "OUTDOOR||WATERFRONT",
           "RESIDENTIAL||ATTACHED_SINGLE_FAMILY_DWELLING",
           "RESIDENTIAL||CONGREGATE_HOUSING",
+          "RESIDENTIAL||DETACHED_GARAGE",
+          "RESIDENTIAL||DETACHED_SINGLE_FAMILY_DWELLING",
           "RESIDENTIAL||DETATCHED_GARAGE",
           "RESIDENTIAL||DETATCHED_SINGLE_FAMILY_DWELLING",
           "RESIDENTIAL||MANUFACTURED_MOBILE_HOME",
@@ -2407,6 +2449,7 @@
           "FIRE||TRANSPORTATION_FIRE||BOAT_PERSONAL_WATERCRAFT_BARGE_FIRE",
           "FIRE||TRANSPORTATION_FIRE||POWERED_MOBILITY_DEVICE_FIRE",
           "FIRE||TRANSPORTATION_FIRE||TRAIN_RAIL_FIRE",
+          "FIRE||TRANSPORTATION_FIRE||VEHICLE_FIRE_AGRICULTURAL",
           "FIRE||TRANSPORTATION_FIRE||VEHICLE_FIRE_COMMERCIAL",
           "FIRE||TRANSPORTATION_FIRE||VEHICLE_FIRE_FOOD_TRUCK",
           "FIRE||TRANSPORTATION_FIRE||VEHICLE_FIRE_PASSENGER",
@@ -2421,6 +2464,7 @@
           "HAZSIT||HAZARD_NONCHEM||BOMB_THREAT_RESPONSE_SUSPICIOUS_PACKAGE",
           "HAZSIT||HAZARD_NONCHEM||ELEC_HAZARD_SHORT_CIRCUIT",
           "HAZSIT||HAZARD_NONCHEM||ELEC_POWER_LINE_DOWN_ARCHING_MALFUNC",
+          "HAZSIT||HAZARD_NONCHEM||ELEC_POWER_LINE_DOWN_ARCING_MALFUNC",
           "HAZSIT||HAZARD_NONCHEM||MOTOR_VEHICLE_COLLISION",
           "HAZSIT||INVESTIGATION||ODOR",
           "HAZSIT||INVESTIGATION||SMOKE_INVESTIGATION",
@@ -2463,7 +2507,9 @@
           "MEDICAL||INJURY||GUNSHOT_WOUND",
           "MEDICAL||INJURY||HEAT_COLD_EXPOSURE",
           "MEDICAL||INJURY||HEMORRHAGE_LACERATION",
+          "MEDICAL||INJURY||HUMAN_POWERED_VEHICLE_COLLISION",
           "MEDICAL||INJURY||INDUSTRIAL_INACCESSIBLE_ENTRAPMENT",
+          "MEDICAL||INJURY||MICRO_MOBILITY_VEHICLE_COLLISION",
           "MEDICAL||INJURY||MOTOR_VEHICLE_COLLISION",
           "MEDICAL||INJURY||OTHER_TRAUMATIC_INJURY",
           "MEDICAL||INJURY||POISONING",
@@ -2490,8 +2536,10 @@
           "PUBSERV||ALARMS_NONMED||GAS_ALARM",
           "PUBSERV||ALARMS_NONMED||OTHER_ALARM",
           "PUBSERV||CITIZEN_ASSIST||CITIZEN_ASSIST_SERVICE_CALL",
+          "PUBSERV||CITIZEN_ASSIST||LEAK_FLOOD",
           "PUBSERV||CITIZEN_ASSIST||LIFT_ASSIST",
           "PUBSERV||CITIZEN_ASSIST||LOST_PERSON",
+          "PUBSERV||CITIZEN_ASSIST||OBSTRUCTION_DEBRIS",
           "PUBSERV||CITIZEN_ASSIST||PERSON_IN_DISTRESS",
           "PUBSERV||DISASTER_WEATHER||DAMAGE_ASSESSMENT",
           "PUBSERV||DISASTER_WEATHER||WEATHER_RESPONSE",
@@ -2511,11 +2559,15 @@
           "RESCUE||STRUCTURE||ELEVATOR_ESCALATOR_RESCUE",
           "RESCUE||STRUCTURE||EXTRICATION_ENTRAPPED",
           "RESCUE||TRANSPORTATION||AVIATION_COLLISION_CRASH",
+          "RESCUE||TRANSPORTATION||AVIATION_EMERGENCY",
           "RESCUE||TRANSPORTATION||AVIATION_STANDBY",
           "RESCUE||TRANSPORTATION||MOTOR_VEHICLE_EXTRICATION_ENTRAPPED",
           "RESCUE||TRANSPORTATION||TRAIN_RAIL_COLLISION_DERAILMENT",
+          "RESCUE||WATER||ICE_RESCUE",
+          "RESCUE||WATER||PERSON_IN_WATER_FLOOD",
           "RESCUE||WATER||PERSON_IN_WATER_STANDING",
           "RESCUE||WATER||PERSON_IN_WATER_SWIFTWATER",
+          "RESCUE||WATER||PERSON_IN_WATER_TIDAL_SURF",
           "RESCUE||WATER||WATERCRAFT_IN_DISTRESS"
         ],
         "title": "TypeIncidentValue"
@@ -2540,6 +2592,7 @@
         "type": "string",
         "enum": [
           "ACTIVE_ASSAILANT",
+          "CIVIL_UNREST",
           "COUNTY_LOCAL_DECLARED_DISASTER",
           "FEDERAL_DECLARED_DISASTER",
           "MCI",
@@ -2686,9 +2739,12 @@
           "COMMAND_AND_CONTROL||INCIDENT_ASSESSMENT_COMPLETED",
           "COMMAND_AND_CONTROL||NOTIFY_OTHER_AGENCIES",
           "COMMAND_AND_CONTROL||PIO_ASSIGNED",
+          "COMMAND_AND_CONTROL||RAPID_INTERVENTION_ESTABLISHED",
           "COMMAND_AND_CONTROL||SAFETY_OFFICER_ASSIGNED",
           "CONTAINMENT||OUTSIDE_FIRE_SUPPRESSION||DOZER_FUEL_BREAK",
           "CONTAINMENT||OUTSIDE_FIRE_SUPPRESSION||HAND_CREW_FUEL_BREAK",
+          "CONTROL_UTILITIES",
+          "EMERGENCY_MEDICAL_CARE||NO_PATIENT_EMS_SUPPORT",
           "EMERGENCY_MEDICAL_CARE||PATIENT_ASSESSMENT",
           "EMERGENCY_MEDICAL_CARE||PATIENT_REFERRAL",
           "EMERGENCY_MEDICAL_CARE||PROVIDE_ADVANCED_LIFE_SUPPORT",
@@ -2698,14 +2754,20 @@
           "HAZARDOUS_SITUATION_MITIGATION||ATMOSPHERIC_MONITORING_EXTERIOR_FENCELINE",
           "HAZARDOUS_SITUATION_MITIGATION||ATMOSPHERIC_MONITORING_INTERIOR",
           "HAZARDOUS_SITUATION_MITIGATION||DECONTAMINATION",
+          "HAZARDOUS_SITUATION_MITIGATION||EARTH_STABILIZATION",
           "HAZARDOUS_SITUATION_MITIGATION||LEAK_STOP",
           "HAZARDOUS_SITUATION_MITIGATION||REMOVE_HAZARD",
           "HAZARDOUS_SITUATION_MITIGATION||SPILL_CONTROL",
+          "HAZARDOUS_SITUATION_MITIGATION||STRUCTURE_STABILIZATION",
           "HAZARDOUS_SITUATION_MITIGATION||TAKE_SAMPLES",
+          "HAZARDOUS_SITUATION_MITIGATION||VEHICLE_ELECTRICAL_DISCONNECTION",
+          "HAZARDOUS_SITUATION_MITIGATION||VEHICLE_STABILIZATION",
           "INFORMATION_ENFORCEMENT||ENFORCE_CODE_OR_LAW",
           "INFORMATION_ENFORCEMENT||PROVIDE_PUBLIC_INFORMATION",
           "INFORMATION_ENFORCEMENT||REFER_TO_PROPER_AHJ",
           "INVESTIGATION",
+          "LADDERS||AERIAL_LADDER_USE",
+          "LADDERS||GROUND_LADDER_USE",
           "NON_STRUCTURE_SEARCH||BODY_RECOVERY",
           "NON_STRUCTURE_SEARCH||SEARCH_AREA_OF_COLLAPSE",
           "NON_STRUCTURE_SEARCH||SEARCH_UNDERGROUND_INFRASTRUCTURE",
@@ -2728,6 +2790,7 @@
           "PROVIDE_SERVICES||CONTROL_CROWD",
           "PROVIDE_SERVICES||CONTROL_TRAFFIC",
           "PROVIDE_SERVICES||DAMAGE_ASSESSMENT",
+          "PROVIDE_SERVICES||ESTABLISH_LANDING_ZONE",
           "PROVIDE_SERVICES||PROVIDE_APPARATUS_WATER",
           "PROVIDE_SERVICES||REMOVE_WATER",
           "PROVIDE_SERVICES||RESTORE_RESET_ALARM_SYSTEM",
@@ -3490,6 +3553,19 @@
             ],
             "title": "Extrication Complete",
             "description": "Timestamp at which extrication (motor vehicle, technical rescue) has been completed."
+          },
+          "rapid_intervention_established": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rapid Intervention Established",
+            "description": "When a firefighting unit was assigned to stand by for immediate rescue of firefighters on scene."
           }
         },
         "additionalProperties": false,
@@ -3639,6 +3715,19 @@
             ],
             "title": "Extrication Complete",
             "description": "Timestamp at which extrication (motor vehicle, technical rescue) has been completed."
+          },
+          "rapid_intervention_established": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rapid Intervention Established",
+            "description": "When a firefighting unit was assigned to stand by for immediate rescue of firefighters on scene."
           }
         },
         "additionalProperties": false,
@@ -4014,6 +4103,8 @@
       "TypeExposureDamageValue": {
         "type": "string",
         "enum": [
+          "AFFECTED",
+          "INACCESSIBLE",
           "MAJOR_DAMAGE",
           "MINOR_DAMAGE",
           "MODERATE_DAMAGE",
@@ -5051,6 +5142,8 @@
       "TypeFireBldgDamageValue": {
         "type": "string",
         "enum": [
+          "AFFECTED",
+          "INACCESSIBLE",
           "MAJOR_DAMAGE",
           "MINOR_DAMAGE",
           "MODERATE_DAMAGE",
@@ -5103,6 +5196,18 @@
             "description": "General categorization of the cause (or likely cause) of the outdoor fire.",
             "x-ui-label": "General categorization of the cause (or likely cause) of the structure fire.",
             "x-ui-hint": "Select one."
+          },
+          "violated_local_ordinance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Violated Local Ordinance",
+            "description": "Did the outside fire violate a local ordinance?"
           }
         },
         "additionalProperties": false,
@@ -5163,6 +5268,7 @@
         "type": "string",
         "enum": [
           "INVESTIGATED_BY_ARSON_FIRE_INVESTIGATOR",
+          "INVESTIGATED_BY_FIRE_AND_EXPLOSION_INVESTIGATOR",
           "INVESTIGATED_BY_INSURANCE",
           "INVESTIGATED_BY_NONFIRE_LAW_ENFORCEMENT",
           "INVESTIGATED_BY_OTHER",
@@ -5176,6 +5282,7 @@
       "TypeSuppressApplianceValue": {
         "type": "string",
         "enum": [
+          "AERIAL_MASTER_STREAM",
           "AIRATTACK_HELITACK",
           "BOOSTER_FIRE_HOSE",
           "BUILDING_FDC",
@@ -6652,6 +6759,7 @@
           "OTHER",
           "PANEL_POWER_GENERATION",
           "PANEL_WATER_HEATING",
+          "PLUG_IN_PHOTOVOLTAICS",
           "THIN_FILM_POWER_GENERATION",
           "TILE_POWER_GENERATION"
         ],
@@ -6807,6 +6915,15 @@
           "type"
         ],
         "title": "MedicalOxygenHazardNotPresentPayload"
+      },
+      "TypeLocationModifierValue": {
+        "type": "string",
+        "enum": [
+          "EXCESSIVE_FUEL",
+          "HOARDING",
+          "SHORT_TERM_RENTAL"
+        ],
+        "title": "TypeLocationModifierValue"
       }
     }
   }

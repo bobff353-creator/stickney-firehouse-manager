@@ -72,7 +72,7 @@ test('reporting desk reads saved CAD IDs, excludes another department and refuse
 });
 const valid=()=>{const d=report().data;d.local.writer='Fictional writer';d.local.reviewed=true;d.payload={base:{department_neris_id:'FD00000000',incident_number:'TEST-001',location:{street:'Test Way',number:100}},incident_types:[{primary:true,type:'MEDICAL||ILLNESS'}],dispatch:{incident_number:'TEST-001',location:{},call_arrival:'2026-09-29T10:00:00-05:00',call_answered:'2026-09-29T10:00:05-05:00',call_create:'2026-09-29T10:00:10-05:00',unit_responses:[]}};return d;};
 test('private reporting is not grantable to another administrator',()=>{assert.equal(access.nerisPilotAccess(' BOBFF353@gmail.com '),true);for(const e of ['',null,'admin@stickneyfire.com','bobff353@gmail.com.evil'])assert.equal(access.nerisPilotAccess(e),false);const nav=core('app/portal-menu-items.ts'),p=core('app/permissions.ts');assert.ok(!nav.portalNavigationForPermissions(p.defaultPermissionsForRank('Firefighter',true)).includes('NERIS Reporting'));assert.ok(nav.portalNavigationForPermissions(['neris.pilot']).includes('NERIS Reporting'));assert.ok(!p.permissionCatalog.some(x=>x.key==='neris.pilot'));});
-test('all official incident and base fields have a form section; no default incident facts',()=>{const paths=model.sections.flatMap(s=>s.paths);for(const k of Object.keys(model.schemas.IncidentPayload.properties)){if(k==='base')continue;assert.ok(paths.includes(k),k);}for(const k of Object.keys(model.schemas.IncidentBasePayload.properties))assert.ok(paths.includes('base.'+k),k);assert.equal(Object.keys(model.schemas).length,149);const r=report();assert.equal(model.getAt(r.data.payload,'base.people_present'),undefined);assert.equal(model.getAt(r.data.payload,'base.animals_rescued'),undefined);assert.equal(model.getAt(r.data.payload,'dispatch.call_create'),undefined);assert.deepEqual(r.data.payload.incident_types,[]);});
+test('all official incident and base fields have a form section; no default incident facts',()=>{const paths=model.sections.flatMap(s=>s.paths);for(const k of Object.keys(model.schemas.IncidentPayload.properties)){if(k==='base')continue;assert.ok(paths.includes(k),k);}for(const k of Object.keys(model.schemas.IncidentBasePayload.properties))assert.ok(paths.includes('base.'+k),k);assert.equal(Object.keys(model.schemas).length,150);const r=report();assert.equal(model.getAt(r.data.payload,'base.people_present'),undefined);assert.equal(model.getAt(r.data.payload,'base.animals_rescued'),undefined);assert.equal(model.getAt(r.data.payload,'dispatch.call_create'),undefined);assert.deepEqual(r.data.payload.incident_types,[]);});
 test('official schema accepts a valid fictional minimum and rejects invented codes and missing offset',()=>{assert.deepEqual(validation.validateReport(valid()),[]);const d=valid();d.payload.incident_types[0].type='MADE_UP';assert.ok(validation.validateReport(d).length);d.payload.incident_types[0].type='MEDICAL||ILLNESS';d.payload.dispatch.call_create='2026-09-29T10:00:10';assert.ok(validation.validateReport(d).some(i=>i.path.includes('call_create')));});
 test('cross-field rules enforce ordering, primary uniqueness, aid identity and module applicability',()=>{const d=valid();d.payload.dispatch.call_answered='2026-09-29T09:00:00-05:00';d.payload.incident_types.push({primary:true,type:'MEDICAL||ILLNESS'});d.payload.aids=[{department_neris_id:'FD00000000',aid_type:'SUPPORT_AID',aid_direction:'GIVEN'}];d.payload.fire_detail={};const issues=validation.validateReport(d);for(const text of ['primary','only once','cannot be after','itself','requires a FIRE'])assert.ok(issues.some(i=>i.message.includes(text)),text);});
 test('structure fire requires alarm modules except support-only aid given',()=>{const d=valid();d.payload.incident_types=[{type:'FIRE||STRUCTURE_FIRE||CONFINED_COOKING_APPLIANCE_FIRE'}];const issues=validation.validateReport(d);for(const p of ['smoke_alarm','fire_alarm','other_alarm','fire_suppression','cooking_fire_suppression'])assert.ok(issues.some(i=>i.path==='/'+p));d.payload.aids=[{department_neris_id:'FD00000001',aid_type:'SUPPORT_AID',aid_direction:'GIVEN'}];assert.ok(!validation.validateReport(d).some(i=>i.message.includes('require')));});
@@ -167,4 +167,121 @@ test('choice search finds words across categories, labels and official codes',()
  assert.deepEqual(find('EMERGENCY_MEDICAL_CARE||PATIENT_ASSESSMENT'),['EMERGENCY_MEDICAL_CARE||PATIENT_ASSESSMENT']);
  assert.deepEqual(find('not-a-known-option'),[]);
  assert.deepEqual(find('   '),actions);
+});
+
+function incident15() {
+  const data=valid();
+  Object.assign(data.payload.base,{
+    person_experiencing_homelessness:false,
+    location_use:{use_type:'COMMERCIAL||DATA_CENTER',secondary_use:'RESIDENTIAL||DETACHED_GARAGE',location_modifiers:['EXCESSIVE_FUEL','HOARDING']},
+  });
+  data.payload.dispatch.tactic_timestamps={rapid_intervention_established:'2026-10-01T10:20:00-05:00'};
+  Object.assign(data.payload,{
+    tactic_timestamps:{rapid_intervention_established:'2026-10-01T10:25:00-05:00'},
+    incident_types:[{type:'FIRE||TRANSPORTATION_FIRE||VEHICLE_FIRE_AGRICULTURAL',primary:true},{type:'RESCUE||WATER||ICE_RESCUE'}],
+    special_modifiers:['CIVIL_UNREST'],
+    actions_tactics:{action_noaction:{type:'ACTION',actions:['LADDERS||AERIAL_LADDER_USE','COMMAND_AND_CONTROL||RAPID_INTERVENTION_ESTABLISHED','CONTROL_UTILITIES']}},
+    fire_detail:{location_detail:{type:'OUTSIDE',cause:'EQUIPMENT_VEHICLE_USE',violated_local_ordinance:false},water_supply:'TANK_WATER',investigation_needed:'YES',investigation_types:['INVESTIGATED_BY_FIRE_AND_EXPLOSION_INVESTIGATOR'],suppression_appliances:['AERIAL_MASTER_STREAM']},
+    powergen_hazards:[{pv_other:{type:'PHOTOVOLTAICS',pv_type:'PLUG_IN_PHOTOVOLTAICS'}}],
+    exposures:[{location:{street:'Exposure Way'},location_detail:{type:'INTERNAL_EXPOSURE'},damage_type:'INACCESSIBLE',location_use:{location_modifiers:['SHORT_TERM_RENTAL']}}],
+  });
+  return data;
+}
+
+test('NERIS 1.5 fields, choices and optional answers match the incident model',()=>{
+  const blank=model.newReport().data;
+  assert.equal(blank.schemaVersion,'1.5');
+  assert.equal(model.schemaInfo.openApiBase.version,'1.4.78');
+  assert.equal(model.currentChoices(model.schemas.TypeIncidentValue.enum).length,139);
+  assert.equal(model.schemas.TypeActionTacticValue.enum.length,99);
+  assert.equal(model.currentChoices(model.schemas.TypeLocationUseValue.enum).length,86);
+  assert.deepEqual(model.schemas.TypeLocationModifierValue.enum,['EXCESSIVE_FUEL','HOARDING','SHORT_TERM_RENTAL']);
+  for(const path of ['base.person_experiencing_homelessness','base.location_use.location_modifiers','dispatch.tactic_timestamps.rapid_intervention_established','tactic_timestamps.rapid_intervention_established']){
+    assert.equal(model.getAt(blank.payload,path),undefined);
+    assert.ok(model.schemaAt(path).anyOf.some(option=>option.type==='null'));
+  }
+  for(const name of ['TypeFireBldgDamageValue','TypeExposureDamageValue']){
+    for(const value of ['AFFECTED','INACCESSIBLE'])assert.ok(model.schemas[name].enum.includes(value));
+  }
+  assert.deepEqual(validation.validateReport(incident15()),[]);
+});
+
+test('NERIS 1.5 validation points to the affected section for each new field',()=>{
+  for(const [path,value,section] of [
+    ['base.person_experiencing_homelessness','no','location'],
+    ['base.location_use.location_modifiers',['MADE_UP'],'location'],
+    ['exposures.0.location_use.location_modifiers',['HOARDING','HOARDING'],'exposures'],
+    ['tactic_timestamps.rapid_intervention_established','2026-10-01T10:25:00','dispatch'],
+    ['dispatch.tactic_timestamps.rapid_intervention_established','bad','dispatch'],
+    ['fire_detail.location_detail.violated_local_ordinance','yes','details'],
+    ['actions_tactics.action_noaction.actions',['INVALID'],'actions'],
+  ]){
+    const d=incident15();
+    d.payload=model.setAt(d.payload,path,value);
+    const issues=validation.validateReport(d);
+    assert.ok(issues.some(i=>i.path.startsWith('/'+path.replaceAll('.','/'))&&i.section===section),path);
+  }
+});
+
+test('superseded 1.4 codes stay readable and cannot be added twice under different spellings',()=>{
+  const d=valid();
+  const old='HAZSIT||HAZARD_NONCHEM||ELEC_POWER_LINE_DOWN_ARCHING_MALFUNC';
+  const next=old.replace('ARCHING','ARCING');
+  d.payload.incident_types=[{type:old,primary:true}];
+  d.payload.base.location_use={use_type:'RESIDENTIAL||DETATCHED_SINGLE_FAMILY_DWELLING',secondary_use:'RESIDENTIAL||DETATCHED_GARAGE'};
+  assert.deepEqual(validation.validateReport(d),[]);
+  assert.equal(model.currentCode(old),next);
+  assert.ok(!model.currentChoices(model.schemas.TypeIncidentValue.enum).includes(old));
+  for(const code of Object.values(d.payload.base.location_use)){
+    const choices=model.currentChoices(model.schemas.TypeLocationUseValue.enum);
+    assert.ok(!choices.includes(code)&&choices.includes(model.currentCode(code)));
+  }
+  d.payload.incident_types.push({type:next});
+  assert.ok(validation.validateReport(d).some(i=>i.message.includes('only once')));
+});
+
+test('existing 1.4 reviews, archives, corrections, packets and retries preserve the original version',async()=>{
+  const h=await harness();
+  try{
+    const original={...report(),data:valid(),version:1};
+    original.data.schemaVersion='1.4.78';
+    original.data.local.status='Reviewed';
+    const json=JSON.stringify(original.data);
+    await h.pg.query("INSERT INTO neris_pilot_records VALUES($1,'fixture-department','incident',$2,1,0,'','','fixture')",[original.id,json]);
+    await h.pg.query("INSERT INTO neris_pilot_audit VALUES('old','fixture-department',$1,1,'incident',$2,0,'fixture','')",[original.id,json]);
+    const post=record=>h.api.POST(h.request(record));
+    const load=async()=> (await(await h.api.GET(h.request())).json()).records[0];
+    const packet=async version=>(await(await h.api.GET(new Request('http://localhost/api/neris?export='+original.id+'&exportMode=handoff&version='+version,{headers:h.request(null).headers}))).json());
+    assert.deepEqual((await load()).data,original.data);
+    const oldPacket=await packet(1);
+    assert.equal(oldPacket.schema.version,'1.4.78');
+    assert.equal(oldPacket.validation.schemaVersion,'1.5');
+    assert.equal(oldPacket.validation.officialValidation,false);
+    assert.equal((await post({...original,data:model.forCurrentSchema(original.data)})).status,400);
+    const archived=(await(await post({...original,archived:true})).json()).record;
+    assert.deepEqual(archived.data,original.data);
+    const restored=(await(await post({...archived,archived:false})).json()).record;
+    const correction={...restored,data:model.forCurrentSchema(restored.data)};
+    correction.data.local={...correction.data.local,status:'Draft',reviewed:false,changeReason:'Correct incident details'};
+    assert.equal((await post(correction)).status,200);
+    assert.deepEqual((await load()).data.payload,original.data.payload);
+    const draft=await load();
+    draft.data=incident15();
+    draft.data.local.changeReason=correction.data.local.changeReason;
+    draft.data.local.status='Reviewed';
+    assert.equal((await post(draft)).status,200);
+    assert.equal((await post(draft)).status,200);
+    const saved=await load();
+    assert.equal(saved.version,5);
+    const current=await packet(5);
+    assert.equal(current.schema.version,'1.5');
+    assert.deepEqual(current.record.data,draft.data);
+    assert.equal(current.delivery.submitted,false);
+    assert.deepEqual(current.validation.issues,[]);
+    assert.equal((await post({...saved,data:original.data})).status,400);
+    const rows=(await h.pg.query('SELECT payload FROM neris_pilot_audit ORDER BY version')).rows;
+    assert.equal(rows.length,5);
+    assert.equal(rows[0].payload,json);
+    assert.throws(()=>model.normalizeData({...original.data,schemaVersion:'unrecognized'}),/different schema/);
+  }finally{await h.close();}
 });

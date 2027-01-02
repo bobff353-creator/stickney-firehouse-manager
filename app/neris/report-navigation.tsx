@@ -44,5 +44,5 @@ export function ReportNavigation({step,onMove,issues,disabled}:{step:string;onMo
 }
 export function SectionGuide({step}:{step:string}) {
   const section=sections.find(s=>s.id===step)!;
-  return <details className="nr-section-guide"><summary>What belongs in this section?</summary><p>{sectionHelp[step]||section.hint}</p><p>Choose known facts using the fields below. Leave unconfirmed information unanswered and use Review to identify missing items.</p>{guidePages[step]&&<a href={`${officialLinks.userGuide}#page=${guidePages[step]}`} target="_blank" rel="noreferrer">Official guide · page {guidePages[step]} ↗</a>}</details>;
+  return <details className="nr-section-guide"><summary>What belongs in this section?</summary><p>{sectionHelp[step]||section.hint}</p><p>Choose known facts using the fields below. Leave unconfirmed information unanswered and use Review to identify missing items.</p>{guidePages[step]&&<a href={`${officialLinks.userGuide}#page=${guidePages[step]}`} target="_blank" rel="noreferrer">Guide 1.4 · page {guidePages[step]} ↗</a>}</details>;
 }

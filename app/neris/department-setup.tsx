@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {officialLinks,newReport,type NerisRecord,type Snapshot} from './model';
+import {forCurrentSchema,officialLinks,newReport,type NerisRecord,type Snapshot} from './model';
 import {emptySetup,validateSetup,setupTasks,taskStatuses,reportingMethods,dispatchChoices,type ReportingSetup} from './setup-model';
 
 export function DepartmentChoice({value,onChange}:{value:string;onChange:(value:string)=>void}) {
@@ -21,7 +21,7 @@ export function DepartmentSetup({snapshot,onSaved,onDirty}:{snapshot:Snapshot;on
     if(dirty&&!window.confirm('Replace these setup changes with the saved version? Download a copy first if you want to keep them.'))return;
     setBusy(true);try{const response=await fetch('/api/neris',{cache:'no-store'}),j=await response.json();if(!response.ok)throw Error(j.error||'Saved setup could not load.');const saved=(j.records as NerisRecord[]).find(r=>r.kind==='settings'&&!r.archived&&r.data.setup);if(!saved)throw Error('No saved setup was found. Your current choices remain here.');setRecord(saved);setBaseline(JSON.stringify(saved.data.setup));onSaved(saved);setError('');setNotice('Loaded the current saved setup.');}catch(e){setError(e instanceof Error?e.message:'Saved setup could not load.');}finally{setBusy(false);}
   }
-  async function save(){setBusy(true);setError('');try{validateSetup(setup);const response=await fetch('/api/neris',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...record,data:{...record.data,local:{...record.data.local,title:'Department reporting setup'}}})}),j=await response.json();if(!response.ok||!j.saved||!j.record)throw Error(j.error||'Setup save was not confirmed.');setRecord(j.record);setBaseline(JSON.stringify(j.record.data.setup));onSaved(j.record);setNotice('Department setup saved. New drafts can use the confirmed department ID.');}catch(e){setError(e instanceof Error?e.message:'Setup was not saved. Your changes remain here.');}finally{setBusy(false);}}
+  async function save(){setBusy(true);setError('');try{validateSetup(setup);const response=await fetch('/api/neris',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...record,data:{...forCurrentSchema(record.data),local:{...record.data.local,title:'Department reporting setup'}}})}),j=await response.json();if(!response.ok||!j.saved||!j.record)throw Error(j.error||'Setup save was not confirmed.');setRecord(j.record);setBaseline(JSON.stringify(j.record.data.setup));onSaved(j.record);setNotice('Department setup saved. New drafts can use the confirmed department ID.');}catch(e){setError(e instanceof Error?e.message:'Setup was not saved. Your changes remain here.');}finally{setBusy(false);}}
   const complete=setupTasks.filter(t=>setup.tasks[t.id]==='Confirmed').length;
   return <form className="nr-setup" onSubmit={e=>{e.preventDefault();void save();}}>
     <div className="nr-section-title"><div><p className="nr-eyebrow">SET UP ONCE · REUSE IN NEW DRAFTS</p><h2>Department setup</h2><p>Keep your reporting choices and preparation checklist together.</p></div><span className="nr-badge">{complete} of {setupTasks.length} confirmed by you</span></div>

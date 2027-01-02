@@ -1,6 +1,6 @@
 import {ensureDatabase} from '../../../db/bootstrap';
 import {nerisBoundary,nerisJson,columns,decode,type Stored} from '../../neris/server';
-import {normalizeData,reviewPackage} from '../../neris/model';
+import {normalizeData,reviewPackage,schemaInfo} from '../../neris/model';
 import {validateReport} from '../../neris/validation';
 import {savedReviewPackage} from '../../neris/saved-package';
 import type {NerisFile} from '../../neris/model';
@@ -19,13 +19,17 @@ export async function GET(request:Request){const denied=nerisBoundary(request);i
  }catch{return nerisJson({error:'Reports could not load. Retry; saved records have not changed.'},503);}}
 export async function POST(request:Request){const denied=nerisBoundary(request,true);if(denied)return denied;let writing=false;try{
  const raw=await request.text();if(raw.length>600000)return nerisJson({error:'The report is too large. Use attachments for supporting documents.'},413);const body=JSON.parse(raw),data=normalizeData(body.data);
- if(body.action==='validate')return nerisJson({issues:validateReport(data),officialValidation:false});
+ if(body.action==='validate')return nerisJson({issues:validateReport(data),schemaVersion:schemaInfo.version,officialValidation:false});
  const {id,version,kind}=body;if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{8,120}$/.test(id)||!Number.isInteger(version)||version<0||!['incident','settings'].includes(kind))throw Error('Invalid report identity or version.');
  const department=request.headers.get('x-department-id')!,actor=request.headers.get('oai-authenticated-user-email')!.trim().toLowerCase(),db=await ensureDatabase(),time=new Date().toISOString(),archived=body.archived===true?1:0,payload=JSON.stringify(data);
  const row=await db.prepare(`SELECT ${columns} FROM neris_pilot_records WHERE department_id=? AND id=?`).bind(department,id).first<Stored>(),current=row?decode(row):null;
  if(current&&current.kind!==kind)throw Error('The record type cannot change.');
  if(row&&row.version===version+1&&row.payload===payload&&row.archived===archived)return nerisJson({saved:true,record:current});
  if((current?.version??0)!==version)return nerisJson({error:'Another save changed this report. Your draft is kept. Download it before opening the current saved version.',code:'SAVE_CONFLICT'},409);
+ // Old revisions can still be checked, exported, archived and restored intact.
+ // Reject stale clients trying to write old-schema edits over newer fields.
+ if(data.schemaVersion!==schemaInfo.version&&row?.payload!==payload)
+  throw Error('Reload NERIS Reporting to save with the current schema. Keep a copy of your draft first.');
  if(current&&current.data.local.test!==data.local.test)throw Error('A report cannot change between test and operational use.');
  if(current?.data.local.status==='Reviewed'&&row?.payload!==payload&&(data.local.status!=='Draft'||!data.local.changeReason.trim()))throw Error('Reopen with a correction reason before changing a reviewed report.');
  if(kind==='incident'&&data.local.status==='Reviewed'){const issues=validateReport(data);if(issues.length)return nerisJson({error:'Resolve the review items before marking this report reviewed.',issues},400);}
