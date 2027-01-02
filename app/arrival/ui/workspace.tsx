@@ -1,4 +1,6 @@
 "use client";
+import PreplanImage from "./preplan-image";
+import { reloadPortal } from "../../portal-reload";
 import {getSupabaseBrowserClient} from "../../supabase-browser";
 import { useUnsavedWork } from "../../use-unsaved-work";
 import {useArrivalAccess} from "../access";
@@ -196,7 +198,7 @@ export default function Workspace({ user, readOnly = false,inspectionPilot=false
   function addObservation(plan?: PlanRecord) {
     if(!access.has("field_preplans.edit")){notify("Your account has read-only preplan access.");return;}
     if (!user) {
-      window.location.assign("/?display=portal&page=field-preplans");
+      reloadPortal("field-preplans");
       return;
     }
     const id = crypto.randomUUID();
@@ -334,7 +336,7 @@ export default function Workspace({ user, readOnly = false,inspectionPilot=false
     if(!access.has("field_preplans.edit")){notify("Your account has read-only preplan access.");return;}
     if (draft) { notify("Save or keep your current draft and exit before starting another preplan."); setMobileNav(false); return; }
     if (!user) {
-      window.location.assign("/?display=portal&page=field-preplans");
+      reloadPortal("field-preplans");
       return;
     }
     setCurrent(null);
@@ -427,7 +429,7 @@ export default function Workspace({ user, readOnly = false,inspectionPilot=false
     if (!(await clearLocal())) return;
     const response=await fetch("/api/auth/pin",{method:"DELETE"});if(!response.ok){notify("Sign-out could not be confirmed. Use the portal sign-out control.");return;}
     await getSupabaseBrowserClient().auth.signOut({scope:"local"});
-    window.location.assign("/?display=portal");
+    reloadPortal("portal");
   }
   async function openImported(source:ImportSummary){
     try{const response=await request<{source:ImportEntity}>("/api/arrival/imports/"+encodeURIComponent(source.id));const p=response.source;if(p.kind!=="queue"||!access.has("field_preplans.edit")){setSourcePreview(source.id);return;}const id="plan-"+source.id,existing=records.find(r=>r.id===id);if(existing){open(existing);return;}const local=localDrafts.find(d=>d.id===id);if(local){setDraft(preplanDetailDraft(local,"Roof outline"));return;}setDraft({id,revision:null,kind:"full",detailTarget:"Roof outline",data:{...blankPlan(),name:p.name,address:p.address,scope:"quick",imported:{recordId:p.id,sources:["Imported address"],importedAt:new Date().toISOString(),linkedHydrantIds:[]}}});}catch(e){notify((e as Error).message);}
@@ -445,7 +447,7 @@ export default function Workspace({ user, readOnly = false,inspectionPilot=false
       </a>
       <div className="app-content" inert={!!capture}>
         {!current && <header className="sfm-header">
-          <button className="sfm-brand" disabled={!!draft||importBusy} onClick={()=>navigate("preplans")}><img src="/stickney-fd-patch.png" alt=""/><span><strong>Stickney</strong><small>Firehouse Manager</small></span></button>
+          <button className="sfm-brand" disabled={!!draft||importBusy} onClick={()=>navigate("preplans")}><PreplanImage src="/stickney-fd-patch.png" alt="" width={58} height={58} /><span><strong>Stickney</strong><small>Firehouse Manager</small></span></button>
           <nav className="sfm-main-nav" aria-label="Preplan navigation">
             <button className={page==="overview"&&!current?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("overview")}><MapPin size={18}/>Map</button>
             <button className={(page==="preplans"||page==="review"||!!current)?"active":""} disabled={!!draft||importBusy} onClick={()=>navigate("preplans")}><Building2 size={18}/>Preplans</button>

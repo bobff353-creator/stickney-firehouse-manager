@@ -1301,7 +1301,9 @@ function OtModeEditor({ mode, setting, act, busy }: { mode: "voluntary" | "manda
   );
 }
 
-function OvertimeScreen({ data, act, busy, employeeName }: { data: Data; act: (b: Record<string, unknown>) => Promise<unknown>; busy: boolean; employeeName: (id: string | null | undefined) => string }) {
+// Keep the historical editor independently renderable for regression checks.
+// It is intentionally absent from both live scheduler menus.
+export function OvertimeScreen({ data, act, busy, employeeName }: { data: Data; act: (b: Record<string, unknown>) => Promise<unknown>; busy: boolean; employeeName: (id: string | null | undefined) => string }) {
   const [awardDaysOut, setAward] = useState(data.otTiming.awardDaysOut);
   const [completeBy, setCompleteBy] = useState(data.otTiming.completeByDaysOut);
   const [callSlot, setCallSlot] = useState("");

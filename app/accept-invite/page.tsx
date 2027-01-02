@@ -1,5 +1,6 @@
 "use client";
 
+import { reloadPortal } from "../portal-reload";
 import { type FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { getSupabaseBrowserClient } from "../supabase-browser";
@@ -75,7 +76,7 @@ export default function AcceptInvitePage() {
       setMessage(payload.error || "The PIN could not be saved.");
       return;
     }
-    window.location.assign("/");
+    reloadPortal();
     } catch { setMessage("The connection was interrupted. Activation has not been confirmed. Check the connection and try again."); }
     finally { setSaving(false); }
   }

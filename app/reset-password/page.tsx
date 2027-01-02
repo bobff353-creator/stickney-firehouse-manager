@@ -1,5 +1,6 @@
 "use client";
 
+import { reloadPortal } from "../portal-reload";
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
 import { getSupabaseBrowserClient } from "../supabase-browser";
@@ -28,7 +29,7 @@ export default function ResetPasswordPage() {
       setMessage(error.message);
       return;
     }
-    window.location.assign("/");
+    reloadPortal();
     } catch { setMessage("The connection was interrupted. Your password change has not been confirmed. Check the connection and try again."); }
     finally { setSaving(false); }
   }

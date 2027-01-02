@@ -1,4 +1,5 @@
 "use client";
+import PreplanImage from "./preplan-image";
 import StreetView, { referenceSide, streetAddress } from "./street-view";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -869,7 +870,7 @@ export default function Editor({
                       <div className="photo-tile" key={side} role="group" aria-label={`${side}-side photo`} data-preplan-detail={`${side}-side photo`} tabIndex={-1}>
                         <div className="photo-preview">
                           {photo ? (
-                            <img
+                            <PreplanImage fill
                               src={"/api/arrival/files/" + photo.id}
                               alt={side + " side exterior"}
                             />

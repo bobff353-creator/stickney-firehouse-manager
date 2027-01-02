@@ -1,4 +1,5 @@
 "use client";
+import PreplanImage from "./preplan-image";
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -649,7 +650,7 @@ export default function RecordView({
                         target="_blank"
                         rel="noreferrer"
                       >
-                        <img
+                        <PreplanImage fill
                           src={"/api/arrival/files/" + photo.id}
                           alt={side + " side: " + photo.caption}
                         />
@@ -683,7 +684,7 @@ export default function RecordView({
               );
             })}
           </div>
-          {p.photos.some(x=>x.side==="Overview")&&<><h2 className="mt24">Imported overview photos</h2><p>Original source photos. A / B / C / D sides were not assigned in the source.</p><div className="photo-grid viewing">{p.photos.filter(x=>x.side==="Overview").map(x=><figure className="photo-tile" key={x.id}><a href={"/api/arrival/files/"+x.id} target="_blank" rel="noreferrer"><img loading="lazy" className="import-overview-image" src={"/api/arrival/files/"+x.id} alt={x.caption||x.name}/></a><figcaption className="photo-info"><b>{x.name}</b><p>{x.caption||"No source caption"}</p></figcaption></figure>)}</div></>}
+          {p.photos.some(x=>x.side==="Overview")&&<><h2 className="mt24">Imported overview photos</h2><p>Original source photos. A / B / C / D sides were not assigned in the source.</p><div className="photo-grid viewing">{p.photos.filter(x=>x.side==="Overview").map(x=><figure className="photo-tile" key={x.id}><a href={"/api/arrival/files/"+x.id} target="_blank" rel="noreferrer"><PreplanImage width={640} height={240} loading="lazy" className="import-overview-image" src={"/api/arrival/files/"+x.id} alt={x.caption||x.name}/></a><figcaption className="photo-info"><b>{x.name}</b><p>{x.caption||"No source caption"}</p></figcaption></figure>)}</div></>}
           <h2 className="mt24">Floor plans & documents</h2>
           {p.photos.filter((x) => x.side === "Plan").length ? (
             p.photos

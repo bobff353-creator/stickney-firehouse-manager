@@ -1,5 +1,7 @@
 "use client";
 
+import { reloadPortal } from "./portal-reload";
+
 export default function GlobalError({
   reset,
 }: {
@@ -19,7 +21,7 @@ export default function GlobalError({
             </p>
             <div className="native-error-actions">
               <button type="button" onClick={reset}>Try again</button>
-              <button type="button" onClick={() => window.location.assign("/")}>
+              <button type="button" onClick={() => reloadPortal()}>
                 Return to operations portal
               </button>
             </div>

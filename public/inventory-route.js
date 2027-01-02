@@ -15,7 +15,8 @@
 
       event.preventDefault();
       event.stopImmediatePropagation();
-      window.location.assign("/inventory");
+      // This standalone entry script runs outside the portal router.
+      window.location.assign(new URL("/inventory", window.location.origin).href);
     },
     true,
   );

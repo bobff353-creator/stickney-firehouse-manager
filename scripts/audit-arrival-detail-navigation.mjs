@@ -84,7 +84,7 @@ try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   const fixture = `${origin}/tests/fixtures/arrival-edit-navigation.html`;
-  browser = await chromium.launch();
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   for (const width of [390, 820, 1388]) for (const theme of ["light", "dark"]) {
     const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme: theme });
     page.setDefaultTimeout(8500);
@@ -285,24 +285,38 @@ try {
       assert.equal(await list.getAttribute("aria-pressed"), "true");
       await open.click();
       if (width === 390) {
+        await page.locator(".page-actions").getByRole("button", { name: "More", exact: true }).click();
         const tabs = page.getByRole("navigation", { name: "Preplan views" });
+        assert.equal(await tabs.getByRole("button").count(), 4);
         assert.ok(await tabs.evaluate(nav => [...nav.querySelectorAll("button")].every(button => {
           const row = button.getBoundingClientRect();
           const bounds = nav.getBoundingClientRect();
           return row.left >= bounds.left && row.right <= bounds.right;
         })), "All four record tabs fit without sideways scrolling");
+        await page.locator(".crew-fold > summary").filter({ hasText: "Field observations" }).click();
         const note = page.locator(".record-observations > .field-help");
         const observationRatio = await checkContrast(note, "Arrival brief observation status");
         await page.screenshot({ path: `${output}/${theme}-arrival-contrast.png` });
         for (const label of ["Arrival brief", "Building & systems", "Photos & plans", "Revision history"]) {
           const tab = tabs.getByRole("button", { name: label, exact: true });
-          await tab.click();
+          // Arrival brief is already selected. Selecting it again closes More.
+          if (label !== "Arrival brief") await tab.click();
+          assert.equal(await tab.getAttribute("aria-current"), "page");
           await checkContrast(tab, `${label} selected tab`);
           await checkContrast(page.locator(".record-page h1"), `${label} building name`);
         }
         await page.getByText("No revisions have been recorded for this preplan.", { exact: true }).waitFor();
-        await page.locator(".arrival-app").getByRole("button", { name: "Settings", exact: true }).click();
-        await page.getByRole("button", { name: "Data & imports", exact: true }).click();
+        await page.getByRole("button", { name: "Back to overview", exact: true }).click();
+        const tools = page.locator(".sfm-header").getByRole("button", { name: "Tools", exact: true });
+        const menu = page.getByRole("navigation", { name: "Preplan tools" });
+        const importLink = menu.getByRole("button", { name: "Data & imports", exact: true });
+        await tools.click();
+        await menu.waitFor();
+        assert.equal(await importLink.count(), 0, "Review permission alone must not allow imports");
+        assert.equal(await page.locator("#fixture-writes").textContent(), "0");
+        await page.goto(`${origin}/tests/fixtures/preplan-usability.html?phone-overview&role=manager&theme=${theme}`);
+        await tools.click();
+        await importLink.click();
         const imports = page.locator(".import-upload");
         const importButton = imports.getByRole("button", { name: "Import checked records" });
         assert.equal(await importButton.isEnabled(), false);

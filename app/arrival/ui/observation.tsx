@@ -1,4 +1,5 @@
 "use client";
+import PreplanImage from "./preplan-image";
 import { useEffect, useRef, useState } from "react";
 import {
   Camera,
@@ -271,7 +272,7 @@ export function ObservationCapture({
           </button>
           {draft.photo ? (
             <div className="observation-photo">
-              <img src={preview || undefined} alt="Observation photo preview" />
+              {preview && <PreplanImage width={90} height={80} src={preview} alt="Observation photo preview" />}
               <div>
                 <b>{draft.photo.name}</b>
                 <button
@@ -442,7 +443,8 @@ export function ObservationList({
               rel="noreferrer"
               className="observation-image-link"
             >
-              <img
+              <PreplanImage
+                width={320} height={180}
                 src={"/api/arrival/observations/" + o.id + "/photo"}
                 alt="Photo attached to field observation"
                 loading="lazy"

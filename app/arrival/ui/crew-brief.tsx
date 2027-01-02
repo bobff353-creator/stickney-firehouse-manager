@@ -1,4 +1,5 @@
 "use client";
+import PreplanImage from "./preplan-image";
 import { useEffect, useRef, useState } from "react";
 import StreetView, { referenceSide, streetAddress, StreetPreview } from "./street-view";
 import { Camera, Globe, MapPin, MessageSquarePlus, X } from "lucide-react";
@@ -25,7 +26,8 @@ function Picture({ photo }: { photo: PlanData["photos"][number] }) {
     );
   return (
     <figure>
-      <img
+      <PreplanImage
+        width={640} height={400}
         src={file(photo.id)}
         alt={photo.side + " · " + (photo.caption || photo.name)}
         onError={() => setFailed(true)}

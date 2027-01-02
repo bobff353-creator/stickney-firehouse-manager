@@ -68,6 +68,7 @@ window.fetch=async(input,options)=>{
  return Response.json({error:'Unknown fictional request: '+path},{status:404});
 };
 const grants=['field_preplans.view',...(role==='reader'?[]:['field_preplans.edit','field_preplans.manage_attachments']),...(role==='reviewer'?['field_preplans.review','field_preplans.publish']:[])];
+if (role === 'manager') grants.push('field_preplans.manage_settings');
 createRoot(document.getElementById('root')!).render(<>
  {phoneOverview&&<nav className="mobile-bottom-tabs" aria-label="Primary mobile navigation"><button>Today</button><button>Schedule</button><button>More</button></nav>}
  <main id="portal-workspace">

@@ -1,4 +1,5 @@
 "use client";
+import PreplanImage from "./preplan-image";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -557,7 +558,7 @@ export default function QuickPreplan({
                   <p>Optional. A quick visual for the next crew.</p>
                 </div>
                 {photo && (
-                  <img src={"/api/arrival/files/" + photo.id} alt="Front / A side" />
+                  <PreplanImage width={640} height={400} style={{ height: "auto" }} src={"/api/arrival/files/" + photo.id} alt="Front / A side" />
                 )}
                 <label className="btn upload-label">
                   <Camera size={17} />

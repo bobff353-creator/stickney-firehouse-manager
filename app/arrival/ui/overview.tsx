@@ -1,4 +1,5 @@
 'use client';
+import PreplanImage from "./preplan-image";
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Building2,List,Map as MapIcon,Search,X,ArrowRight,MessageSquarePlus,TriangleAlert} from 'lucide-react';
 import {filterOverview,initialOverview,overviewItems,type OverviewState,type MapView,type MapItem} from '../lib/overview';
@@ -63,7 +64,7 @@ function Selection({item,onClose,onOpen,onObserve,ownerId,onHydrantUpdate,workLi
     {!r.published&&<p className="map-draft-notice">Working draft · not an approved preplan</p>}
     <button className="btn primary map-open" onClick={()=>onOpen(r)}>Open preplan<ArrowRight size={17}/></button>
     {p.hazardNotes&&<div className="map-hazard"><TriangleAlert size={17}/><span>{p.hazardNotes}</span></div>}
-    {photo&&<img className="map-preview-photo" src={'/api/arrival/files/'+photo.id} alt={photo.caption||item.name} loading="lazy"/>}
+    {photo&&<PreplanImage width={350} height={145} className="map-preview-photo" src={'/api/arrival/files/'+photo.id} alt={photo.caption||item.name} loading="lazy"/>}
     <dl className="map-brief-facts">
      <div><dt>Occupancy</dt><dd>{p.occupancy||'Not recorded'}</dd></div>
      <div><dt>Access</dt><dd>{p.access||'Not recorded'}</dd></div>

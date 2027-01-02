@@ -1,4 +1,5 @@
 "use client";
+import PreplanImage from "./preplan-image";
 import { useState } from "react";
 import { Camera } from "lucide-react";
 import type { PlanData } from "../lib/preplan";
@@ -22,7 +23,7 @@ export function StreetPreview({ location }: { location: string }) {
   return failed ? (
     <span role="status">Street View unavailable</span>
   ) : (
-    <img className="street-preview" loading="lazy" width={640} height={400}
+    <PreplanImage className="street-preview" loading="lazy" width={640} height={400}
       src={imageUrl(location)} alt={"Google Street View of " + location}
       onError={() => setFailed(true)} />
   );
@@ -53,7 +54,7 @@ export default function StreetView({ plan, edit, change, opened = false }: {
           <button className="btn" type="button" onClick={() => setStatus("loading")}>Retry</button>
         </p>
       ) : (
-        <img src={imageUrl(location)}
+        <PreplanImage width={640} height={400} src={imageUrl(location)}
           alt={"Google Street View reference for " + location}
           onLoad={() => setStatus("ready")} onError={() => setStatus("failed")}
           style={{ display:"block", width:"100%", maxWidth:640, height:"auto", borderRadius:10 }}/>

@@ -1,5 +1,6 @@
 "use client";
 
+import { reloadPortal } from "./portal-reload";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { getSupabaseBrowserClient } from "./supabase-browser";
 import { latestSessionActivity, sessionActivityKey, sessionIsIdle } from "./session-activity";
@@ -188,7 +189,7 @@ export default function SessionIdleLock({
     clearAccessCache();
     await fetch("/api/auth/pin", { method: "DELETE", signal: AbortSignal.timeout(8_000) }).catch(() => undefined);
     await getSupabaseBrowserClient().auth.signOut({ scope: "local" });
-    window.location.assign("/");
+    reloadPortal();
   }
 
   return (
