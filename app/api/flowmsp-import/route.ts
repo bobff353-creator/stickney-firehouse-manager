@@ -1,7 +1,6 @@
 import { hasPermission } from "../../server-permissions";
 import { ensureDatabase } from "../../../db/bootstrap";
 
-type Db = Awaited<ReturnType<typeof ensureDatabase>>;
 type HydrantImport = {
   flowId?:unknown; hydrantId?:unknown; displayAddress?:unknown; latitude?:unknown; longitude?:unknown;
   inService?:unknown; flowGpm?:unknown; flowRange?:unknown; notes?:unknown;

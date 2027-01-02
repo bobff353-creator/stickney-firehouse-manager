@@ -40,7 +40,7 @@ const schema = z
     baseDate: z.string().date(),
     version: z.number().int().nonnegative(),
     stamp: z.string().length(32),
-    nonce: z.string().uuid(),
+    nonce: z.guid(),
     preview: z.string().length(64).optional(),
   })
   .strict();
@@ -107,7 +107,7 @@ async function handle(request: Request) {
   const body = parsed?.data;
   const receipt = body?.nonce ?? query.get("receipt");
   const saved =
-    receipt && z.string().uuid().safeParse(receipt).success
+    receipt && z.guid().safeParse(receipt).success
       ? await db
           .prepare("select value from system_meta where key=?")
           .bind(revisionId(receipt))

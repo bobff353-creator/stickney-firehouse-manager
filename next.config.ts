@@ -4,6 +4,9 @@ import { buildReleaseMetadata } from './scripts/release-metadata.mjs';
 const nextConfig: NextConfig = {
   env: buildReleaseMetadata(),
   poweredByHeader: false,
+  // Payroll exports use ExcelJS's browser build. Let Node resolve its server
+  // entry so webpack doesn't bundle optional S3 support from the ZIP reader.
+  serverExternalPackages: ["exceljs"],
   async headers() {
     return [
       {

@@ -51,7 +51,7 @@ test('actual migration and API preserve published records, reject conflicts, and
     const server=load('../app/arrival/lib/server.ts',{'../../../db/bootstrap':{ensureDatabase:async()=>db},'../../department-portal':{getPortalDepartment:async()=>department},'../../server-permissions':{permissionsForEmail:async()=>permissions}});
     const nativeGet=async()=>{const row=(await pg.query('SELECT * FROM field_preplans WHERE id=$1',[native.id])).rows[0];return Response.json({preplans:[{...native,businessName:row.business_name,address:row.address,accessInfo:row.access_info,updatedAt:row.updated_at}],imports:[]});};
     const records=load('../app/arrival/lib/native-records.ts',{'../../api/field-preplans/route':{GET:nativeGet},'../../api/field-hydrants/route':{GET:async()=>Response.json({hydrants:[]})},'./native-model':model,'./server':server});
-    const route=load('../app/api/arrival/[...path]/route.ts',{'../../../arrival/lib/server':server,'../../../arrival/lib/native-records':records,'../../../arrival/lib/preplan':domain,'../../../arrival/lib/imports':imports,'../../../arrival/lib/observations':observations,'../../../arrival/lib/hydrant-activity':activity,'../../../portal-storage':{getPortalStorage:()=>({})},'../../field-preplans/photos/[photoId]/route':{GET:async()=>new Response(null,{status:404})},'../../field-preplans/assets/[assetId]/route':{GET:async()=>new Response(null,{status:404})},'../../field-preplans/observations/route':{GET:async()=>Response.json({observations:[]})},'../../../upload-security':{isSafePhoto:async()=>true},'../../field-hydrants/service/route':{GET:async()=>Response.json({events:[]})},'../../field-preplans/observations/photo/route':{GET:async()=>new Response(null,{status:404})}});
+    const route=load('../app/api/arrival/[...path]/route.ts',{'../../../arrival/lib/server':server,'../../../arrival/lib/native-records':records,'../../../arrival/lib/preplan':domain,'../../../arrival/lib/imports':imports,'../../../arrival/lib/observations':observations,'../../../arrival/lib/hydrant-activity':activity,'../../../portal-storage':{getPortalStorage:()=>({})},'../../field-preplans/photos/[photoId]/route':{GET:async()=>new Response(null,{status:404})},'../../field-preplans/assets/[assetId]/route':{GET:async()=>new Response(null,{status:404})},'../../field-preplans/observations/route':{GET:async()=>Response.json({observations:[]}),POST:async()=>Response.json({})},'../../../upload-security':{isSafePhoto:async()=>true},'../../field-hydrants/service/route':{GET:async()=>Response.json({events:[]})},'../../field-preplans/observations/photo/route':{GET:async()=>new Response(null,{status:404})}});
     async function call(method,path,body,origin='https://portal.test'){const req=new Request('https://portal.test/api/arrival/'+path,{method,headers:{origin,'oai-authenticated-user-email':'qa@example.test','content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const response=await route[method](req,{params:Promise.resolve({path:path.split('/')})});return {status:response.status,body:await response.json()};}
     await pg.exec(`INSERT INTO field_hydrants(id,hydrant_number,address,latitude,longitude,service_status) VALUES
       ('actual','1','Test',41.82,-87.77,'out_of_service'),
@@ -159,6 +159,46 @@ test('actual migration and API preserve published records, reject conflicts, and
     assert.equal((await call("PUT",path,{revision:12,data:{...viaQueue.body.plan.working,floors:"-1"}})).status,200);
     assert.equal((await transition(13,"submit-and-publish")).status,422);
     assert.equal((await call("GET",path)).body.plan.publishedRevision,12);
+    await verifyObservationPrivacy(pg,route,call);
     const policies=(await pg.query("select policyname,permissive from pg_policies where schemaname='firehouse' and tablename='arrival_preplan_records'")).rows;assert.equal(policies.length,2);assert.ok(policies.some(p=>p.permissive==='RESTRICTIVE'));
   }finally{await pg.close();}
 });
+
+async function verifyObservationPrivacy(pg,route,call) {
+  // Creation, retries, listing and review share the same public observation.
+  // Only the saved row should carry storage references and the retry hash.
+  await pg.exec("CREATE TABLE field_preplan_observations(id text, status text)");
+  const observation={id:"test-observation",planId:null,address:"Test address",text:"Gate closed",priority:"note"};
+  async function postObservation(data) {
+    const body=new FormData();
+    body.set("data",JSON.stringify(data));
+    const request=new Request("https://portal.test/api/arrival/observations",{
+      method:"POST",headers:{origin:"https://portal.test","oai-authenticated-user-email":"qa@example.test"},body,
+    });
+    return route.POST(request,{params:Promise.resolve({path:["observations"]})});
+  }
+  const created=await postObservation(observation);
+  assert.equal(created.status,201);
+  const first=(await created.json()).observation;
+  assert.equal(first.id,observation.id);
+  assert.equal("requestHash" in first,false);
+  const stored=async()=>JSON.parse((await pg.query("SELECT payload FROM arrival_preplan_records WHERE kind='observation' AND id=$1",[observation.id])).rows[0].payload);
+  const original=await stored();
+  assert.ok(original.requestHash);
+  const withPhoto={...original,hasPhoto:true,photoKey:"private/test-photo"};
+  await pg.query("UPDATE arrival_preplan_records SET payload=$1 WHERE kind='observation' AND id=$2",[JSON.stringify(withPhoto),observation.id]);
+  const retry=await postObservation(observation);
+  assert.equal(retry.status,200);
+  assert.deepEqual((await retry.json()).observation,{...first,hasPhoto:true});
+  assert.equal((await postObservation({...observation,text:"Different"})).status,409);
+  const listed=await call("GET","observations");
+  assert.deepEqual(listed.body.observations,[{...first,hasPhoto:true}]);
+  const review=await call("PATCH","observations/"+observation.id,{state:"reviewed",revision:1});
+  assert.equal(review.status,200);
+  assert.equal(review.body.observation.state,"reviewed");
+  assert.equal("photoKey" in review.body.observation,false);
+  assert.equal("requestHash" in review.body.observation,false);
+  const savedReview=await stored();
+  assert.equal(savedReview.photoKey,withPhoto.photoKey);
+  assert.equal(savedReview.requestHash,original.requestHash);
+}

@@ -24,7 +24,7 @@ export const importEntitySchema = z.object({
   sourcePublished:z.boolean(), sourcePublishedAt:z.string().max(50).nullable(),
   sourceStatus:z.string().max(200), warnings:z.array(z.string().max(1000)).max(50),
   files:z.array(sourceFileSchema).max(200),
-  raw:z.record(z.unknown()),
+  raw:z.record(z.string(),z.unknown()),
 });
 export type ImportEntity=z.infer<typeof importEntitySchema>;
 export type ImportPackage={format:'arrival-source-import-v1'; createdAt:string; summary:Record<string,unknown>; records:ImportEntity[]};

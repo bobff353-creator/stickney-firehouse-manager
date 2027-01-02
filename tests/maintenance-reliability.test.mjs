@@ -39,7 +39,7 @@ test('cron rejects missing/wrong authorization before using the background datab
 });
 test('device test cannot broadcast or target another account subscription',async()=>{
  let sent=[],bound=[],owned=true;
- const db={prepare:q=>({bind:(...v)=>{bound.push(v);return{first:async()=>owned?{id:'device',endpoint:v[0],p256dh:'key',auth:'auth'}:null,run:async()=>({})}}})};
+ const db={prepare:()=>({bind:(...v)=>{bound.push(v);return{first:async()=>owned?{id:'device',endpoint:v[0],p256dh:'key',auth:'auth'}:null,run:async()=>({})}}})};
  const api=route('../app/api/push/test/route.ts',{'../../../../db/bootstrap':{ensureDatabase:async()=>db},'../../../cad-push':{webPushPublicConfig:()=>({configured:true}),deliverSchedulerPush:async(s,p)=>sent.push([s,p])},'../../../lib/inventory-session':{verifyPushRequest:async()=>({ok:true,context:{user:{id:'account'},department:{id:'department'}}}),sameOriginInventoryRequest:()=>true,sessionFailureResponse:()=>null},'../../../push-subscription-security':{trustedPushEndpoint:e=>e==='https://push.example.invalid/device'}});
  const req=body=>new Request('https://fixture.invalid',{method:'POST',body:JSON.stringify(body)});
  assert.equal((await api.POST(req({}))).status,400);assert.equal(sent.length,0);

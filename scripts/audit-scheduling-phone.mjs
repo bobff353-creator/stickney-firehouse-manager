@@ -18,7 +18,7 @@ const readOnly = process.argv.includes("--read-only");
 try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  browser = await chromium.launch();
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   for (const width of [390, 820, 1388]) {
     for (const colorScheme of ["light", "dark"]) {
       const context = await browser.newContext({ viewport: { width, height: 844 }, colorScheme, timezoneId: "America/Chicago", serviceWorkers: "block" });

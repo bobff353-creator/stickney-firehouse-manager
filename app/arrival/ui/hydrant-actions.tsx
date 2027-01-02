@@ -6,7 +6,7 @@ import {request} from '../lib/client';
 import {chicagoDate,formatDate} from '../lib/preplan';
 import {activityKinds,activityLabels,hydrantActivitySchema,type HydrantRecord,type HydrantActivity} from '../lib/hydrant-activity';
 import {Field} from './ui';
-const draftSchema=z.object({id:z.string().uuid(),kind:z.enum(activityKinds),performedOn:z.string().max(10),notes:z.string().max(3000),status:z.enum(['','In service','Out of service','Unknown']),flowText:z.string().max(25)});
+const draftSchema=z.object({id:z.guid(),kind:z.enum(activityKinds),performedOn:z.string().max(10),notes:z.string().max(3000),status:z.enum(['','In service','Out of service','Unknown']),flowText:z.string().max(25)});
 type Draft=z.infer<typeof draftSchema>;
 type Result={hydrant:HydrantRecord;activities:HydrantActivity[];limited:boolean};
 export default function HydrantActions({hydrant,ownerId,onUpdate}:{hydrant:HydrantRecord;ownerId:string;onUpdate:(h:HydrantRecord)=>void}){

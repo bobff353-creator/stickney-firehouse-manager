@@ -1,13 +1,13 @@
 import {createInventorySupabaseClient} from "../../../lib/supabase-server";
 import {canMutateInventory,sameOriginInventoryRequest,sessionFailureResponse,verifyInventoryRequest} from "../../../lib/inventory-session";
 import {z} from "zod";
-const id=z.string().uuid()
+const id=z.guid()
 const meter=z.number().int().min(0).max(99999999)
 const plans=z.array(z.object({id,title:z.string().trim().min(1).max(100),date:z.string().date().refine(s=>s>="1900-01-01"&&s<="2100-12-31"),months:z.number().int().min(1).max(600),miles:meter.nullable(),baseline:meter.nullable(),current:meter.nullable(),active:z.boolean(),order:id.nullable()}).refine(p=>p.miles===null||(p.miles>0&&p.baseline!==null&&(p.current===null||p.current>=p.baseline)))).max(100)
 const input=z.discriminatedUnion("op",[
  z.object({op:z.literal("plans"),rig:id,plans,base:plans}),
  z.object({op:z.literal("year"),rig:id,equipment:id,year:z.number().int().min(1900).max(2100).nullable(),version:z.string().datetime({offset:true})}),
- z.object({op:z.literal("references"),rig:id,base:z.record(z.string()),refs:z.record(z.string().trim().max(160))}),
+ z.object({op:z.literal("references"),rig:id,base:z.record(z.string(),z.string()),refs:z.record(z.string(),z.string().trim().max(160))}),
  z.object({op:z.enum(["verify","observe","return"]),rig:id,order:id,note:z.string().trim().max(1000)}),
  z.object({op:z.enum(["copy","move","transfer","swap"]),rig:id,to:id,first:id.optional(),second:id.optional(),moves:z.record(id,z.object({version:z.string().datetime({offset:true}),from:id,bay:id.nullable()}))})
 ])

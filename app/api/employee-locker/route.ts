@@ -34,7 +34,7 @@ async function handle(req:Request,post:boolean) {
       return json({saved:true});
     }
     if(query.has("history")) {
-      const id=z.string().uuid().safeParse(query.get("history"));
+      const id=z.guid().safeParse(query.get("history"));
       if(!id.success) return json({error:"Select a saved item."},400);
       return json({history:await history(db,department.id,employee.data,id.data)});
     }

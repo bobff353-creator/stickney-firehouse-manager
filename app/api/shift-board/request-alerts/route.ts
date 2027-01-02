@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 const schema = z
   .object({
     options: requestOptions,
-    version: z.union([z.string().uuid(), z.literal("")]),
+    version: z.union([z.guid(), z.literal("")]),
   })
   .strict();
 const reply = (body: unknown, status = 200) =>
@@ -39,7 +39,7 @@ async function handle(req: Request) {
       department.id !== departmentId ||
       (await getPortalDepartment()).id !== departmentId ||
       !grants.includes("scheduling.manage") ||
-      !z.string().uuid().safeParse(user.id).success
+      !z.guid().safeParse(user.id).success
     )
       return reply({ error: "Scheduling admin access required." }, 403);
     const db = await ensureDatabase();

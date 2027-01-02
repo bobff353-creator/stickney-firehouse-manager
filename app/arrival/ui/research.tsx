@@ -4,7 +4,6 @@ import {
   BookOpen,
   Check,
   Layers,
-  MousePointer2,
   ShieldCheck,
 } from "lucide-react";
 import { competitors, sourceNotes } from "../lib/research";

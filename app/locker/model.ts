@@ -37,9 +37,9 @@ export const itemSchema = z.object({
 });
 export type Item = z.infer<typeof itemSchema>;
 export const employeeKey = z.string().trim().min(1).max(160);
-const base = {employee:employeeKey,version:z.number().int().nonnegative(),nonce:z.string().uuid()};
+const base = {employee:employeeKey,version:z.number().int().nonnegative(),nonce:z.guid()};
 export const command = z.discriminatedUnion("action",[
-  z.object({...base,action:z.literal("item"),id:z.string().uuid(),value:itemSchema,entry:z.string().trim().max(800)}).strict(),
+  z.object({...base,action:z.literal("item"),id:z.guid(),value:itemSchema,entry:z.string().trim().max(800)}).strict(),
   z.object({...base,action:z.literal("policy"),value:policySchema}).strict(),
 ]);
 export type Command = z.infer<typeof command>;

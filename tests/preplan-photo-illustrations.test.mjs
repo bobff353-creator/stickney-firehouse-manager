@@ -50,7 +50,7 @@ test('Postgres migration and indexed CAS preserve original photos, enforce versi
 function apiHarness(options={}){
   let writes=0;
   const photo={preplanId:'plan',side:'A',featureId:null,illustrations:'[]',caption:'original',version:0,publicationStatus:'published',createdBy:'fixture',updatedBy:'fixture',...options.photo};
-  const db={prepare(sql){return{bind(...args){assert.equal(args[0],'photo');return{first:async()=>options.missing?null:photo};}};}};
+  const db={prepare(){return{bind(...args){assert.equal(args[0],'photo');return{first:async()=>options.missing?null:photo};}};}};
   const route=moduleAt('app/api/field-preplans/photos/[photoId]/illustrations/route.ts',{
     '../../../../../../db/bootstrap':{ensureDatabase:async()=>db},
     '../../../../../server-permissions':{hasPermission:async()=>!options.denied,preplanReadAccess:async()=>({}),canReadPreplanLifecycle:()=>!options.hidden},

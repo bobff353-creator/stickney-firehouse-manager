@@ -8,7 +8,6 @@ import { trainingModules } from "./helpers/training-modules.mjs";
 const api = await readFile(new URL("../app/api/road-closures/route.ts", import.meta.url), "utf8");
 const board = await readFile(new URL("../app/operations-board.tsx", import.meta.url), "utf8");
 const page = await readFile(new URL("../app/road-closures.tsx", import.meta.url), "utf8");
-const shell = await readFile(new URL("../app/payroll-app.tsx", import.meta.url), "utf8");
 const migration = await readFile(new URL("../supabase/migrations/20260826204400_operational_road_closures.sql", import.meta.url), "utf8");
 const optionalBypassMigration = await readFile(new URL("../supabase/migrations/20261211025342_road_closure_optional_bypass.sql", import.meta.url), "utf8");
 

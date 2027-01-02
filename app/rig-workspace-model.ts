@@ -1,5 +1,5 @@
 import {addServiceMonths,serviceToday} from "./inventory-service-schedule.ts"
-import {rigQueue,rigReportsSavedToday,otherRigChecks,type CheckType} from "./inventory-rig-queue.ts"
+import {rigQueue,rigReportsSavedToday,otherRigChecks} from "./inventory-rig-queue.ts"
 import {assetAttention} from "./inventory-asset-attention.ts"
 import {openRepair} from "./inventory-workspace-filters.ts"
 export type Row=Record<string,string|number|boolean|string[]|null>

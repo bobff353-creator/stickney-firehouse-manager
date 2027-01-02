@@ -21,7 +21,11 @@ test('four source-based morning drug checklists reuse 48 item IDs and 76 contain
  await pg.exec(configuration);
  const rows=(await pg.query('SELECT * FROM inventory_equipment ORDER BY id')).rows;assert.deepEqual(rows.map(r=>r.id),before.map(r=>r.id));
  const drug=rows.filter(r=>r.check_types.includes('drug'));assert.equal(drug.length,48);assert.equal(drug.reduce((n,r)=>n+r.quantity_required,0),76);assert.ok(drug.every(r=>!r.check_types.includes('daily')&&r.response_type==='medication'));
- for(let i=0;i<rows.length;i++){const {check_types,response_type,updated_at,...saved}=rows[i],{check_types:oldTypes,response_type:oldResponse,updated_at:oldStamp,...original}=before[i];assert.deepEqual(saved,original);if(!drug.some(r=>r.id===rows[i].id))assert.deepEqual(rows[i],before[i]);}
+ const unchangedFields=row=>Object.fromEntries(Object.entries(row).filter(([key])=>!['check_types','response_type','updated_at'].includes(key)));
+ for(let i=0;i<rows.length;i++){
+   assert.deepEqual(unchangedFields(rows[i]),unchangedFields(before[i]));
+   if(!drug.some(r=>r.id===rows[i].id))assert.deepEqual(rows[i],before[i]);
+ }
  assert.deepEqual((await pg.query("SELECT * FROM inventory_inspection_schedules WHERE check_type='daily' ORDER BY id")).rows,schedules);
  const planned=(await pg.query("SELECT p.name,count(*)::int days,min(s.start_time) start,max(s.end_time) finish FROM inventory_inspection_schedules s JOIN inventory_apparatus_profiles p ON p.id=s.apparatus_id WHERE s.check_type='drug' GROUP BY p.name ORDER BY p.name")).rows;
  assert.deepEqual(planned.map(r=>r.name),['1203','1204','1205','1207']);assert.ok(planned.every(r=>r.days===7&&r.start==='06:00:00'&&r.finish==='12:00:00'));

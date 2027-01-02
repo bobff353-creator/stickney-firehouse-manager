@@ -1,8 +1,11 @@
 export type ServiceSchedule = { last_serviced_date: string | null; service_interval_months: number | null; service_reminder_months: number | null };
 type Source = Record<string, unknown>;
 
+const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" });
+const calendarDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+
 export function serviceToday(now = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  return localDay.format(now);
 }
 
 function validDate(value: string) {
@@ -45,7 +48,7 @@ export function serviceDates(source: Source, today = serviceToday()) {
 }
 
 export function serviceDateLabel(date: string | null) {
-  return date ? new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)) : "Not recorded";
+  return date ? calendarDate.format(new Date(`${date}T12:00:00Z`)) : "Not recorded";
 }
 
 export function equipmentServiceSchedules<T extends Source>(equipment: T[], today = serviceToday()) {
@@ -56,6 +59,11 @@ export function equipmentServiceSchedules<T extends Source>(equipment: T[], toda
   }).sort((a, b) => a.due.localeCompare(b.due));
 }
 
+export function equipmentServiceOverview<T extends Source>(equipment: T[], today = serviceToday()) {
+  const schedules = equipmentServiceSchedules(equipment, today);
+  return { schedules, reminders: schedules.filter(({ status }) => status !== "upcoming") };
+}
+
 export function serviceReminders<T extends Source>(equipment: T[], today = serviceToday()) {
-  return equipmentServiceSchedules(equipment, today).filter(({ status }) => status !== "upcoming");
+  return equipmentServiceOverview(equipment, today).reminders;
 }

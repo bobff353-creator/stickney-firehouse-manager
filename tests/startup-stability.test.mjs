@@ -50,13 +50,25 @@ test('call detection remains eager and polling intervals are unchanged', () => {
 
 test('Inventory shares concurrent background reads but fetches anew after a save', async () => {
   const source=fs.readFileSync('app/inventory-operations.tsx','utf8');
-  const block=source.slice(source.indexOf('  const load = useCallback('),source.indexOf('  }, [initialApparatusId, initialEquipmentId, initialWorkOrderId, onRecords]);')+'  }, [initialApparatusId, initialEquipmentId, initialWorkOrderId, onRecords]);'.length);
+  // Read the actual callback independently of dependency order and formatting.
+  const file=ts.createSourceFile('inventory-operations.tsx',source,ts.ScriptTarget.Latest);
+  function findLoad(node) {
+    if(ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration =>
+      ts.isIdentifier(declaration.name) && declaration.name.text==='load' &&
+      declaration.initializer && ts.isCallExpression(declaration.initializer) &&
+      declaration.initializer.expression.getText(file)==='useCallback'
+    )) return node;
+    return ts.forEachChild(node,findLoad);
+  }
+  const block=findLoad(file)?.getText(file);
+  assert.ok(block,'Inventory load callback is missing');
   assert.match(block,/fresh = false/);
   const code=ts.transpileModule(block,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
   let shown=null;const replies=[],records=[];
   const ref=current=>({current});
   const env={useCallback:fn=>fn,document:{visibilityState:'visible'},navigator:{onLine:true},
     savedEquipment:ref([]),itemSavePending:ref(false),itemSaveGeneration:ref(0),readPending:ref(null),readController:ref(null),readerMounted:ref(true),appliedRevision:ref(null),
+    view:'check',setEquipmentRigFilter(){},setEquipmentSearch(){},
     initialEquipmentId:'',initialWorkOrderId:'',initialApparatusId:'fixture',setLoading(){},setAccessRequired(){},setData(data){shown=data;},setViewerEmployeeId(){},setEmployees(){},setSelectedApparatusId(){},setLastSyncedAt(){},setRefreshError(){},onRecords:r=>records.push(r),
     fetch:async url=>url==='/api/operations'?await new Promise(resolve=>replies.push(resolve)):Response.json({}),
   };

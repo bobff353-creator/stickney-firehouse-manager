@@ -20,7 +20,7 @@ try {
   const dueOnly = process.argv.includes("--due-only");
   const fixture = `${origin}/tests/fixtures/inventory-workflow-audit.html?role=member&phone-journey${dueOnly ? "&due-overview" : ""}`;
   const channel = process.env.INVENTORY_PLAYWRIGHT_CHANNEL;
-  browser = await chromium.launch(channel ? { channel } : {});
+  browser = await chromium.launch(channel ? { channel } : { executablePath: process.env.CHROMIUM_PATH });
   for (const width of [390, 820, 1388]) {
     for (const colorScheme of ["light", "dark"]) {
       const context = await browser.newContext({
@@ -47,7 +47,7 @@ try {
         if (width === 390) await page.screenshot({ path: `${output}/${colorScheme}-${stage}.png` });
       };
       try {
-        await page.goto(fixture);
+        await page.goto(fixture, { timeout: 30000 });
         if (dueOnly) {
           await page.getByRole("heading", { name: "Choose a rig", exact: true }).waitFor();
           await capture("choose-rig");
@@ -90,14 +90,27 @@ try {
         await saved("0 of 3 saved");
         const reading = page.locator(".numeric-reading-entry input").filter({ visible: true });
         await reading.fill("1234");
+        const hasDraft = () => page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith("sf-readings-v1:fixture:member:")));
+        await page.getByText(/Unsaved readings kept in this tab/).waitFor();
+        assert.ok(await hasDraft(), "Keep the unsaved reading for this viewer and check");
+        await context.setOffline(true);
+        // The portal hides operational records until access is verified again.
+        await page.getByText("Offline. Reconnect to verify your current access.").waitFor();
+        assert.equal(await reading.count(), 0);
+        assert.ok(await hasDraft());
+        await context.setOffline(false);
+        await button("Recover for review").click();
+        assert.equal(await reading.inputValue(), "1234");
         await page.locator("#fail-save").check();
         await button("Save reading").click();
         await page.locator(".check-save-feedback[role=alert]").waitFor();
         assert.equal(await reading.inputValue(), "1234");
         await saved("0 of 3 saved");
         await capture("failed-save");
+        assert.ok(await hasDraft(), "A rejected save must keep the draft");
         await button("Save reading").click();
         await saved("1 of 3 saved");
+        assert.equal(await hasDraft(), false, "Confirmed save clears the draft");
         await page.getByRole("button", { name: /Back to due checks/ }).click();
         await button("Continue: Daily check").click();
         await saved("1 of 3 saved");
@@ -107,7 +120,11 @@ try {
         await page.getByRole("button", { name: /Go to unfinished items/ }).click();
         await page.getByRole("article").filter({ hasText: "TEST Portable radio" }).getByRole("button", { name: "Pass", exact: true }).click();
         await saved("2 of 3 saved");
-        await page.getByRole("button", { name: /Next section/ }).click();
+        // The radio and hand light are both Equipment. Revisit Vehicle, then
+        // confirm Next returns to the section with the remaining item.
+        await page.getByRole("button", { name: /Previous section/ }).click();
+        await page.getByRole("heading", { name: "Vehicle", exact: true }).waitFor();
+        await page.getByRole("button", { name: /Next section.*Equipment/ }).click();
         await page.getByRole("article").filter({ hasText: "TEST Hand light" }).getByRole("button", { name: "Issue", exact: true }).click();
         const issue = page.getByRole("dialog", { name: "Record failed inspection item" });
         await issue.getByLabel("Failure notes").fill("TEST lamp does not turn on.");

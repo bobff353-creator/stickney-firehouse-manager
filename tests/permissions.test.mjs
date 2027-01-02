@@ -44,9 +44,8 @@ test("firefighters can operate an unlocked Daily Log while document editing stay
 });
 
 test("every employee keeps a read-only own-timesheet view including administrator Test View", async () => {
-  const [permissions, route, app] = await Promise.all([
+  const [permissions, app] = await Promise.all([
     readFile(new URL("../app/permissions.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/api/permissions/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/payroll-app.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(permissions, /payroll\.view_own.*required: true/);

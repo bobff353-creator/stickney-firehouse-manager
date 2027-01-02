@@ -23,7 +23,7 @@ export const crewActions = [
   ["out_of_service", "Take an item out of service"],
   ["retired", "Remove an item from active inventory"],
 ] as const;
-const id = z.string().uuid();
+const id = z.guid();
 const events = z
   .array(z.enum(["deficiency", "overdue", "repair", "check", "inventory"]))
   .max(5);

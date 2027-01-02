@@ -118,6 +118,7 @@ if (recheckQuery.has('daily-sections') && !data.equipment.some((item:any) => ite
 }
 const phoneJourney = new URLSearchParams(location.search).has('phone-journey');
 if (phoneJourney) {
+ data.viewer = { scope: 'fixture:member' };
  data.inspectionSchedules = Array.from({length:7}, (_,day) => ({
   id:`fixture-phone-daily-${day}`, apparatus_id:rig.id, check_type:'daily',
   day_of_week:day, active:true, start_time:'06:00', end_time:'12:00',

@@ -23,7 +23,7 @@ import {repairsForFinding} from './equipment-continuity-model';
 import { checkNextAction } from "./workflow-status";
 import { SaveStatus } from "./save-status";
 import { ServiceScheduleFields, ServiceScheduleSummary } from "./inventory-service-fields";
-import { equipmentServiceSchedules, serviceDateLabel, serviceReminders, serviceScheduleInput } from "./inventory-service-schedule";
+import { equipmentServiceOverview, serviceDateLabel, serviceToday, serviceScheduleInput } from "./inventory-service-schedule";
 
 /* Authenticated inventory images must load directly so the browser sends the department session cookie. */
 /* eslint-disable @next/next/no-img-element */
@@ -1588,7 +1588,11 @@ export default function InventoryOperations({
   ));
   const maintenanceOrders = useMemo(() => data.workOrders.filter((item) => maintenanceApparatusId === "all" || value(item, "apparatus_id") === maintenanceApparatusId), [data.workOrders, maintenanceApparatusId]);
   const visibleMaintenanceHistory = maintenanceMode ? maintenanceOrders.filter(item => normalizedRepairStatus(item) === "closed") : maintenanceOrders;
-  const maintenanceSchedules = maintenanceMode ? equipmentServiceSchedules(data.equipment).filter(({ item }) => maintenanceApparatusId === "all" || item.apparatus_id === maintenanceApparatusId) : [];
+  const serviceDay = serviceToday();
+  const { schedules: serviceSchedules, reminders } = useMemo(
+    () => equipmentServiceOverview(data.equipment, serviceDay), [data.equipment, serviceDay],
+  );
+  const maintenanceSchedules = maintenanceMode ? serviceSchedules.filter(({ item }) => maintenanceApparatusId === "all" || item.apparatus_id === maintenanceApparatusId) : [];
   const openRepairs = data.workOrders.filter(openRepair);
   const unassignedRepairs = openRepairs.filter(item => !item.assigned_to && !value(item, "assigned_employee_ids") && !value(item, "assigned_employee_names"));
   const unassignedRepairIds = new Set(unassignedRepairs.map(item => value(item,"id")));
@@ -1602,7 +1606,7 @@ export default function InventoryOperations({
     .filter(item => (!linkedRepairId || value(item,"id") === linkedRepairId) && (!unassignedOnly || unassignedRepairIds.has(value(item,"id"))));
   const openEquipmentIds = useMemo(() => new Set([...data.exceptions, ...data.workOrders.filter(openRepair)].filter(row => !["resolved", "cancelled"].includes(value(row, "status"))).map(row => value(row, "equipment_id")).filter(Boolean)), [data.exceptions, data.workOrders]);
   const attentionForAsset = (item: Row) => assetAttention(item, Date.now(), openEquipmentIds.has(value(item, "id")));
-  const dueEquipment = useMemo(() => new Set(serviceReminders(data.equipment).map(({ item }) => value(item, "id"))), [data.equipment]);
+  const dueEquipment = useMemo(() => new Set(reminders.map(({ item }) => value(item, "id"))), [reminders]);
   const documentsForOrder = (orderId: string) => data.workOrderDocuments.filter((item) => value(item, "work_order_id") === orderId);
   const printMaintenanceTicket = (order: Row) => {
     setSelectedMaintenanceOrder(order);
@@ -1928,16 +1932,16 @@ export default function InventoryOperations({
 
       {view === "equipment" && !selectedDirectoryEquipment && (
           <details className="ops-card service-reminders" aria-label="Service reminders">
-            <summary>Equipment service reminders · {serviceReminders(data.equipment).length}</summary>
+            <summary>Equipment service reminders · {reminders.length}</summary>
             <header><div><span>PLAN EQUIPMENT SERVICE</span><h2>Service reminders</h2></div></header>
             <p>Upcoming and overdue service for saved equipment schedules. Reminders stay here until an administrator updates Last serviced after completion. Weekly checks are separate.</p>
-            <div className="service-reminder-list">{serviceReminders(data.equipment).filter(({ item }) => !unitSearch || `${item.name} ${data.apparatus.find(rig => rig.id === item.apparatus_id)?.name}`.toLowerCase().includes(unitSearch.toLowerCase())).map(({ item, due, reminder, status }) => <article key={value(item, "id")} className="service-reminder" data-status={status}>
-              <strong>{value(item, "name")}{item.asset_number ? ` · ID ${item.asset_number}` : ""}</strong><span>{value(data.apparatus.find(rig => rig.id === item.apparatus_id) || {}, "name")} · {value(item, "compartment_label")}</span>
+            <div className="service-reminder-list">{reminders.filter(({ item }) => !unitSearch || `${item.name} ${apparatusById.get(value(item, "apparatus_id"))?.name}`.toLowerCase().includes(unitSearch.toLowerCase())).map(({ item, due, reminder, status }) => <article key={value(item, "id")} className="service-reminder" data-status={status}>
+              <strong>{value(item, "name")}{item.asset_number ? ` · ID ${item.asset_number}` : ""}</strong><span>{value(apparatusById.get(value(item, "apparatus_id")) || {}, "name")} · {value(item, "compartment_label")}</span>
               <b>{status === "overdue" ? "Overdue" : status === "due" ? "Due today" : "Schedule service"} · {serviceDateLabel(due)}</b><span>Last serviced: {serviceDateLabel(value(item, "last_serviced_date"))}</span><small>Reminder {status === "upcoming" ? "starts" : "started"} {serviceDateLabel(reminder)}</small>
               <button type="button" onClick={() => setSelectedDirectoryEquipment(item)}>View equipment record</button>
               {canSetup ? <button type="button" onClick={() => { openEquipmentEditor(item); if (!item.scba_asset_kind) setEditorSection("asset"); }}>{item.scba_asset_kind ? "Open Air Packs & Bottles" : "Edit service schedule"}</button> : <small>Contact an inventory administrator to update the service record.</small>}
             </article>)}</div>
-            {!serviceReminders(data.equipment).length ? <p>No service reminders are due. Set an item’s service schedule under Asset details or Air Packs &amp; Bottles.</p> : null}
+            {!reminders.length ? <p>No service reminders are due. Set an item’s service schedule under Asset details or Air Packs &amp; Bottles.</p> : null}
           </details>
       )}
 
@@ -2601,7 +2605,7 @@ export default function InventoryOperations({
             <p>{canSetup ? `Open an item in ${adminWorkspace ? "Equipment & kits" : "Inventory setup"} to add a reminder.` : "Inventory admins can add and edit equipment reminders."}</p>
             <div className="maintenance-open-list">{maintenanceSchedules.map(({item, due, reminder, status}) => <article key={value(item, "id")}>
               <h3>{value(item, "name")}</h3>
-              <p>{value(data.apparatus.find(rig => rig.id === item.apparatus_id) || {}, "name")} · {status === "overdue" ? "Overdue" : status === "due" ? "Due today" : "Upcoming"} · {serviceDateLabel(due)}</p>
+              <p>{value(apparatusById.get(value(item, "apparatus_id")) || {}, "name")} · {status === "overdue" ? "Overdue" : status === "due" ? "Due today" : "Upcoming"} · {serviceDateLabel(due)}</p>
               <small>Reminder started {serviceDateLabel(reminder)}</small>
               {canSetup && <button type="button" onClick={() => openEquipmentEditor(item, "asset")}>{item.scba_asset_kind ? "Open Air Packs & Bottles" : "Edit service schedule"}</button>}
             </article>)}</div>

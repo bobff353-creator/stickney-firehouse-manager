@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cameraError, requestRearCamera, scannedVin, stopCamera } from './inventory-camera';
 import './inventory-capture.css';
@@ -31,13 +31,17 @@ export default function InventoryCapture(props: Props) {
     stopCamera(stream.current); stream.current = null;
     if (video.current) video.current.srcObject = null;
   }
-  function close() { generation.current++; stop(); latest.current.onClose(); }
+  function invalidateCapture() { generation.current++; }
+  function close() { invalidateCapture(); stop(); latest.current.onClose(); }
   function acceptCode(raw: string) {
     if (completed.current) return;
     const code = mode === 'vin' ? scannedVin(raw) : raw.trim();
     if (!code) { setMessage(mode === 'vin' ? 'That barcode is not a valid 17-character VIN. Scan the VIN barcode, not the parts label, or enter the VIN manually.' : 'No equipment code was found. Try again.'); return; }
     completed.current = true; stop(); latest.current.onCode?.(code);
   }
+
+  // A parent refresh should not restart the scanner or keep a stale callback.
+  const onScan = useEffectEvent(acceptCode);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -66,7 +70,7 @@ export default function InventoryCapture(props: Props) {
           if (controller.signal.aborted) return;
           const reader = new BrowserMultiFormatReader();
           const controls = await reader.decodeFromStream(media, element, result => {
-            if (result && !controller.signal.aborted && current === generation.current) acceptCode(result.getText());
+            if (result && !controller.signal.aborted && current === generation.current) onScan(result.getText());
           });
           ownedScanner = controls;
           if (controller.signal.aborted) controls.stop(); else scanner.current = controls;
@@ -78,9 +82,7 @@ export default function InventoryCapture(props: Props) {
         if (!controller.signal.aborted) { setReady(false); setFailed(true); setMessage(cameraError(error)); }
       }
     })();
-    return () => { generation.current++; controller.abort(); ownedScanner?.stop(); stopCamera(ownedStream); if (stream.current === ownedStream) stream.current = null; if (scanner.current === ownedScanner) scanner.current = null; };
-    // Callbacks use refs so parent refreshes cannot restart the camera.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { invalidateCapture(); controller.abort(); ownedScanner?.stop(); stopCamera(ownedStream); if (stream.current === ownedStream) stream.current = null; if (scanner.current === ownedScanner) scanner.current = null; };
   }, [attempt, mode]);
 
   async function choosePhoto(file?: File) {

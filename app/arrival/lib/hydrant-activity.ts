@@ -5,7 +5,7 @@ export type HydrantRecord=Hydrant&{recordId:string;revision:number;lastMaintenan
 export const activityKinds=['maintenance','flushing','flow'] as const;
 export const activityLabels={maintenance:'Maintenance',flushing:'Flushing',flow:'Flow update'};
 export const hydrantActivitySchema=z.object({
- id:z.string().uuid(),revision:z.number().int().positive(),kind:z.enum(activityKinds),
+ id:z.guid(),revision:z.number().int().positive(),kind:z.enum(activityKinds),
  performedOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),notes:z.string().trim().max(3000),
  status:z.enum(['','In service','Out of service','Unknown']),flowGpm:z.number().finite().positive().max(100000).nullable(),
 }).superRefine((v,ctx)=>{

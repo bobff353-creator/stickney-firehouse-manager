@@ -2,7 +2,7 @@
 import {useEffect,useState} from 'react';
 import {Upload,FileText,AlertTriangle,ExternalLink,MapPin} from 'lucide-react';
 import {request} from '../lib/client';
-import {importEntitySchema,type ImportPackage,type ImportEntity,type ImportSummary,type Hydrant} from '../lib/imports';
+import {importEntitySchema,type ImportPackage,type ImportEntity,type ImportSummary} from '../lib/imports';
 import {downloadJson} from '../lib/device';
 import {Field,Pill} from './ui';
 import RoofSuggestion from './roof-suggestion';
